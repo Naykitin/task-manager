@@ -15,6 +15,12 @@
   --rose: #ef5f6b;
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   --radius: 12px;
+  /* Shared control sizes: .btn, text-like inputs, select, .icon-btn. */
+  --ctl-h: 36px;
+  --ctl-h-sm: 30px;
+  --ctl-radius: 8px;
+  --ctl-pad-x: 12px;
+  --ctl-font: 14px;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
@@ -22,6 +28,20 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Touch and the phone shell: 40px targets (one mechanism, no per-class
+   overrides), and 16px field text so iOS does not zoom on focus. */
+@media (pointer: coarse), (max-width: 759.98px) {
+  :root {
+    --ctl-h: 40px;
+    --ctl-h-sm: 40px;
+  }
+}
+@media (max-width: 759.98px) {
+  :root {
+    --ctl-font: 16px;
+  }
 }
 
 html,
@@ -61,11 +81,19 @@ textarea {
 
 /* ---------- Buttons ---------- */
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--ctl-h);
+  padding: 0 var(--ctl-pad-x);
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
   border: 1px solid var(--border);
   background: var(--bg-elev);
   color: var(--text);
-  padding: 8px 14px;
-  border-radius: 8px;
+  border-radius: var(--ctl-radius);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
   font-weight: 500;
@@ -81,9 +109,9 @@ textarea {
   cursor: not-allowed;
 }
 .btn.sm {
-  padding: 5px 10px;
+  height: var(--ctl-h-sm);
+  padding: 0 calc(var(--ctl-pad-x) - 2px);
   font-size: 13px;
-  border-radius: 7px;
 }
 .btn.block {
   width: 100%;
@@ -135,11 +163,12 @@ textarea {
   border: none;
   color: var(--text-dim);
   cursor: pointer;
-  padding: 4px 6px;
+  padding: 0;
   border-radius: 6px;
   line-height: 1;
-  min-width: 30px;
-  min-height: 30px;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -229,31 +258,55 @@ textarea {
   color: var(--text-dim);
   font-size: 13px;
 }
-.field input,
-.field textarea,
+/* One rule for every single-line field. textarea, checkbox, radio, range,
+   color and file are deliberately left out. Height comes from the token, not
+   from padding, so date inputs and selects match buttons in every browser. */
 select,
-input[type="date"],
-input[type="datetime-local"] {
-  width: 100%;
+input:where(:not([type]), [type="text"], [type="email"], [type="password"], [type="number"],
+    [type="date"], [type="datetime-local"], [type="search"], [type="url"], [type="time"]) {
+  box-sizing: border-box;
+  height: var(--ctl-h);
+  padding: 0 var(--ctl-pad-x);
+  line-height: normal;
+  font-size: var(--ctl-font);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 11px;
+  border-radius: var(--ctl-radius);
   color: var(--text);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
   color-scheme: dark;
 }
-.field input:focus,
+.field input,
+.field textarea,
+select {
+  width: 100%;
+}
+.field textarea {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--ctl-radius);
+  padding: 9px 11px;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  color-scheme: dark;
+  resize: vertical;
+}
+.field input[type="checkbox"],
+.field input[type="radio"] {
+  width: auto;
+}
 .field textarea:focus,
 select:focus,
-input[type="date"]:focus,
-input[type="datetime-local"]:focus {
+input:where(:not([type]), [type="text"], [type="email"], [type="password"], [type="number"],
+    [type="date"], [type="datetime-local"], [type="search"], [type="url"], [type="time"]):focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(109, 139, 255, 0.18);
 }
-.field textarea {
-  resize: vertical;
+input[type="date"],
+input[type="datetime-local"] {
+  min-width: 0;
 }
 .auth-error,
 .banner-error {
@@ -305,8 +358,9 @@ input[type="datetime-local"]:focus {
   background: transparent;
   border: none;
   color: var(--text-dim);
-  padding: 7px 14px;
-  border-radius: 8px;
+  min-height: var(--ctl-h);
+  padding: 0 14px;
+  border-radius: var(--ctl-radius);
   cursor: pointer;
   font-weight: 500;
 }
@@ -484,6 +538,7 @@ input[type="datetime-local"]:focus {
 }
 .step-edit {
   flex: 1;
+  height: var(--ctl-h-sm);
 }
 .step-add {
   display: flex;
@@ -491,6 +546,7 @@ input[type="datetime-local"]:focus {
 }
 .step-add input {
   flex: 1;
+  height: var(--ctl-h-sm);
 }
 .checklist-list {
   list-style: none;
@@ -798,7 +854,7 @@ input[type="datetime-local"]:focus {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 36px;
+  min-height: var(--ctl-h);
   padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -949,13 +1005,8 @@ input[type="datetime-local"]:focus {
 }
 
 /* ---------- Popover / menu ---------- */
-.icon-btn.kebab {
-  min-width: 32px;
-  min-height: 32px;
-  flex: none;
-}
 .card-head .kebab {
-  margin: -5px -6px -5px 0;
+  margin: -4px -5px -4px 0;
 }
 .popover {
   position: fixed;
@@ -1013,12 +1064,6 @@ input[type="datetime-local"]:focus {
 @media (pointer: coarse), (max-width: 759.98px) {
   .time-btn,
   .checklist-badge,
-  .icon-btn.kebab {
-    min-height: 40px;
-  }
-  .icon-btn.kebab {
-    min-width: 40px;
-  }
   .card-head .kebab {
     margin: -9px -10px -9px 0;
   }
@@ -1047,16 +1092,6 @@ input[type="datetime-local"]:focus {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-  .btn,
-  .btn.sm,
-  .tab,
-  .settings-tab,
-  .icon-btn {
-    min-height: 40px;
-  }
-  .icon-btn {
-    min-width: 40px;
   }
   .add-column {
     min-height: 44px;
@@ -1319,10 +1354,8 @@ input[type="datetime-local"]:focus {
   .ts-grid {
     grid-template-columns: 1fr;
   }
-  /* Prevents iOS Safari from auto-zooming the page when a field is
-     focused — any input/select/textarea under 16px triggers it. */
-  input,
-  select,
+  /* iOS Safari zooms a focused field under 16px: --ctl-font is 16px here
+     (set on :root above); textarea is the one field the token does not cover. */
   textarea {
     font-size: 16px;
   }
@@ -1478,7 +1511,6 @@ input[type="datetime-local"]:focus {
 }
 .mic-lang-select {
   width: auto;
-  padding: 6px 8px;
 }
 .mic-btn.listening {
   animation: mic-pulse 1.2s ease-in-out infinite;
@@ -1508,7 +1540,7 @@ input[type="datetime-local"]:focus {
 .int-card code { font-family: var(--mono); font-size: .85rem; word-break: break-all; }
 .int-head { display: flex; justify-content: space-between; align-items: center; }
 .int-form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .8rem; }
-.int-input { flex: 1 1 14rem; padding: .5rem .7rem; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; }
+.int-input { flex: 1 1 14rem; }
 .int-scopes { display: flex; gap: .9rem; color: var(--text-dim); }
 .int-newkey { display: grid; gap: .5rem; padding: .8rem; margin-bottom: .8rem; border: 1px solid var(--amber); border-radius: 8px; background: var(--bg-elev); }
 .int-revoked { opacity: .5; }
@@ -1536,8 +1568,9 @@ input[type="datetime-local"]:focus {
   background: none;
   border: 0;
   color: var(--text-dim);
-  padding: 9px 12px;
-  border-radius: 8px;
+  min-height: var(--ctl-h);
+  padding: 0 12px;
+  border-radius: var(--ctl-radius);
   cursor: pointer;
 }
 .settings-tab:hover {
@@ -1599,11 +1632,6 @@ input[type="datetime-local"]:focus {
 .key-row input {
   flex: 1;
   min-width: 220px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 9px 11px;
-  outline: none;
 }
 .settings-ok {
   background: rgba(47, 191, 143, 0.12);
@@ -1868,11 +1896,10 @@ input[type="datetime-local"]:focus {
 :root[data-theme="light"] body {
   background: var(--bg);
 }
-:root[data-theme="light"] .field input,
 :root[data-theme="light"] .field textarea,
 :root[data-theme="light"] select,
-:root[data-theme="light"] input[type="date"],
-:root[data-theme="light"] input[type="datetime-local"] {
+:root[data-theme="light"] input:where(:not([type]), [type="text"], [type="email"], [type="password"], [type="number"],
+    [type="date"], [type="datetime-local"], [type="search"], [type="url"], [type="time"]) {
   color-scheme: light;
 }
 :root[data-theme="light"] .btn.accent {
@@ -1897,9 +1924,11 @@ input[type="datetime-local"]:focus {
 .client-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .client-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .client-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; width: 100%; }
-.client-form > input[aria-label="Client name"] { flex: 1; min-width: 180px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; outline: none; }
+.client-form > input[aria-label="Client name"] { flex: 1; min-width: 180px; }
 .client-rate, .client-check { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: 13px; }
-.client-rate input { width: 90px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; outline: none; }
+.client-rate input { width: 90px; }
+.client-rate { max-width: 100%; }
+.client-rate select { min-width: 0; max-width: 100%; flex: 1 1 8rem; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
 .swatch.active { border-color: var(--text); }
 .client-colors { display: inline-flex; gap: 6px; }
@@ -1926,20 +1955,16 @@ input[type="datetime-local"]:focus {
 .pomo-group label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .pomo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; width: 100%; }
 .pomo-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--text-dim); font-size: 13px; }
-.pomo-grid input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; outline: none; }
+
 
 /* ---------- Password input ---------- */
 .pw { position: relative; display: block; width: 100%; }
 .key-row .pw { flex: 1 1 220px; width: auto; min-width: 220px; }
-.pw input { width: 100%; min-width: 0; padding-right: 44px; }
-.pw-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.pw input { width: 100%; min-width: 0; padding-right: calc(var(--ctl-h) + 2px); }
+.pw-toggle { position: absolute; top: 50%; right: 3px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: calc(var(--ctl-h) - 8px); height: calc(var(--ctl-h) - 8px); padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; }
 .pw-toggle:hover { color: var(--text); background: var(--bg-elev-2); }
 .pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text); }
 .pw-toggle[aria-pressed="true"] { color: var(--accent); }
-@media (pointer: coarse), (max-width: 720px) {
-  .pw input { padding-right: 48px; }
-  .pw-toggle { width: 40px; height: 40px; right: 2px; }
-}
 
 /* ---- Account members (owner's Members list, "member" marker, teammate tag) ---- */
 .member-badge {
