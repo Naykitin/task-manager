@@ -74,6 +74,26 @@ export async function deleteMember(
 
   await env.DB.batch([
     env.DB.prepare("DELETE FROM pomodoro_sessions WHERE user_id = ?").bind(memberId),
+    // Race guard: the member may have started a timer after the loop above.
+    // Close anything still open INSIDE the batch, before the reassignment, so
+    // the owner can never inherit an open entry (a second running timer).
+    // Ends at now, capped at start + the member's auto-stop limit if they set one.
+    env.DB.prepare(
+      `UPDATE time_entries
+          SET ended_at = CASE
+                WHEN COALESCE((SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1), 0) > 0
+                 AND strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
+                       '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours') < ?2
+                THEN strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
+                       '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours')
+                ELSE ?2 END
+        WHERE user_id = ?1 AND ended_at IS NULL`,
+    ).bind(memberId, now),
+    env.DB.prepare(
+      `UPDATE time_entries
+          SET duration_seconds = MAX(0, CAST((julianday(ended_at) - julianday(started_at)) * 86400 + 0.5 AS INTEGER))
+        WHERE user_id = ?1 AND ended_at IS NOT NULL AND duration_seconds IS NULL`,
+    ).bind(memberId),
     env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(
       who.accountId,
       memberId,
