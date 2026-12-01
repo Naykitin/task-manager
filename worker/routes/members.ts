@@ -1,31 +1,134 @@
 import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
-import { hashPassword, requireOwner, type Identity } from "../auth.ts";
+import { hashPassword, type Identity } from "../auth.ts";
+import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 
-// Account members: extra logins that work inside the owner's account. Every
-// endpoint here is owner-only (a member gets 403).
+// Account members: extra logins that work inside the owner's account, as a
+// member (full working access) or a viewer (read-only, limited to some or all
+// clients). Every endpoint here is owner-only (anyone else gets 403).
+
+const MAX_CLIENT_IDS = 200;
+
+interface MemberRow {
+  id: string;
+  email: string;
+  created_at: string;
+  role: string | null;
+  viewer_scope: string | null;
+}
+
+/** The members of the account (optionally one), with a viewer's client list. */
+async function loadMembers(env: Env, accountId: string, onlyId?: string): Promise<AccountMember[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT id, email, created_at, role, viewer_scope FROM users
+      WHERE account_id = ?1 ${onlyId ? "AND id = ?2" : ""} ORDER BY created_at ASC`,
+  )
+    .bind(...(onlyId ? [accountId, onlyId] : [accountId]))
+    .all<MemberRow>();
+  const links = await env.DB.prepare(
+    `SELECT vc.user_id, vc.client_id FROM viewer_clients vc
+       JOIN users u ON u.id = vc.user_id WHERE u.account_id = ?`,
+  )
+    .bind(accountId)
+    .all<{ user_id: string; client_id: string }>();
+  const byUser = new Map<string, string[]>();
+  for (const l of links.results) {
+    const arr = byUser.get(l.user_id) ?? [];
+    arr.push(l.client_id);
+    byUser.set(l.user_id, arr);
+  }
+  return results.map((r): AccountMember => {
+    const viewer = r.role !== "member"; // fail closed, same as identityFromRow
+    return {
+      id: r.id,
+      email: r.email,
+      created_at: r.created_at,
+      role: viewer ? "viewer" : "member",
+      viewer_scope: viewer ? (r.viewer_scope === "all" ? "all" : "selected") : null,
+      client_ids: viewer ? (byUser.get(r.id) ?? []) : [],
+    };
+  });
+}
+
+function parseRole(v: unknown): "member" | "viewer" {
+  if (v !== "member" && v !== "viewer") {
+    throw new HttpError(400, "role must be member or viewer");
+  }
+  return v;
+}
+
+function parseScope(v: unknown): "all" | "selected" {
+  if (v !== "all" && v !== "selected") {
+    throw new HttpError(400, "viewer_scope must be all or selected");
+  }
+  return v;
+}
+
+/** client_ids: an array of ids of clients that exist in this account (deduplicated). */
+async function parseClientIds(env: Env, accountId: string, v: unknown): Promise<string[]> {
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
+    throw new HttpError(400, "client_ids must be an array of client ids");
+  }
+  const ids = [...new Set(v as string[])];
+  if (ids.length > MAX_CLIENT_IDS) throw new HttpError(400, `At most ${MAX_CLIENT_IDS} clients`);
+  if (ids.length === 0) return ids;
+  const { results } = await env.DB.prepare("SELECT id FROM clients WHERE user_id = ?")
+    .bind(accountId)
+    .all<{ id: string }>();
+  const known = new Set(results.map((r) => r.id));
+  if (ids.some((id) => !known.has(id))) throw new HttpError(404, "Client not found");
+  return ids;
+}
+
+function clientLinkStmts(env: Env, userId: string, ids: string[]): D1PreparedStatement[] {
+  return ids.map((cid) =>
+    env.DB.prepare("INSERT INTO viewer_clients (user_id, client_id) VALUES (?, ?)").bind(
+      userId,
+      cid,
+    ),
+  );
+}
 
 /** GET /api/account/members */
 export async function listMembers(who: Identity, env: Env): Promise<Response> {
-  requireOwner(who);
-  const { results } = await env.DB.prepare(
-    "SELECT id, email, created_at FROM users WHERE account_id = ? ORDER BY created_at ASC",
-  )
-    .bind(who.accountId)
-    .all<AccountMember>();
-  return json({ members: results });
+  requireCan(who, "account:manage");
+  return json({ members: await loadMembers(env, who.accountId) });
 }
 
-/** POST /api/account/members - { email, password }; same rules as register. */
+/**
+ * POST /api/account/members - { email, password, role?, viewer_scope?, client_ids? }.
+ * role defaults to "member". A viewer gets viewer_scope "all" or "selected"
+ * (default "selected", which with no client_ids sees nothing).
+ */
 export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
-  requireOwner(who);
-  const body = await readJson<{ email?: string; password?: string }>(req);
+  requireCan(who, "account:manage");
+  const body = await readJson<{
+    email?: string;
+    password?: string;
+    role?: unknown;
+    viewer_scope?: unknown;
+    client_ids?: unknown;
+  }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { min: 8, max: 200 });
   if (!EMAIL_RE.test(email)) throw new HttpError(400, "Please enter a valid email address");
+  const role = body.role === undefined ? "member" : parseRole(body.role);
+  if (role === "member" && (body.viewer_scope !== undefined || body.client_ids !== undefined)) {
+    throw new HttpError(400, "viewer_scope and client_ids apply to viewers only");
+  }
+  const scope =
+    role === "viewer"
+      ? body.viewer_scope === undefined
+        ? "selected"
+        : parseScope(body.viewer_scope)
+      : null;
+  const clientIds =
+    scope === "selected" && body.client_ids !== undefined
+      ? await parseClientIds(env, who.accountId, body.client_ids)
+      : [];
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
     .bind(email)
@@ -34,16 +137,80 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
 
   const id = newId();
   // account_id is always the OWNER's id: members never nest.
-  await env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash, account_id) VALUES (?, ?, ?, ?)",
-  )
-    .bind(id, email, await hashPassword(password), who.accountId)
-    .run();
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(id, email, await hashPassword(password), who.accountId, role, scope),
+    ...clientLinkStmts(env, id, clientIds),
+  ]);
 
-  const member = await env.DB.prepare("SELECT id, email, created_at FROM users WHERE id = ?")
-    .bind(id)
-    .first<AccountMember>();
+  const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });
+}
+
+/**
+ * PATCH /api/account/members/:id - { role?, viewer_scope?, client_ids? }.
+ * member -> viewer: the role is switched FIRST (so no new timer can start), then
+ * their open timer and Pomodoro are stopped, exactly as when a member is
+ * removed. Their time entries stay theirs. Their API keys are kept; a viewer's
+ * keys lose write/delete at request time (effectiveScopes).
+ */
+export async function updateMember(
+  req: Request,
+  memberId: string,
+  who: Identity,
+  env: Env,
+): Promise<Response> {
+  requireCan(who, "account:manage");
+  const body = await readJson<{ role?: unknown; viewer_scope?: unknown; client_ids?: unknown }>(
+    req,
+  );
+  if (body.role === undefined && body.viewer_scope === undefined && body.client_ids === undefined) {
+    throw new HttpError(400, "Nothing to update");
+  }
+  const [current] = await loadMembers(env, who.accountId, memberId);
+  if (!current) throw new HttpError(404, "Member not found");
+
+  const role = body.role === undefined ? current.role : parseRole(body.role);
+  if (role === "member" && (body.viewer_scope !== undefined || body.client_ids !== undefined)) {
+    throw new HttpError(400, "viewer_scope and client_ids apply to viewers only");
+  }
+  const becomesViewer = role === "viewer" && current.role === "member";
+  const scope =
+    role === "member"
+      ? null
+      : body.viewer_scope !== undefined
+        ? parseScope(body.viewer_scope)
+        : (current.viewer_scope ?? "selected");
+  // The client list is replaced when given, or cleared when it no longer applies.
+  let clientIds: string[] | null = null; // null = leave as is
+  if (role === "member" || scope === "all") clientIds = [];
+  else if (body.client_ids !== undefined) {
+    clientIds = await parseClientIds(env, who.accountId, body.client_ids);
+  } else if (becomesViewer) clientIds = [];
+
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE users SET role = ?, viewer_scope = ? WHERE id = ? AND account_id = ?",
+    ).bind(role, scope, memberId, who.accountId),
+    ...(clientIds === null
+      ? []
+      : [
+          env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
+          ...clientLinkStmts(env, memberId, clientIds),
+        ]),
+  ]);
+
+  if (becomesViewer) {
+    const now = nowIso();
+    for (let i = 0; i < 5; i++) {
+      if (!(await stopRunningForUser(env, memberId, now))) break;
+    }
+    await env.DB.prepare("DELETE FROM pomodoro_sessions WHERE user_id = ?").bind(memberId).run();
+  }
+
+  const [member] = await loadMembers(env, who.accountId, memberId);
+  return json({ member });
 }
 
 /**
@@ -59,7 +226,7 @@ export async function deleteMember(
   who: Identity,
   env: Env,
 ): Promise<Response> {
-  requireOwner(who);
+  requireCan(who, "account:manage");
   // Only members of THIS account; the owner's own id never matches.
   const member = await env.DB.prepare("SELECT id FROM users WHERE id = ? AND account_id = ?")
     .bind(memberId, who.accountId)
@@ -102,6 +269,7 @@ export async function deleteMember(
       who.accountId,
       memberId,
     ),
+    env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM api_keys WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),

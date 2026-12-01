@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { requireAuth, type Identity } from "./auth.ts";
+import { can, requireCan } from "./permissions.ts";
 import { error, HttpError, json } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
@@ -119,31 +120,30 @@ async function authedRoute(
   const method = req.method;
   // Shared data (boards, tasks, clients, checklists, voice, backup) is keyed by
   // the account; credentials, timers and Pomodoro belong to the actor.
-  const userId = who.accountId;
   const actorId = who.actorId;
 
   // ---- Boards ----
   if (a === "boards" && !b) {
-    if (method === "GET") return boards.listBoards(userId, env);
-    if (method === "POST") return boards.createBoard(req, userId, env);
+    if (method === "GET") return boards.listBoards(who, env);
+    if (method === "POST") return boards.createBoard(req, who, env);
   }
   if (a === "boards" && b && c === "columns" && d === "order" && method === "PUT") {
-    return boards.reorderColumns(req, b, userId, env);
+    return boards.reorderColumns(req, b, who, env);
   }
   if (a === "boards" && b && !c) {
-    if (method === "GET") return boards.getBoard(b, userId, env, actorId);
-    if (method === "PATCH") return boards.updateBoard(req, b, userId, env);
-    if (method === "DELETE") return boards.deleteBoard(b, userId, env);
+    if (method === "GET") return boards.getBoard(b, who, env, actorId);
+    if (method === "PATCH") return boards.updateBoard(req, b, who, env);
+    if (method === "DELETE") return boards.deleteBoard(b, who, env);
   }
 
   // ---- Clients ----
   if (a === "clients" && !b) {
-    if (method === "GET") return clients.listClients(userId, env);
-    if (method === "POST") return clients.createClient(req, userId, env);
+    if (method === "GET") return clients.listClients(who, env);
+    if (method === "POST") return clients.createClient(req, who, env);
   }
   if (a === "clients" && b && !c) {
-    if (method === "PATCH") return clients.updateClient(req, b, userId, env);
-    if (method === "DELETE") return clients.deleteClient(b, userId, env);
+    if (method === "PATCH") return clients.updateClient(req, b, who, env);
+    if (method === "DELETE") return clients.deleteClient(b, who, env);
   }
 
   // ---- Active timer (the actor's running entry, whatever board it is on) ----
@@ -159,17 +159,17 @@ async function authedRoute(
 
   // ---- Columns ----
   if (a === "columns" && !b && method === "POST") {
-    return boards.createColumn(req, userId, env);
+    return boards.createColumn(req, who, env);
   }
   if (a === "columns" && b && !c) {
-    if (method === "PATCH") return boards.updateColumn(req, b, userId, env);
-    if (method === "DELETE") return boards.deleteColumn(b, userId, env);
+    if (method === "PATCH") return boards.updateColumn(req, b, who, env);
+    if (method === "DELETE") return boards.deleteColumn(b, who, env);
   }
 
   // ---- API keys (for the MCP endpoint; session-cookie only) ----
   if (a === "api-keys" && !b) {
     if (method === "GET") return apikeys.listApiKeys(actorId, env);
-    if (method === "POST") return apikeys.createApiKey(req, actorId, env);
+    if (method === "POST") return apikeys.createApiKey(req, who, env);
   }
   if (a === "api-keys" && b && !c && method === "DELETE") {
     return apikeys.revokeApiKey(b, actorId, env);
@@ -188,17 +188,17 @@ async function authedRoute(
 
   // ---- Tasks ----
   if (a === "tasks" && b === "search" && !c && method === "GET") {
-    return tasks.searchTasks(url, userId, env);
+    return tasks.searchTasks(url, who, env);
   }
   if (a === "tasks" && !b && method === "POST") {
-    return tasks.createTask(req, userId, env, actorId);
+    return tasks.createTask(req, who, env, actorId);
   }
   if (a === "tasks" && b && !c) {
-    if (method === "PATCH") return tasks.updateTask(req, b, userId, env, actorId);
-    if (method === "DELETE") return tasks.deleteTask(b, userId, env);
+    if (method === "PATCH") return tasks.updateTask(req, b, who, env, actorId);
+    if (method === "DELETE") return tasks.deleteTask(b, who, env);
   }
   if (a === "tasks" && b && c === "move" && method === "PATCH") {
-    return tasks.moveTask(req, b, userId, env, actorId);
+    return tasks.moveTask(req, b, who, env, actorId);
   }
   if (a === "tasks" && b && c === "timer" && d === "start" && method === "POST") {
     return timer.startTimer(b, who, env);
@@ -207,7 +207,7 @@ async function authedRoute(
     return timer.stopTimer(b, who, env);
   }
   if (a === "tasks" && b && c === "time-entries" && method === "GET") {
-    return timer.listTimeEntries(b, userId, env);
+    return timer.listTimeEntries(b, who, env);
   }
   if (a === "tasks" && b && c === "time-entries" && method === "POST") {
     return timer.createManualEntry(req, b, who, env);
@@ -229,13 +229,14 @@ async function authedRoute(
   if (a === "account" && b === "members" && !c) {
     if (method === "GET") return members.listMembers(who, env);
     if (method === "POST") {
-      if (who.actorId !== who.accountId) return error(403, "Only the account owner can do this");
+      requireCan(who, "account:manage");
       if (!(await allow(env.AUTH_LIMITER, `members:${actorId}`))) return tooManyRequests();
       return members.createMember(req, who, env);
     }
   }
-  if (a === "account" && b === "members" && c && !d && method === "DELETE") {
-    return members.deleteMember(c, who, env);
+  if (a === "account" && b === "members" && c && !d) {
+    if (method === "PATCH") return members.updateMember(req, c, who, env);
+    if (method === "DELETE") return members.deleteMember(c, who, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
@@ -243,43 +244,46 @@ async function authedRoute(
 
   // ---- Checklist ----
   if (a === "tasks" && b && c === "checklist" && !d) {
-    if (method === "POST") return checklist.createItems(req, b, userId, env);
+    if (method === "POST") return checklist.createItems(req, b, who, env);
   }
   if (a === "tasks" && b && c === "checklist" && d === "order" && method === "PUT") {
-    return checklist.reorderItems(req, b, userId, env);
+    return checklist.reorderItems(req, b, who, env);
   }
   if (a === "checklist" && b && !c) {
-    if (method === "PATCH") return checklist.updateItem(req, b, userId, env);
-    if (method === "DELETE") return checklist.deleteItem(b, userId, env);
+    if (method === "PATCH") return checklist.updateItem(req, b, who, env);
+    if (method === "DELETE") return checklist.deleteItem(b, who, env);
   }
 
   // ---- Voice notes ----
   if (a === "voice-notes" && b === "availability" && !c && method === "GET") {
-    return voice.getVoiceAvailability(env, userId);
+    // Viewers never get the Voice Inbox: report it as unavailable rather than failing.
+    if (!can(who, "voice")) return json({ available: false });
+    return voice.getVoiceAvailability(env, who.accountId);
   }
-  if (a === "voice-notes" && !(await settings.isVoiceEnabled(env, userId))) {
+  if (a === "voice-notes") requireCan(who, "voice");
+  if (a === "voice-notes" && !(await settings.isVoiceEnabled(env, who.accountId))) {
     return json({ error: "Voice Inbox is turned off (Settings > AI & Voice)" }, { status: 404 });
   }
   if (a === "voice-notes" && !b) {
-    if (method === "GET") return voice.listVoiceNotes(url, userId, env);
-    if (method === "POST") return voice.createVoiceNote(req, userId, env);
+    if (method === "GET") return voice.listVoiceNotes(url, who.accountId, env);
+    if (method === "POST") return voice.createVoiceNote(req, who.accountId, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
-    return voice.structureVoiceNote(req, b, userId, env);
+    return voice.structureVoiceNote(req, b, who.accountId, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {
-    return voice.applyVoiceNote(req, b, userId, env);
+    return voice.applyVoiceNote(req, b, who.accountId, env);
   }
   if (a === "voice-notes" && b && c === "discard" && method === "POST") {
-    return voice.discardVoiceNote(b, userId, env);
+    return voice.discardVoiceNote(b, who.accountId, env);
   }
 
   // ---- Time entry backup (CSV) ----
   if (a === "time-entries" && b === "export" && !c && method === "GET") {
-    return backup.exportTimeEntriesCsv(userId, env);
+    return backup.exportTimeEntriesCsv(who, env);
   }
   if (a === "time-entries" && b === "import" && !c && method === "POST") {
-    return backup.importTimeEntriesCsv(req, userId, env, actorId);
+    return backup.importTimeEntriesCsv(req, who, env, actorId);
   }
 
   // ---- Time entries (direct edit/delete by id) ----

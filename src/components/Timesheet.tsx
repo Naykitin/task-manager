@@ -6,6 +6,8 @@ import { IconChevron, IconDownload, IconUpload } from "./Icons.tsx";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Popover } from "./Popover.tsx";
 import { useLive } from "../live.ts";
+import { usePerms } from "../permissions.ts";
+import { useAuth } from "../auth.tsx";
 import {
   formatDate,
   formatAmounts,
@@ -15,6 +17,8 @@ import {
 } from "../format.ts";
 
 export function Timesheet() {
+  const { canTrack, canSeeMoney } = usePerms();
+  const { user } = useAuth();
   const initial = monthRange(new Date());
   const [start, setStart] = useState(initial.start);
   const [end, setEnd] = useState(initial.end);
@@ -84,7 +88,9 @@ export function Timesheet() {
             }}
           >
             <option value="">All clients</option>
-            <option value="none">No client</option>
+            {(user?.role !== "viewer" || user.viewer_scope === "all") && (
+              <option value="none">No client</option>
+            )}
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -110,16 +116,18 @@ export function Timesheet() {
           )}
         </div>
         <div className="ts-actions">
-          <CsvImport
-            className="btn accent ts-icon-btn"
-            label={
-              <>
-                <IconUpload />
-                <span className="ts-btn-text">Import CSV</span>
-              </>
-            }
-            onImported={() => load(start, end)}
-          />
+          {canTrack && (
+            <CsvImport
+              className="btn accent ts-icon-btn"
+              label={
+                <>
+                  <IconUpload />
+                  <span className="ts-btn-text">Import CSV</span>
+                </>
+              }
+              onImported={() => load(start, end)}
+            />
+          )}
           <button
             ref={exportRef}
             type="button"
@@ -182,7 +190,7 @@ export function Timesheet() {
                 {data.start} → {data.end}
               </div>
             </div>
-            {data.amounts.length > 0 && (
+            {canSeeMoney && (data.amounts?.length ?? 0) > 0 && (
               <div className="ts-card">
                 <div className="ts-label">Earned</div>
                 <div className="ts-value">{formatAmounts(data.amounts)}</div>
@@ -233,7 +241,7 @@ export function Timesheet() {
                     <th>Client</th>
                     <th className="num">Hours</th>
                     <th className="num">Time</th>
-                    <th className="num">Earned</th>
+                    {canSeeMoney && <th className="num">Earned</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -248,7 +256,7 @@ export function Timesheet() {
                       </td>
                       <td className="num">{formatHours(c.duration_seconds)}</td>
                       <td className="num">{formatDuration(c.duration_seconds)}</td>
-                      <td className="num">{formatAmounts(c.amounts) || "—"}</td>
+                      {canSeeMoney && <td className="num">{formatAmounts(c.amounts) || "—"}</td>}
                     </tr>
                   ))}
                 </tbody>

@@ -85,7 +85,9 @@ export function currencyDigits(currency: string): number {
 }
 
 /** Minor units (cents) -> "$1,234.50". Falls back to "1234.50 XYZ" for unknown codes. */
-export function formatMoney(minor: number, currency: string): string {
+export function formatMoney(minor: number | null | undefined, currency: string | null | undefined): string {
+  // Money can be absent (hidden from this role): never print "undefined" or NaN.
+  if (minor == null || !Number.isFinite(minor) || !currency) return "";
   const d = currencyDigits(currency);
   try {
     return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(minor / 10 ** d);
@@ -104,15 +106,18 @@ export function parseMoneyToMinor(text: string, currency: string): number | null
 }
 
 /** Minor units -> editable text such as "50" or "12.50". */
-export function minorToInput(minor: number | null, currency: string): string {
-  if (minor === null) return "";
+export function minorToInput(minor: number | null | undefined, currency: string | undefined): string {
+  if (minor == null || !currency) return "";
   const d = currencyDigits(currency);
   return (minor / 10 ** d).toFixed(d);
 }
 
 /** "$100.00 + €50.00", or "" when there is no money. */
-export function formatAmounts(amounts: { currency: string; amount_minor: number }[]): string {
-  return amounts.map((a) => formatMoney(a.amount_minor, a.currency)).join(" + ");
+export function formatAmounts(amounts: { currency: string; amount_minor: number }[] | undefined): string {
+  return (amounts ?? [])
+    .map((a) => formatMoney(a.amount_minor, a.currency))
+    .filter(Boolean)
+    .join(" + ");
 }
 
 // ---- Timesheet periods (all YYYY-MM-DD, local calendar days) ----

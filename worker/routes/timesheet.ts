@@ -10,6 +10,7 @@ import type {
 import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import type { Identity } from "../auth.ts";
+import { redactMoney, visibleBoards } from "../permissions.ts";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -47,7 +48,10 @@ function localDate(iso: string, tzOffsetMin: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
-/** Time of EVERY member of the account: filtered by the board's owner, not by who tracked it. */
+/**
+ * Time of EVERY member of the account, on the boards the caller can see
+ * (viewers: only their clients). Money is stripped for callers who may not see it.
+ */
 async function computeTimesheet(
   url: URL,
   who: Identity,
@@ -78,7 +82,8 @@ async function computeTimesheet(
   // Optional client filter: a client id, or "none" for boards without a client.
   const clientFilter = url.searchParams.get("client_id");
   let clientSql = "";
-  const binds: unknown[] = [who.accountId, startBoundary, endBoundary];
+  const vis = visibleBoards(who, "b");
+  const binds: unknown[] = [...vis.binds, startBoundary, endBoundary];
   if (clientFilter === "none") {
     clientSql = "AND b.client_id IS NULL";
   } else if (clientFilter) {
@@ -89,7 +94,8 @@ async function computeTimesheet(
   // Optional person filter (a user id of this account). The account join below
   // (b.user_id = accountId) already keeps it from reaching anyone else's data.
   const baseBinds = [...binds]; // all but the person filter, for the per-person totals
-  const personFilter = url.searchParams.get("user_id");
+  // Viewers never filter by person (they do not see who tracked what).
+  const personFilter = who.role === "viewer" ? null : url.searchParams.get("user_id");
   let personSql = "";
   if (personFilter) {
     personSql = "AND te.user_id = ?";
@@ -114,7 +120,7 @@ async function computeTimesheet(
        JOIN columns c ON c.id = t.column_id
        JOIN boards b  ON b.id = c.board_id
        LEFT JOIN clients cl ON cl.id = b.client_id
-      WHERE b.user_id = ?
+      WHERE ${vis.sql}
         AND te.ended_at IS NOT NULL
         AND te.started_at >= ?
         AND te.started_at <  ?
@@ -216,14 +222,14 @@ async function computeTimesheet(
     .bind(who.accountId)
     .all<{ id: string; email: string }>();
   let people: TimesheetPerson[] = [];
-  if (accountUsers.results.length > 1) {
+  if (who.role !== "viewer" && accountUsers.results.length > 1) {
     const perPerson = await env.DB.prepare(
       `SELECT te.user_id AS user_id, COALESCE(SUM(te.duration_seconds), 0) AS secs
          FROM time_entries te
          JOIN tasks t   ON t.id = te.task_id
          JOIN columns c ON c.id = t.column_id
          JOIN boards b  ON b.id = c.board_id
-        WHERE b.user_id = ?
+        WHERE ${vis.sql}
           AND te.ended_at IS NOT NULL
           AND te.started_at >= ?
           AND te.started_at <  ?
@@ -246,9 +252,9 @@ async function computeTimesheet(
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ? AND te.ended_at IS NULL`,
+      WHERE ${vis.sql} AND te.ended_at IS NULL`,
   )
-    .bind(who.accountId)
+    .bind(...vis.binds)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>
@@ -256,7 +262,7 @@ async function computeTimesheet(
     0,
   );
 
-  return {
+  const response: TimesheetResponse = {
     start,
     end,
     total_seconds: total,
@@ -292,6 +298,7 @@ async function computeTimesheet(
       }))
       .sort((a, b) => b.duration_seconds - a.duration_seconds),
   };
+  return redactMoney(who, response);
 }
 
 export async function getTimesheet(
@@ -343,7 +350,7 @@ export async function exportTimesheetCsv(
   lines.push(
     `TOTAL,,,,${hms(data.total_seconds)},${(data.total_seconds / 3600).toFixed(2)},${data.total_seconds}`,
   );
-  for (const m of data.amounts) {
+  for (const m of data.amounts ?? []) {
     lines.push(`AMOUNT ${m.currency},,,,${(m.amount_minor / 100).toFixed(2)}`);
   }
 

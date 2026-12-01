@@ -2,7 +2,8 @@ import type { Env } from "../env.ts";
 import { decryptSecret, encryptSecret, encryptionAvailable } from "../lib/secretbox.ts";
 import type { PomodoroSettings } from "../../shared/types.ts";
 import { HttpError, json, readJson } from "../util.ts";
-import { requireOwner, type Identity } from "../auth.ts";
+import type { Identity } from "../auth.ts";
+import { can, requireCan } from "../permissions.ts";
 
 // Settings, split by who they belong to:
 //  - ACCOUNT-wide (stored on the owner's row, only the owner changes them):
@@ -12,6 +13,7 @@ import { requireOwner, type Identity } from "../auth.ts";
 
 interface SettingsRow {
   voice_enabled: number;
+  members_see_money: number;
   auto_stop_hours: number;
   anthropic_key_enc: string | null;
   anthropic_key_last4: string | null;
@@ -40,7 +42,7 @@ const POMO_RANGES: Record<string, [number, number]> = {
 
 async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
   const row = await env.DB.prepare(
-    `SELECT voice_enabled, auto_stop_hours, anthropic_key_enc, anthropic_key_last4,
+    `SELECT voice_enabled, members_see_money, auto_stop_hours, anthropic_key_enc, anthropic_key_last4,
             pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start
        FROM user_settings WHERE user_id = ?`,
   )
@@ -49,6 +51,7 @@ async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
   return (
     row ?? {
       voice_enabled: 0,
+      members_see_money: 0,
       auto_stop_hours: 0,
       anthropic_key_enc: null,
       anthropic_key_last4: null,
@@ -107,11 +110,14 @@ async function upsert(env: Env, userId: string, patch: Record<string, unknown>):
 
 async function view(env: Env, who: Identity) {
   const mine = await loadRow(env, who.actorId);
-  const isOwner = who.actorId === who.accountId;
+  const isOwner = can(who, "account:manage");
   const shared = isOwner ? mine : await loadRow(env, who.accountId);
   const resolved = await resolveAnthropicKey(env, who.accountId);
   return {
-    voice_enabled: shared.voice_enabled === 1,
+    // Voice Inbox is not available to viewers, whatever the account setting.
+    voice_enabled: can(who, "voice") && shared.voice_enabled === 1,
+    // Only the owner sees (and changes) the switch.
+    ...(isOwner ? { members_see_money: shared.members_see_money === 1 } : {}),
     auto_stop_hours: mine.auto_stop_hours,
     pomodoro: pomodoroView(mine),
     anthropic: {
@@ -133,17 +139,25 @@ export async function getSettings(who: Identity, env: Env): Promise<Response> {
 export async function updateSettings(req: Request, who: Identity, env: Env): Promise<Response> {
   const body = await readJson<{
     voice_enabled?: unknown;
+    members_see_money?: unknown;
     auto_stop_hours?: unknown;
     pomodoro?: Record<string, unknown>;
   }>(req);
   const shared: Record<string, unknown> = {}; // account-wide, owner only
   const patch: Record<string, unknown> = {}; // personal
   if (body.voice_enabled !== undefined) {
-    requireOwner(who);
+    requireCan(who, "account:manage");
     if (typeof body.voice_enabled !== "boolean") {
       throw new HttpError(400, "voice_enabled must be true or false");
     }
     shared.voice_enabled = body.voice_enabled ? 1 : 0;
+  }
+  if (body.members_see_money !== undefined) {
+    requireCan(who, "account:manage");
+    if (typeof body.members_see_money !== "boolean") {
+      throw new HttpError(400, "members_see_money must be true or false");
+    }
+    shared.members_see_money = body.members_see_money ? 1 : 0;
   }
   if (body.auto_stop_hours !== undefined) {
     const h = body.auto_stop_hours;
@@ -190,7 +204,7 @@ async function keyIsRejected(key: string): Promise<boolean> {
 
 /** PUT /api/settings/anthropic-key - { key } (stored encrypted, never returned). */
 export async function saveAnthropicKey(req: Request, who: Identity, env: Env): Promise<Response> {
-  requireOwner(who);
+  requireCan(who, "account:manage");
   const userId = who.accountId;
   const body = await readJson<{ key?: unknown }>(req);
   const key = typeof body.key === "string" ? body.key.trim() : "";
@@ -207,7 +221,7 @@ export async function saveAnthropicKey(req: Request, who: Identity, env: Env): P
 
 /** DELETE /api/settings/anthropic-key */
 export async function deleteAnthropicKey(who: Identity, env: Env): Promise<Response> {
-  requireOwner(who);
+  requireCan(who, "account:manage");
   await upsert(env, who.accountId, { anthropic_key_enc: null, anthropic_key_last4: null });
   return json(await view(env, who));
 }

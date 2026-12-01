@@ -9,11 +9,12 @@ import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
+import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
 
 export function App() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, notice, dismissNotice } = useAuth();
   const [view, setView] = useState<View>("board");
   const shell = useShell();
   const isPhone = shell === "phone";
@@ -96,11 +97,7 @@ export function App() {
                 {"⚙"}
               </button>
               <span className="user-email">{user.email}</span>
-              {user.role === "member" && (
-                <span className="member-badge" title={`Member of ${user.account_email}'s account`}>
-                  member
-                </span>
-              )}
+              <RoleBadge user={user} />
               <button className="btn ghost" onClick={() => logout()}>
                 Log out
               </button>
@@ -109,6 +106,15 @@ export function App() {
 
           <PomodoroBar />
         </>
+      )}
+
+      {notice && (
+        <div className="banner-notice" role="status">
+          <span>{notice}</span>
+          <button type="button" className="icon-btn" aria-label="Dismiss" onClick={dismissNotice}>
+            ✕
+          </button>
+        </div>
       )}
 
       <main className="main">

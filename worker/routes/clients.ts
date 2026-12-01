@@ -1,6 +1,8 @@
 import type { Env } from "../env.ts";
 import type { Client } from "../../shared/types.ts";
-import { assertClientOwner } from "../db.ts";
+import type { Identity } from "../auth.ts";
+import { assertClientVisible } from "../db.ts";
+import { redactMoney, requireCan, visibleClients } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 interface ClientRow {
@@ -47,26 +49,31 @@ function parseCurrency(v: unknown): string {
   return c;
 }
 
-async function getOne(env: Env, userId: string, id: string): Promise<Client> {
-  const row = await env.DB.prepare(`${SELECT} WHERE c.id = ? AND c.user_id = ?`)
-    .bind(id, userId)
+async function getOne(env: Env, who: Identity, id: string): Promise<Client> {
+  const f = visibleClients(who, "c");
+  const row = await env.DB.prepare(`${SELECT} WHERE c.id = ? AND ${f.sql}`)
+    .bind(id, ...f.binds)
     .first<ClientRow>();
   if (!row) throw new HttpError(404, "Client not found");
   return toClient(row);
 }
 
 /** GET /api/clients */
-export async function listClients(userId: string, env: Env): Promise<Response> {
+export async function listClients(who: Identity, env: Env): Promise<Response> {
+  const f = visibleClients(who, "c");
   const { results } = await env.DB.prepare(
-    `${SELECT} WHERE c.user_id = ? ORDER BY c.archived_at IS NOT NULL, c.created_at ASC`,
+    `${SELECT} WHERE ${f.sql} ORDER BY c.archived_at IS NOT NULL, c.created_at ASC`,
   )
-    .bind(userId)
+    .bind(...f.binds)
     .all<ClientRow>();
-  return json({ clients: results.map(toClient) });
+  // Names stay visible; rates only for callers who may see money.
+  return json(redactMoney(who, { clients: results.map(toClient) }));
 }
 
 /** POST /api/clients */
-export async function createClient(req: Request, userId: string, env: Env): Promise<Response> {
+export async function createClient(req: Request, who: Identity, env: Env): Promise<Response> {
+  requireCan(who, "client:manage");
+  const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
   const name = requireString(body.name, "name", { max: 100 });
   const dup = await env.DB.prepare(
@@ -90,17 +97,19 @@ export async function createClient(req: Request, userId: string, env: Env): Prom
       body.currency === undefined ? "USD" : parseCurrency(body.currency),
     )
     .run();
-  return json({ client: await getOne(env, userId, id) }, { status: 201 });
+  return json({ client: await getOne(env, who, id) }, { status: 201 });
 }
 
 /** PATCH /api/clients/:id — any subset of fields; archived: boolean. */
 export async function updateClient(
   req: Request,
   clientId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertClientOwner(env, userId, clientId);
+  requireCan(who, "client:manage");
+  const userId = who.accountId;
+  await assertClientVisible(env, who, clientId);
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -140,14 +149,17 @@ export async function updateClient(
   await env.DB.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`)
     .bind(...binds)
     .run();
-  return json({ client: await getOne(env, userId, clientId) });
+  return json({ client: await getOne(env, who, clientId) });
 }
 
 /** DELETE /api/clients/:id — boards stay, just detached. Tracked time is untouched. */
-export async function deleteClient(clientId: string, userId: string, env: Env): Promise<Response> {
-  await assertClientOwner(env, userId, clientId);
-  // D1 does not reliably enforce ON DELETE SET NULL; detach explicitly.
+export async function deleteClient(clientId: string, who: Identity, env: Env): Promise<Response> {
+  requireCan(who, "client:manage");
+  const userId = who.accountId;
+  await assertClientVisible(env, who, clientId);
+  // D1 does not reliably enforce ON DELETE SET NULL / CASCADE; clean up explicitly.
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM viewer_clients WHERE client_id = ?").bind(clientId),
     env.DB.prepare("UPDATE boards SET client_id = NULL WHERE client_id = ? AND user_id = ?").bind(
       clientId,
       userId,
@@ -163,19 +175,20 @@ export async function deleteClient(clientId: string, userId: string, env: Env): 
  */
 export async function resolveClientRef(
   env: Env,
-  userId: string,
+  who: Identity,
   ref: string,
 ): Promise<string | null> {
   const r = ref.trim();
   if (!r || r.toLowerCase() === "none") return null;
-  const byId = await env.DB.prepare("SELECT id FROM clients WHERE id = ? AND user_id = ?")
-    .bind(r, userId)
+  const f = visibleClients(who, "c");
+  const byId = await env.DB.prepare(`SELECT c.id FROM clients c WHERE c.id = ? AND ${f.sql}`)
+    .bind(r, ...f.binds)
     .first<{ id: string }>();
   if (byId) return byId.id;
   const { results } = await env.DB.prepare(
-    "SELECT id FROM clients WHERE user_id = ? AND lower(name) = lower(?)",
+    `SELECT c.id FROM clients c WHERE ${f.sql} AND lower(c.name) = lower(?)`,
   )
-    .bind(userId, r)
+    .bind(...f.binds, r)
     .all<{ id: string }>();
   if (results.length === 1) return results[0].id;
   throw new HttpError(404, `Client "${r}" not found (use list_clients)`);

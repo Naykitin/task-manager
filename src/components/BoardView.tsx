@@ -19,7 +19,8 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, ApiError } from "../api.ts";
+import { usePerms } from "../permissions.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
@@ -74,6 +75,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { canEdit, canDeleteBoard, canVoice } = usePerms();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -87,11 +89,15 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
+    if (!canVoice) {
+      setVoiceAvailable(false);
+      return;
+    }
     api
       .getVoiceAvailability()
       .then(({ available }) => setVoiceAvailable(available))
       .catch(() => setVoiceAvailable(false));
-  }, []);
+  }, [canVoice]);
   const [confirmModal, setConfirmModal] = useState<
     { title: string; message: string; onConfirm: () => void } | null
   >(null);
@@ -128,12 +134,48 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     }),
   );
 
+  // The board is no longer visible to us (a role or client list changed, or it
+  // was deleted elsewhere): forget it, open the first visible one, or show none.
+  const openFirstVisible = useCallback(async () => {
+    const { boards: fresh } = await api.listBoards();
+    setBoards(fresh);
+    const first = fresh[0];
+    try {
+      if (first) localStorage.setItem(LAST_BOARD_KEY, first.id);
+      else localStorage.removeItem(LAST_BOARD_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    if (!first) {
+      setCurrentBoardId(null);
+      setColumns([]);
+      return;
+    }
+    try {
+      const { board } = await api.getBoard(first.id);
+      setCurrentBoardId(first.id);
+      setColumns(board.columns);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      setCurrentBoardId(null);
+      setColumns([]);
+    }
+  }, [setColumns]);
+
   const loadBoard = useCallback(
     async (boardId: string) => {
-      const { board } = await api.getBoard(boardId);
-      setColumns(board.columns);
+      try {
+        const { board } = await api.getBoard(boardId);
+        setColumns(board.columns);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          await openFirstVisible();
+          return;
+        }
+        throw e;
+      }
     },
-    [setColumns],
+    [setColumns, openFirstVisible],
   );
 
   const reload = useCallback(async () => {
@@ -191,7 +233,13 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         // for while we were loading is picked up here (no second load needed).
         const savedId = localStorage.getItem(LAST_BOARD_KEY);
         const target = boards.find((b) => b.id === savedId) ?? boards[0];
-        if (target) {
+        if (!target) {
+          try {
+            localStorage.removeItem(LAST_BOARD_KEY);
+          } catch {
+            /* storage unavailable */
+          }
+        } else {
           loadedInitialRef.current = target.id;
           setCurrentBoardId(target.id);
           await loadBoard(target.id);
@@ -627,28 +675,32 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
             <span className="board-head-total" title="Total tracked on this board">
               {formatDuration(boardTotal)}
             </span>
-            <KebabMenu
-              className="board-kebab"
-              label="Board actions"
-              popoverClassName="board-menu"
-              header={
-                <div className="menu-note">
-                  Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
-                </div>
-              }
-              items={[
-                { label: "New board", onSelect: onAddBoard },
-                { label: "Rename board", onSelect: onRenameBoard },
-                {
-                  label: `Client: ${currentClient?.name ?? "none"}`,
-                  onSelect: () => setClientPicker(true),
-                },
-                { label: "Delete board", onSelect: onDeleteBoard, danger: true },
-              ]}
-            />
+            {canEdit && (
+              <KebabMenu
+                className="board-kebab"
+                label="Board actions"
+                popoverClassName="board-menu"
+                header={
+                  <div className="menu-note">
+                    Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
+                  </div>
+                }
+                items={[
+                  { label: "New board", onSelect: onAddBoard },
+                  { label: "Rename board", onSelect: onRenameBoard },
+                  {
+                    label: `Client: ${currentClient?.name ?? "none"}`,
+                    onSelect: () => setClientPicker(true),
+                  },
+                  ...(canDeleteBoard
+                    ? [{ label: "Delete board", onSelect: onDeleteBoard, danger: true }]
+                    : []),
+                ]}
+              />
+            )}
           </>
         )}
-        {!currentBoard && (
+        {!currentBoard && canEdit && (
           <button className="btn ghost sm" onClick={onAddBoard}>
             + New board
           </button>
@@ -674,7 +726,9 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
       {!currentBoard ? (
         <div className="empty-block">
-          No boards yet. Create your first board to get started.
+          {canEdit
+            ? "No boards yet. Create your first board to get started."
+            : "No boards are shared with you yet."}
         </div>
       ) : (
         <DndContext
@@ -713,9 +767,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 onToggleChecklist={onToggleChecklist}
               />
             ))}
-            <button className="add-column" onClick={onAddColumn}>
-              + Add column
-            </button>
+            {canEdit && (
+              <button className="add-column" onClick={onAddColumn}>
+                + Add column
+              </button>
+            )}
           </div>
           </SortableContext>
 
@@ -736,6 +792,9 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           onCancel={() => setModal(null)}
           onSubmit={submitTask}
           onChecklistChanged={reload}
+          readOnly={!canEdit}
+          onNavigateToTask={onNavigateToTask}
+          onTimeLog={(task) => setHistoryTask(task)}
         />
       )}
       {historyTask && (

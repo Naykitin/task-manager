@@ -1,11 +1,14 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
 import {
+  IDENTITY_COLUMNS,
   clearSessionCookie,
   createSessionToken,
   hashPassword,
+  identityFromRow,
   sessionCookie,
   verifyPassword,
+  type IdentityRow,
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
@@ -35,35 +38,46 @@ async function createDefaultBoard(env: Env, userId: string): Promise<void> {
   await env.DB.batch(stmts);
 }
 
-interface UserRow {
+interface UserRow extends IdentityRow {
   id: string;
   email: string;
   created_at: string;
-  account_id: string | null;
   owner_email: string | null;
 }
 
-export function toUser(row: UserRow): User {
-  return {
+/** The user as the client sees it: role, whether money is visible, viewer scope. */
+async function toUser(env: Env, row: UserRow): Promise<User> {
+  const who = identityFromRow(row.id, row);
+  const user: User = {
     id: row.id,
     email: row.email,
     created_at: row.created_at,
-    role: row.account_id ? "member" : "owner",
+    role: who.role,
     account_email: row.account_id ? row.owner_email : null,
+    can_see_money: who.seesMoney,
   };
+  if (who.role === "viewer") {
+    user.viewer_scope = who.viewerScope ?? "selected";
+    if (user.viewer_scope === "selected") {
+      const { results } = await env.DB.prepare(
+        "SELECT client_id FROM viewer_clients WHERE user_id = ?",
+      )
+        .bind(row.id)
+        .all<{ client_id: string }>();
+      user.client_ids = results.map((r) => r.client_id);
+    }
+  }
+  return user;
 }
+
+const USER_SELECT = `SELECT u.id, u.email, u.created_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
+       FROM users u LEFT JOIN users o ON o.id = u.account_id`;
 
 /** The user plus their role, read from the database (never from the JWT). */
 async function loadUser(env: Env, id: string): Promise<User> {
-  const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.created_at, u.account_id, o.email AS owner_email
-       FROM users u LEFT JOIN users o ON o.id = u.account_id
-      WHERE u.id = ?`,
-  )
-    .bind(id)
-    .first<UserRow>();
+  const row = await env.DB.prepare(`${USER_SELECT} WHERE u.id = ?`).bind(id).first<UserRow>();
   if (!row) throw new HttpError(401, "Not authenticated");
-  return toUser(row);
+  return toUser(env, row);
 }
 
 export async function register(req: Request, env: Env): Promise<Response> {
@@ -111,7 +125,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
   const password = requireString(body.password, "password", { max: 200 });
 
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.password_hash, u.created_at, u.account_id, o.email AS owner_email
+    `SELECT u.id, u.email, u.password_hash, u.created_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id
       WHERE u.email = ?`,
   )
@@ -129,7 +143,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
   }
 
   const token = await createSessionToken(row.id, env);
-  const user = toUser(row);
+  const user = await toUser(env, row);
   return json(
     { user },
     { headers: { "Set-Cookie": sessionCookie(token) } },

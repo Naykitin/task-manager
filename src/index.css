@@ -2266,3 +2266,60 @@ input[type="datetime-local"] {
     gap: 4px;
   }
 }
+
+/* ---------- Roles: notice, read-only task view, members form ---------- */
+.banner-notice {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 13px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.time-btn.static {
+  cursor: default;
+}
+.task-view { display: flex; flex-direction: column; gap: 14px; }
+.task-view-title { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.task-view-desc { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-dim); }
+.task-view-section { display: flex; flex-direction: column; gap: 6px; }
+.task-view-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-faint); }
+.task-view-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.task-view-steps li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.task-view-steps li.done { color: var(--text-dim); text-decoration: line-through; }
+.task-view-log { margin-left: 10px; }
+
+.role-pick {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px 10px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.role-pick legend { padding: 0 6px; font-size: 12px; color: var(--text-dim); }
+.role-pick > label { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; cursor: pointer; }
+.role-pick > label input { margin-top: 4px; }
+.role-pick small { display: block; color: var(--text-dim); }
+.client-checks { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.client-check-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.client-check-list label { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
+.member-row.editing { display: block; }
+.member-edit { margin: 0; width: 100%; }
