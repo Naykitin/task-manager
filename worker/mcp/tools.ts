@@ -22,7 +22,10 @@ type Args = Record<string, unknown>;
 
 export interface ToolContext {
   env: Env;
+  /** The ACCOUNT id: whose boards, tasks and clients the tool works on. */
   userId: string;
+  /** The person behind the credential: owns timers, Pomodoro and time entries. */
+  actorId: string;
 }
 
 export interface Tool {
@@ -118,6 +121,7 @@ async function moveTaskByRef(a: Args, ctx: ToolContext): Promise<unknown> {
       taskId,
       ctx.userId,
       ctx.env,
+      ctx.actorId,
     ),
   );
 }
@@ -200,9 +204,9 @@ export const TOOLS: Tool[] = [
       },
       required: ["board_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const data = await unwrap(
-        await boards.getBoard(requireString(a.board_id, "board_id"), userId, env),
+        await boards.getBoard(requireString(a.board_id, "board_id"), userId, env, actorId),
       );
       const filter = optString(a.column)?.toLowerCase();
       let columns = data.board.columns as any[];
@@ -271,10 +275,10 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const id = requireString(a.task_id, "task_id");
       await assertTaskOwner(env, userId, id);
-      const task = await tasks.loadTask(env, id);
+      const task = await tasks.loadTask(env, id, actorId);
       const where = await env.DB.prepare(
         `SELECT c.name AS column_name, b.id AS board_id, b.name AS board_name
            FROM tasks t JOIN columns c ON c.id = t.column_id
@@ -292,8 +296,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { env, userId }) {
-      await autoStopExpired(env, userId);
+    async handler(_a, { env, actorId }) {
+      await autoStopExpired(env, actorId);
       const row = await env.DB.prepare(
         `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
                 b.id AS board_id, b.name AS board_name
@@ -302,7 +306,7 @@ export const TOOLS: Tool[] = [
           WHERE te.user_id = ? AND te.ended_at IS NULL
           ORDER BY te.started_at DESC LIMIT 1`,
       )
-        .bind(userId)
+        .bind(actorId)
         .first<{ started_at: string }>();
       if (!row) return { active: null };
       const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);
@@ -316,8 +320,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { env, userId }) {
-      return unwrap(await pomodoro.getPomodoro(userId, env));
+    async handler(_a, { userId, actorId, env }) {
+      return unwrap(await pomodoro.getPomodoro({ actorId, accountId: userId }, env));
     },
   },
   {
@@ -340,7 +344,7 @@ export const TOOLS: Tool[] = [
         ),
       },
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const tz = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
       const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
       const start = optString(a.start) ?? today;
@@ -356,7 +360,7 @@ export const TOOLS: Tool[] = [
           (await clients.resolveClientRef(env, userId, ref)) ?? "none",
         );
       }
-      return unwrap(await timesheet.getTimesheet(url, userId, env));
+      return unwrap(await timesheet.getTimesheet(url, { actorId, accountId: userId }, env));
     },
   },
 
@@ -371,7 +375,7 @@ export const TOOLS: Tool[] = [
       properties: { name: str("Board name"), client: str("Optional client id or name") },
       required: ["name"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const ref = optString(a.client);
       const clientId = ref ? await clients.resolveClientRef(env, userId, ref) : null;
       const created = await unwrap(
@@ -381,7 +385,7 @@ export const TOOLS: Tool[] = [
           env,
         ),
       );
-      return unwrap(await boards.getBoard(created.board.id, userId, env));
+      return unwrap(await boards.getBoard(created.board.id, userId, env, actorId));
     },
   },
   {
@@ -485,6 +489,7 @@ export const TOOLS: Tool[] = [
           }),
           ctx.userId,
           ctx.env,
+          ctx.actorId,
         ),
       );
     },
@@ -585,7 +590,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
@@ -595,6 +600,7 @@ export const TOOLS: Tool[] = [
           requireString(a.task_id, "task_id"),
           userId,
           env,
+          actorId,
         ),
       );
     },
@@ -819,12 +825,12 @@ export const TOOLS: Tool[] = [
       },
       required: ["task_id", "started_at", "ended_at"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       return unwrap(
         await timer.createManualEntry(
           syntheticReq("POST", { started_at: a.started_at, ended_at: a.ended_at }),
           requireString(a.task_id, "task_id"),
-          userId,
+          { actorId, accountId: userId },
           env,
         ),
       );
@@ -845,7 +851,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["entry_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const body: Args = {};
       if (a.started_at !== undefined) body.started_at = a.started_at;
       if (a.ended_at !== undefined) body.ended_at = a.ended_at;
@@ -853,7 +859,7 @@ export const TOOLS: Tool[] = [
         await timer.updateTimeEntry(
           syntheticReq("PATCH", body),
           requireString(a.entry_id, "entry_id"),
-          userId,
+          { actorId, accountId: userId },
           env,
         ),
       );
@@ -957,12 +963,12 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       return unwrap(
         await pomodoro.pomodoroAction(
           syntheticReq("POST", { task_id: requireString(a.task_id, "task_id") }),
           "start",
-          userId,
+          { actorId, accountId: userId },
           env,
         ),
       );
@@ -978,12 +984,12 @@ export const TOOLS: Tool[] = [
       properties: { action: { type: "string", enum: ["next", "pause", "resume", "skip", "stop"] } },
       required: ["action"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       const action = requireString(a.action, "action");
       if (!["next", "pause", "resume", "skip", "stop"].includes(action)) {
         throw new HttpError(400, "action must be next, pause, resume, skip or stop");
       }
-      return unwrap(await pomodoro.pomodoroAction(syntheticReq("POST", {}), action, userId, env));
+      return unwrap(await pomodoro.pomodoroAction(syntheticReq("POST", {}), action, { actorId, accountId: userId }, env));
     },
   },
   {
@@ -995,8 +1001,10 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
-      return unwrap(await timer.startTimer(requireString(a.task_id, "task_id"), userId, env));
+    async handler(a, { env, userId, actorId }) {
+      return unwrap(
+        await timer.startTimer(requireString(a.task_id, "task_id"), { actorId, accountId: userId }, env),
+      );
     },
   },
   {
@@ -1008,8 +1016,10 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id of the running timer") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
-      return unwrap(await timer.stopTimer(requireString(a.task_id, "task_id"), userId, env));
+    async handler(a, { env, userId, actorId }) {
+      return unwrap(
+        await timer.stopTimer(requireString(a.task_id, "task_id"), { actorId, accountId: userId }, env),
+      );
     },
   },
 
@@ -1024,9 +1034,13 @@ export const TOOLS: Tool[] = [
       properties: { entry_id: str("Time entry id") },
       required: ["entry_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, userId, actorId }) {
       return unwrap(
-        await timer.deleteTimeEntry(requireString(a.entry_id, "entry_id"), userId, env),
+        await timer.deleteTimeEntry(
+          requireString(a.entry_id, "entry_id"),
+          { actorId, accountId: userId },
+          env,
+        ),
       );
     },
   },

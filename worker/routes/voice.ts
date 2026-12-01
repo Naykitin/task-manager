@@ -327,6 +327,6 @@ export async function applyVoiceNote(
 
   await env.DB.batch(stmts);
 
-  const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id)));
+  const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null)));
   return json({ tasks });
 }

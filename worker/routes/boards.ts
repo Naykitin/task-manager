@@ -92,7 +92,7 @@ export async function updateBoard(
     .bind(...binds)
     .run();
   // Switching Pomodoro off ends a session running on this board.
-  if (body.pomodoro_enabled === false) await endSessionOnBoard(env, userId, boardId);
+  if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
   const board = await env.DB.prepare(
     "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ?",
   )
@@ -148,13 +148,18 @@ export async function deleteBoard(
   return json({ ok: true });
 }
 
-/** GET /api/boards/:id — board with columns and nested tasks + time totals. */
+/**
+ * GET /api/boards/:id — board with columns and nested tasks + time totals.
+ * `userId` is the ACCOUNT id (board ownership); `actorId` is the caller, whose
+ * own running timer is attached. Task totals include every member's time.
+ */
 export async function getBoard(
   boardId: string,
   userId: string,
   env: Env,
+  actorId: string,
 ): Promise<Response> {
-  await autoStopExpired(env, userId);
+  await autoStopExpired(env, actorId);
   const board = await env.DB.prepare(
     "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ? AND user_id = ?",
   )
@@ -185,7 +190,7 @@ export async function getBoard(
     .bind(boardId)
     .all<Omit<Task, "running_entry">>();
 
-  // The user's single running timer (if any) — attached to its task.
+  // The caller's own single running timer (if any) — attached to its task.
   const running = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries
@@ -193,7 +198,7 @@ export async function getBoard(
       ORDER BY started_at DESC
       LIMIT 1`,
   )
-    .bind(userId)
+    .bind(actorId)
     .first<TimeEntry>();
 
   // Every link between two tasks on this board, one row per link — expanded

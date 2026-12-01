@@ -1,5 +1,5 @@
 import type { Env } from "./env.ts";
-import { requireAuth } from "./auth.ts";
+import { requireAuth, type Identity } from "./auth.ts";
 import { error, HttpError, json } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
@@ -87,9 +87,8 @@ async function route(
   }
 
   // Everything below requires authentication.
-  // Transitional: until the next commit routes data by accountId, every
-  // account is still a single owner, so actorId === accountId.
-  const { actorId: userId } = await requireAuth(req, env);
+  // actorId = who is signed in; accountId = whose data it is (the owner).
+  const who = await requireAuth(req, env);
 
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
@@ -97,13 +96,14 @@ async function route(
     const origin = req.headers.get("Origin");
     if (origin && origin !== url.origin) return error(403, "Origin not allowed");
     if (!env.USER_HUB) return error(503, "Live sync is not available");
-    return env.USER_HUB.getByName(userId).fetch(req);
+    // One room per ACCOUNT, so members see each other's changes live.
+    return env.USER_HUB.getByName(who.accountId).fetch(req);
   }
 
-  const res = await authedRoute(req, env, url, userId, [a, b, c, d]);
+  const res = await authedRoute(req, env, url, who, [a, b, c, d]);
   // Any successful change tells the user's other devices to refresh.
   if (method !== "GET" && method !== "HEAD" && res.ok) {
-    notifyUser(env, ctx, userId, req.headers.get("x-client-id"));
+    notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"));
   }
   return res;
 }
@@ -112,10 +112,14 @@ async function authedRoute(
   req: Request,
   env: Env,
   url: URL,
-  userId: string,
+  who: Identity,
   [a, b, c, d]: (string | undefined)[],
 ): Promise<Response> {
   const method = req.method;
+  // Shared data (boards, tasks, clients, checklists, voice, backup) is keyed by
+  // the account; credentials, timers and Pomodoro belong to the actor.
+  const userId = who.accountId;
+  const actorId = who.actorId;
 
   // ---- Boards ----
   if (a === "boards" && !b) {
@@ -126,7 +130,7 @@ async function authedRoute(
     return boards.reorderColumns(req, b, userId, env);
   }
   if (a === "boards" && b && !c) {
-    if (method === "GET") return boards.getBoard(b, userId, env);
+    if (method === "GET") return boards.getBoard(b, userId, env, actorId);
     if (method === "PATCH") return boards.updateBoard(req, b, userId, env);
     if (method === "DELETE") return boards.deleteBoard(b, userId, env);
   }
@@ -142,9 +146,9 @@ async function authedRoute(
   }
 
   // ---- Pomodoro ----
-  if (a === "pomodoro" && !b && method === "GET") return pomodoro.getPomodoro(userId, env);
+  if (a === "pomodoro" && !b && method === "GET") return pomodoro.getPomodoro(who, env);
   if (a === "pomodoro" && b && !c && method === "POST") {
-    return pomodoro.pomodoroAction(req, b, userId, env);
+    return pomodoro.pomodoroAction(req, b, who, env);
   }
 
   // ---- Columns ----
@@ -158,22 +162,22 @@ async function authedRoute(
 
   // ---- API keys (for the MCP endpoint; session-cookie only) ----
   if (a === "api-keys" && !b) {
-    if (method === "GET") return apikeys.listApiKeys(userId, env);
-    if (method === "POST") return apikeys.createApiKey(req, userId, env);
+    if (method === "GET") return apikeys.listApiKeys(actorId, env);
+    if (method === "POST") return apikeys.createApiKey(req, actorId, env);
   }
   if (a === "api-keys" && b && !c && method === "DELETE") {
-    return apikeys.revokeApiKey(b, userId, env);
+    return apikeys.revokeApiKey(b, actorId, env);
   }
 
   // ---- Integrations UI: connected OAuth apps + MCP activity ----
   if (a === "oauth" && b === "grants" && !c && method === "GET") {
-    return integrations.listGrants(userId, env);
+    return integrations.listGrants(actorId, env);
   }
   if (a === "oauth" && b === "grants" && c && !d && method === "DELETE") {
-    return integrations.revokeGrant(c, userId, env);
+    return integrations.revokeGrant(c, actorId, env);
   }
   if (a === "mcp" && b === "activity" && !c && method === "GET") {
-    return integrations.listActivity(url, userId, env);
+    return integrations.listActivity(url, actorId, env);
   }
 
   // ---- Tasks ----
@@ -181,43 +185,43 @@ async function authedRoute(
     return tasks.searchTasks(url, userId, env);
   }
   if (a === "tasks" && !b && method === "POST") {
-    return tasks.createTask(req, userId, env);
+    return tasks.createTask(req, userId, env, actorId);
   }
   if (a === "tasks" && b && !c) {
-    if (method === "PATCH") return tasks.updateTask(req, b, userId, env);
+    if (method === "PATCH") return tasks.updateTask(req, b, userId, env, actorId);
     if (method === "DELETE") return tasks.deleteTask(b, userId, env);
   }
   if (a === "tasks" && b && c === "move" && method === "PATCH") {
-    return tasks.moveTask(req, b, userId, env);
+    return tasks.moveTask(req, b, userId, env, actorId);
   }
   if (a === "tasks" && b && c === "timer" && d === "start" && method === "POST") {
-    return timer.startTimer(b, userId, env);
+    return timer.startTimer(b, who, env);
   }
   if (a === "tasks" && b && c === "timer" && d === "stop" && method === "POST") {
-    return timer.stopTimer(b, userId, env);
+    return timer.stopTimer(b, who, env);
   }
   if (a === "tasks" && b && c === "time-entries" && method === "GET") {
     return timer.listTimeEntries(b, userId, env);
   }
   if (a === "tasks" && b && c === "time-entries" && method === "POST") {
-    return timer.createManualEntry(req, b, userId, env);
+    return timer.createManualEntry(req, b, who, env);
   }
 
   // ---- Settings & account ----
   if (a === "settings" && !b) {
-    if (method === "GET") return settings.getSettings(userId, env);
-    if (method === "PATCH") return settings.updateSettings(req, userId, env);
+    if (method === "GET") return settings.getSettings(who, env);
+    if (method === "PATCH") return settings.updateSettings(req, who, env);
   }
   if (a === "settings" && b === "anthropic-key" && !c) {
-    if (method === "PUT") return settings.saveAnthropicKey(req, userId, env);
-    if (method === "DELETE") return settings.deleteAnthropicKey(userId, env);
+    if (method === "PUT") return settings.saveAnthropicKey(req, who, env);
+    if (method === "DELETE") return settings.deleteAnthropicKey(who, env);
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
-    if (!(await allow(env.AUTH_LIMITER, `pw:${userId}`))) return tooManyRequests();
-    return account.changePassword(req, userId, env);
+    if (!(await allow(env.AUTH_LIMITER, `pw:${actorId}`))) return tooManyRequests();
+    return account.changePassword(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
-    return account.signOutEverywhere(userId, env);
+    return account.signOutEverywhere(actorId, env);
   }
 
   // ---- Checklist ----
@@ -258,21 +262,21 @@ async function authedRoute(
     return backup.exportTimeEntriesCsv(userId, env);
   }
   if (a === "time-entries" && b === "import" && !c && method === "POST") {
-    return backup.importTimeEntriesCsv(req, userId, env);
+    return backup.importTimeEntriesCsv(req, userId, env, actorId);
   }
 
   // ---- Time entries (direct edit/delete by id) ----
   if (a === "time-entries" && b && !c) {
-    if (method === "PATCH") return timer.updateTimeEntry(req, b, userId, env);
-    if (method === "DELETE") return timer.deleteTimeEntry(b, userId, env);
+    if (method === "PATCH") return timer.updateTimeEntry(req, b, who, env);
+    if (method === "DELETE") return timer.deleteTimeEntry(b, who, env);
   }
 
   // ---- Timesheet ----
   if (a === "timesheet" && !b && method === "GET") {
-    return timesheet.getTimesheet(url, userId, env);
+    return timesheet.getTimesheet(url, who, env);
   }
   if (a === "timesheet" && b === "export" && method === "GET") {
-    return timesheet.exportTimesheetCsv(url, userId, env);
+    return timesheet.exportTimesheetCsv(url, who, env);
   }
 
   return json({ error: "Not found" }, { status: 404 });
