@@ -53,6 +53,40 @@ export const IconChevron = ({ size = 14 }: { size?: number }) => (
   </Svg>
 );
 
+export const IconChevronLeft = ({ size = 16 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="m15 6-6 6 6 6" />
+  </Svg>
+);
+
+export const IconChevronRight = ({ size = 16 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="m9 6 6 6-6 6" />
+  </Svg>
+);
+
+export const IconCheck = ({ size = 16 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="m5 12 5 5 9-10" />
+  </Svg>
+);
+
+export const IconDownload = ({ size = 16 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M12 4v11" />
+    <path d="m7 11 5 5 5-5" />
+    <path d="M5 20h14" />
+  </Svg>
+);
+
+export const IconUpload = ({ size = 16 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M12 16V5" />
+    <path d="m7 9 5-5 5 5" />
+    <path d="M5 20h14" />
+  </Svg>
+);
+
 export const IconBoard = () => (
   <Svg size={22}>
     <rect x="3" y="4" width="5" height="16" rx="1.5" />

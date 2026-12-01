@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Client, TimesheetResponse } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { CsvImport } from "./CsvImport.tsx";
+import { IconChevron, IconDownload, IconUpload } from "./Icons.tsx";
+import { PeriodNav } from "./PeriodNav.tsx";
+import { Popover } from "./Popover.tsx";
 import { useLive } from "../live.ts";
 import {
   formatDate,
@@ -9,7 +12,6 @@ import {
   formatDuration,
   formatHours,
   monthRange,
-  toYmd,
 } from "../format.ts";
 
 export function Timesheet() {
@@ -27,35 +29,27 @@ export function Timesheet() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (!menuRef.current?.contains(e.target as Node)) setMenuOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menuOpen]);
+  const exportRef = useRef<HTMLButtonElement>(null);
+  const exportId = useId();
+  // Only the newest request may update the screen: quick ‹ › clicks or a
+  // live refresh must not let a slow, older response overwrite a newer one.
+  const seq = useRef(0);
 
   const load = useCallback(async (s: string, e: string, quiet = false, cid = clientRef.current, pid = personRef.current) => {
+    const mine = ++seq.current;
     if (!quiet) {
       setLoading(true);
       setError(null);
     }
     try {
-      setData(await api.timesheet(s, e, cid, pid));
+      const res = await api.timesheet(s, e, cid, pid);
+      if (mine === seq.current) setData(res);
     } catch (err) {
-      if (!quiet) setError(err instanceof Error ? err.message : "Failed to load timesheet");
+      if (!quiet && mine === seq.current) {
+        setError(err instanceof Error ? err.message : "Failed to load timesheet");
+      }
     } finally {
-      if (!quiet) setLoading(false);
+      if (mine === seq.current) setLoading(false);
     }
   }, []);
 
@@ -70,131 +64,102 @@ export function Timesheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function shiftMonth(delta: number) {
-    const [y, m] = start.split("-").map(Number);
-    const d = new Date(y, m - 1 + delta, 1);
-    const r = monthRange(d);
-    setStart(r.start);
-    setEnd(r.end);
-    load(r.start, r.end);
-  }
-
-  function thisMonth() {
-    const r = monthRange(new Date());
-    setStart(r.start);
-    setEnd(r.end);
-    load(r.start, r.end);
+  function changePeriod(s: string, e: string) {
+    setStart(s);
+    setEnd(e);
+    load(s, e);
   }
 
   return (
     <div className="timesheet">
       <div className="ts-toolbar">
-        <div className="ts-range">
-          <button className="btn ghost sm" onClick={() => shiftMonth(-1)}>
-            ‹ Prev
-          </button>
-          <button className="btn ghost sm" onClick={thisMonth}>
-            This month
-          </button>
-          <button className="btn ghost sm" onClick={() => shiftMonth(1)}>
-            Next ›
-          </button>
-        </div>
-        <div className="ts-dates">
-          <label>
-            From
-            <input
-              type="date"
-              value={start}
-              max={end}
-              onChange={(e) => setStart(e.target.value)}
-            />
-          </label>
-          <label>
-            To
-            <input
-              type="date"
-              value={end}
-              min={start}
-              max={toYmd(new Date(2100, 0, 1))}
-              onChange={(e) => setEnd(e.target.value)}
-            />
-          </label>
-          <label>
-            Client
+        <PeriodNav start={start} end={end} onChange={changePeriod} />
+        <div className="ts-filters">
+          <select
+            aria-label="Client"
+            value={clientId}
+            onChange={(e) => {
+              setClientId(e.target.value);
+              load(start, end, false, e.target.value);
+            }}
+          >
+            <option value="">All clients</option>
+            <option value="none">No client</option>
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {data && data.people.length > 1 && (
             <select
-              value={clientId}
+              aria-label="Person"
+              value={personId}
               onChange={(e) => {
-                setClientId(e.target.value);
-                load(start, end, false, e.target.value);
+                setPersonId(e.target.value);
+                load(start, end, false, clientRef.current, e.target.value);
               }}
             >
-              <option value="">All clients</option>
-              <option value="none">No client</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
+              <option value="">Everyone</option>
+              {data.people.map((p) => (
+                <option key={p.user_id} value={p.user_id}>
+                  {p.email}
                 </option>
               ))}
             </select>
-          </label>
-          {data && data.people.length > 1 && (
-            <label>
-              Person
-              <select
-                value={personId}
-                onChange={(e) => {
-                  setPersonId(e.target.value);
-                  load(start, end, false, clientRef.current, e.target.value);
-                }}
-              >
-                <option value="">Everyone</option>
-                {data.people.map((p) => (
-                  <option key={p.user_id} value={p.user_id}>
-                    {p.email}
-                  </option>
-                ))}
-              </select>
-            </label>
           )}
-          <button className="btn primary sm" onClick={() => load(start, end)}>
-            Apply
-          </button>
         </div>
         <div className="ts-actions">
-          <div className="menu-wrap" ref={menuRef}>
-            <button
-              className="btn accent sm"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((v) => !v)}
-            >
-              ⬇ Export CSV ▾
-            </button>
-            {menuOpen && (
-              <div className="menu" role="menu">
-                <a
-                  role="menuitem"
-                  href={api.timesheetExportUrl(start, end, clientId, personId)}
-                  download
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <strong>Report for selected period</strong>
-                  <span>One row per day and task</span>
-                </a>
-                <a
-                  role="menuitem"
-                  href={api.timeEntriesExportUrl}
-                  download
-                  onClick={() => setMenuOpen(false)}
-                >
-                  <strong>Full backup (all entries)</strong>
-                  <span>Exact start/end times, can be restored</span>
-                </a>
-              </div>
-            )}
-          </div>
-          <CsvImport onImported={() => load(start, end)} />
+          <CsvImport
+            className="btn accent ts-icon-btn"
+            label={
+              <>
+                <IconUpload />
+                <span className="ts-btn-text">Import CSV</span>
+              </>
+            }
+            onImported={() => load(start, end)}
+          />
+          <button
+            ref={exportRef}
+            type="button"
+            className="btn accent ts-icon-btn"
+            aria-label="Export"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-controls={menuOpen ? exportId : undefined}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <IconDownload />
+            <span className="ts-btn-text">Export</span>
+            <span className="ts-btn-text">
+              <IconChevron />
+            </span>
+          </button>
+          {menuOpen && (
+            <Popover anchorRef={exportRef} onClose={() => setMenuOpen(false)} id={exportId} label="Export" className="export-popover">
+              <a
+                role="menuitem"
+                className="menu-item export-item"
+                href={api.timesheetExportUrl(start, end, clientId, personId)}
+                download
+                onClick={() => setMenuOpen(false)}
+              >
+                <strong>Report for selected period</strong>
+                <span>One row per day and task</span>
+              </a>
+              <a
+                role="menuitem"
+                className="menu-item export-item"
+                href={api.timeEntriesExportUrl}
+                download
+                onClick={() => setMenuOpen(false)}
+              >
+                <strong>Full backup (all entries)</strong>
+                <span>Exact start/end times, can be restored</span>
+              </a>
+            </Popover>
+          )}
         </div>
       </div>
 
