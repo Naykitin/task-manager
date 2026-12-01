@@ -338,8 +338,6 @@ input[type="datetime-local"] {
   .app {
     position: fixed;
     inset: 0;
-    /* --pwa-gap: measured shortfall of the iOS PWA viewport (src/pwaViewport.ts), 0 elsewhere. */
-    bottom: calc(-1 * var(--pwa-gap, 0px));
     height: auto;
   }
 }

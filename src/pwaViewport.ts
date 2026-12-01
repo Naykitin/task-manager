@@ -1,15 +1,12 @@
-// Installed iOS/iPadOS web apps with a translucent status bar
-// (apple-mobile-web-app-status-bar-style = black-translucent) draw the page
-// from the very top of the screen, but WebKit sizes the viewport as if the
-// status bar were still taking space. The page then ends above the bottom of
-// the screen by about the status-bar height and leaves an empty strip there.
+// Screen and safe-area numbers for Settings > Appearance > Display info.
 //
-// We measure that shortfall instead of guessing it: the physical screen
-// height (in CSS px, for the current orientation) minus the viewport height.
-// It is applied only when it is positive and no bigger than the top safe-area
-// inset (+ a few px), so it switches itself off if WebKit fixes the bug, and it
-// never kicks in for split-screen / Stage Manager windows, which are much
-// smaller than the screen. The result goes to --pwa-gap, used by .app in CSS.
+// Background: an installed iOS/iPadOS web app with a translucent status bar
+// (apple-mobile-web-app-status-bar-style = black-translucent) is drawn from the
+// very top of the screen while its viewport stays shorter than the screen by
+// the status-bar height (measured: iPad mini 32px, iPhone 62px), which left an
+// empty strip at the bottom. Content cannot be painted into that strip, so the
+// app now uses an opaque status bar instead (index.html). "shortfall" shows the
+// difference, so the effect can be checked on a device.
 
 function isStandalone(): boolean {
   return (
@@ -21,7 +18,7 @@ function isStandalone(): boolean {
 let probe: HTMLDivElement | null = null;
 
 /** Top / bottom safe-area insets in CSS px, read from env() through a probe element. */
-export function safeAreaInsets(): { top: number; bottom: number } {
+function safeAreaInsets(): { top: number; bottom: number } {
   if (!probe) {
     probe = document.createElement("div");
     probe.style.cssText =
@@ -40,7 +37,8 @@ export interface ViewportInfo {
   screenHeight: number;
   insetTop: number;
   insetBottom: number;
-  gap: number;
+  /** Screen height minus viewport height (0 when the app fills the screen). */
+  shortfall: number;
 }
 
 export function viewportInfo(): ViewportInfo {
@@ -50,28 +48,13 @@ export function viewportInfo(): ViewportInfo {
     ? Math.min(screen.width, screen.height)
     : Math.max(screen.width, screen.height);
   const { top, bottom } = safeAreaInsets();
-  const standalone = isStandalone();
-  const shortfall = screenHeight - window.innerHeight;
-  const gap = standalone && shortfall > 0 && shortfall <= top + 4 ? shortfall : 0;
   return {
-    standalone,
+    standalone: isStandalone(),
     innerWidth: window.innerWidth,
     innerHeight: window.innerHeight,
     screenHeight,
     insetTop: top,
     insetBottom: bottom,
-    gap,
+    shortfall: Math.max(0, screenHeight - window.innerHeight),
   };
-}
-
-function apply(): void {
-  const { gap } = viewportInfo();
-  document.documentElement.style.setProperty("--pwa-gap", `${gap}px`);
-}
-
-export function initPwaViewport(): void {
-  if (!isStandalone()) return;
-  apply();
-  window.addEventListener("resize", apply);
-  window.addEventListener("orientationchange", () => setTimeout(apply, 300));
 }

@@ -18,8 +18,16 @@ function resolve(mode: ThemeMode): "dark" | "light" {
   return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 
+// Status-bar / browser UI colour per theme (matches the top bar).
+const THEME_COLOR = { dark: "#12171e", light: "#fdfdfe" } as const;
+
 export function applyTheme(mode: ThemeMode = getThemeMode()): void {
-  document.documentElement.dataset.theme = resolve(mode);
+  const theme = resolve(mode);
+  document.documentElement.dataset.theme = theme;
+  // Follow the app theme, not only the system one (e.g. Dark chosen on a light system).
+  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
+    m.content = THEME_COLOR[theme];
+  });
 }
 
 export function setThemeMode(mode: ThemeMode): void {
