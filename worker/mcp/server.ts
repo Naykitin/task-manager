@@ -4,6 +4,7 @@ import { HttpError, newId } from "../util.ts";
 import { mcpChallenge } from "../oauth.ts";
 import { allow, clientIp } from "../ratelimit.ts";
 import { TOOLS, type Tool } from "./tools.ts";
+import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
 
@@ -174,7 +175,8 @@ function promptText(name: string, args: Record<string, string>): string {
 // ---- Dispatch --------------------------------------------------------------
 
 function visibleTools(p: ApiPrincipal): Tool[] {
-  return TOOLS.filter((t) => p.scopes.has(t.scope));
+  // Key scopes narrow by what the key may do; the role narrows by what the person may do.
+  return TOOLS.filter((t) => p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
 }
 
 /** Records a tool call (name + outcome only; arguments are never stored). */
@@ -255,7 +257,11 @@ async function dispatch(
       return runTool(tool, params.arguments ?? {}, env, p, ctx);
     }
     case "resources/list":
-      return { resources: p.scopes.has("read") ? RESOURCES : [] };
+      return {
+        resources: p.scopes.has("read")
+          ? RESOURCES.filter((r) => visibleTools(p).some((t) => t.name === RESOURCE_TOOL[r.uri]))
+          : [],
+      };
     case "resources/read": {
       const uri = String(params.uri);
       let toolName = RESOURCE_TOOL[uri];
@@ -265,7 +271,7 @@ async function dispatch(
         toolName = m[1] === "board" ? "get_board" : "get_task";
         toolArgs = m[1] === "board" ? { board_id: m[2] } : { task_id: m[2] };
       }
-      const tool = TOOLS.find((t) => t.name === toolName);
+      const tool = visibleTools(p).find((t) => t.name === toolName);
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }

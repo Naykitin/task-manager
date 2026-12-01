@@ -2,6 +2,8 @@ import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
+import type { Action } from "../permissions.ts";
+import { visibleBoards } from "../permissions.ts";
 import { HttpError, newId, requireString } from "../util.ts";
 import * as boards from "../routes/boards.ts";
 import * as checklist from "../routes/checklist.ts";
@@ -36,6 +38,8 @@ export interface Tool {
   title?: string;
   description: string;
   scope: Scope;
+  /** The role-level permission (permissions.ts) the tool needs on top of the key scope. */
+  action?: Action;
   inputSchema: Record<string, unknown>;
   annotations?: Record<string, unknown>;
   handler: (args: Args, ctx: ToolContext) => Promise<unknown>;
@@ -153,7 +157,7 @@ export const TOOLS: Tool[] = [
         client: str("Optional client id or name; 'none' = boards without a client"),
       },
     },
-    async handler(a, { who, env, userId }) {
+    async handler(a, { who, env }) {
       const ref = optString(a.client);
       const clientId = ref ? await clients.resolveClientRef(env, who, ref) : undefined;
       const filter =
@@ -162,14 +166,15 @@ export const TOOLS: Tool[] = [
           : clientId === null
             ? "AND b.client_id IS NULL"
             : "AND b.client_id = ?";
-      const binds: unknown[] = [userId];
+      const vis = visibleBoards(who, "b");
+      const binds: unknown[] = [...vis.binds];
       if (clientId) binds.push(clientId);
       const { results } = await env.DB.prepare(
         `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.created_at,
                 (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id
                   WHERE c.board_id = b.id) AS task_count
            FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
-          WHERE b.user_id = ? ${filter} ORDER BY b.created_at ASC`,
+          WHERE ${vis.sql} ${filter} ORDER BY b.created_at ASC`,
       )
         .bind(...binds)
         .all();
@@ -280,7 +285,7 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env, actorId }) {
       const id = requireString(a.task_id, "task_id");
       await assertTaskVisible(env, who, id);
-      const task = await tasks.loadTask(env, id, actorId);
+      const task = await tasks.loadTask(env, id, actorId, who);
       const where = await env.DB.prepare(
         `SELECT c.name AS column_name, b.id AS board_id, b.name AS board_name
            FROM tasks t JOIN columns c ON c.id = t.column_id
@@ -296,6 +301,7 @@ export const TOOLS: Tool[] = [
     name: "get_active_timer",
     description: "Return the currently running timer (and its task), or null if nothing is being tracked.",
     scope: "read",
+    action: "time:track",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
     async handler(_a, { who, env }) {
@@ -307,6 +313,7 @@ export const TOOLS: Tool[] = [
     description:
       "Current Pomodoro session (phase, status, remaining time, completed focus intervals) and the user's Pomodoro settings. session is null when none is active.",
     scope: "read",
+    action: "time:track",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
     async handler(_a, { who, env }) {
@@ -359,6 +366,7 @@ export const TOOLS: Tool[] = [
     description:
       "Create a new board (desk) with default columns To Do / In Progress / Done. Optionally put it under a client (id or name from list_clients) so its time is tracked for that client.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: { name: str("Board name"), client: str("Optional client id or name") },
@@ -382,6 +390,7 @@ export const TOOLS: Tool[] = [
     description:
       "Create a client (customer or personal project). rate_minor is the hourly rate in minor units (cents), currency a 3-letter code. Then assign boards to it with create_board / update_board.",
     scope: "write",
+    action: "client:manage",
     inputSchema: {
       type: "object",
       properties: {
@@ -406,6 +415,7 @@ export const TOOLS: Tool[] = [
     description:
       "Update a client (id or name): rename, change hourly rate/currency/color, or archive. Changing the rate affects only time tracked afterwards.",
     scope: "write",
+    action: "client:manage",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -437,6 +447,7 @@ export const TOOLS: Tool[] = [
     name: "create_column",
     description: "Add a column to a board (appended at the end).",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: { board_id: str("Board id"), name: str("Column name") },
@@ -457,6 +468,7 @@ export const TOOLS: Tool[] = [
     description:
       "Create a task. Give board_id (and optionally a column name, default first column), or give column as a column id.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -488,6 +500,7 @@ export const TOOLS: Tool[] = [
     description:
       "Create several tasks at once in one column (max 50). Ideal for breaking a goal into steps.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -570,6 +583,7 @@ export const TOOLS: Tool[] = [
     name: "update_task",
     description: "Change a task's title and/or description. Pass an empty description to clear it.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -599,6 +613,7 @@ export const TOOLS: Tool[] = [
     description:
       "Move a task to another column of its board, by column name (e.g. 'Done') or id. Optional 0-based position (default: top).",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -617,6 +632,7 @@ export const TOOLS: Tool[] = [
     description:
       "Move several tasks (max 50) in one call, e.g. everything finished to 'Done'. Each move succeeds or fails independently; the result lists both.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -661,6 +677,7 @@ export const TOOLS: Tool[] = [
     description:
       "Rename a board and/or move it to a client (`client` = id or name from list_clients; 'none' detaches it). Time tracked from now on is billed to that client.",
     scope: "write",
+    action: "content:write",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -696,6 +713,7 @@ export const TOOLS: Tool[] = [
     title: "Rename column",
     description: "Rename a column. Reference it by id, or by name together with board_id.",
     scope: "write",
+    action: "content:write",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -728,6 +746,7 @@ export const TOOLS: Tool[] = [
     description:
       "Move a column to a new 0-based position on its board (0 = leftmost). Reference it by id, or by name together with board_id.",
     scope: "write",
+    action: "content:write",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -770,6 +789,7 @@ export const TOOLS: Tool[] = [
     description:
       "Remove a relation between two tasks. 'blocks' is directional (from blocks to); 'related' and 'duplicate' match either order. Omit relation_type to remove every relation between the pair.",
     scope: "write",
+    action: "content:write",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -805,6 +825,7 @@ export const TOOLS: Tool[] = [
     description:
       "Log a completed time entry on a task after the fact (e.g. 'I worked on this yesterday 14:00-15:30'). Times are ISO 8601 UTC.",
     scope: "write",
+    action: "time:track",
     inputSchema: {
       type: "object",
       properties: {
@@ -830,6 +851,7 @@ export const TOOLS: Tool[] = [
     description:
       "Correct the start and/or end of a time entry (get entry ids from get_task). Useful after forgetting to stop a timer.",
     scope: "write",
+    action: "time:track",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -859,6 +881,7 @@ export const TOOLS: Tool[] = [
     description:
       "Add steps (a checklist) to a task, appended in order (max 50 per call, 100 per task). Great for breaking a task into stages.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -886,6 +909,7 @@ export const TOOLS: Tool[] = [
     description:
       "Tick or untick a step (done) and/or change its text. Get step ids from get_task.",
     scope: "write",
+    action: "content:write",
     annotations: { idempotentHint: true },
     inputSchema: {
       type: "object",
@@ -915,6 +939,7 @@ export const TOOLS: Tool[] = [
     description:
       "Create a relation between two tasks: 'blocks' (from blocks to), 'related', or 'duplicate'.",
     scope: "write",
+    action: "content:write",
     inputSchema: {
       type: "object",
       properties: {
@@ -947,6 +972,7 @@ export const TOOLS: Tool[] = [
     description:
       "Start a Pomodoro session: a focus interval on the task (tracked as normal time), then breaks. Only works on boards where Pomodoro is enabled (update_board pomodoro_enabled). Replaces any running timer.",
     scope: "write",
+    action: "time:track",
     inputSchema: {
       type: "object",
       properties: { task_id: str("Task id") },
@@ -968,6 +994,7 @@ export const TOOLS: Tool[] = [
     description:
       "Control the active Pomodoro session: next (start the queued phase), pause, resume, skip (end the current phase early) or stop (end the session).",
     scope: "write",
+    action: "time:track",
     inputSchema: {
       type: "object",
       properties: { action: { type: "string", enum: ["next", "pause", "resume", "skip", "stop"] } },
@@ -985,6 +1012,7 @@ export const TOOLS: Tool[] = [
     name: "start_timer",
     description: "Start time tracking on a task. Any other running timer is stopped automatically.",
     scope: "write",
+    action: "time:track",
     inputSchema: {
       type: "object",
       properties: { task_id: str("Task id") },
@@ -1000,6 +1028,7 @@ export const TOOLS: Tool[] = [
     name: "stop_timer",
     description: "Stop the running timer on a task and record its duration.",
     scope: "write",
+    action: "time:track",
     inputSchema: {
       type: "object",
       properties: { task_id: str("Task id of the running timer") },
@@ -1017,6 +1046,7 @@ export const TOOLS: Tool[] = [
     name: "delete_time_entry",
     description: "Permanently delete one time entry. Irreversible.",
     scope: "delete",
+    action: "time:track",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1037,6 +1067,7 @@ export const TOOLS: Tool[] = [
     name: "delete_checklist_item",
     description: "Permanently delete one checklist step. Irreversible.",
     scope: "delete",
+    action: "content:delete",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1053,6 +1084,7 @@ export const TOOLS: Tool[] = [
     name: "delete_task",
     description: "Permanently delete a task and its time entries. Irreversible.",
     scope: "delete",
+    action: "content:delete",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1067,6 +1099,7 @@ export const TOOLS: Tool[] = [
     name: "delete_column",
     description: "Permanently delete a column with all its tasks. Irreversible.",
     scope: "delete",
+    action: "content:delete",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
@@ -1083,6 +1116,7 @@ export const TOOLS: Tool[] = [
     name: "delete_board",
     description: "Permanently delete a board with all columns, tasks and time entries. Irreversible.",
     scope: "delete",
+    action: "board:delete",
     annotations: { destructiveHint: true },
     inputSchema: {
       type: "object",
