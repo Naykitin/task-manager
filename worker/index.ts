@@ -1,5 +1,5 @@
 import type { Env } from "./env.ts";
-import { requireUser } from "./auth.ts";
+import { requireAuth } from "./auth.ts";
 import { error, HttpError, json } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
@@ -81,13 +81,15 @@ async function route(
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
     if (b === "logout" && method === "POST") return authRoutes.logout();
     if (b === "me" && method === "GET") {
-      const userId = await requireUser(req, env);
-      return authRoutes.me(userId, env);
+      const { actorId } = await requireAuth(req, env);
+      return authRoutes.me(actorId, env);
     }
   }
 
   // Everything below requires authentication.
-  const userId = await requireUser(req, env);
+  // Transitional: until the next commit routes data by accountId, every
+  // account is still a single owner, so actorId === accountId.
+  const { actorId: userId } = await requireAuth(req, env);
 
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {

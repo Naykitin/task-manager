@@ -2,9 +2,14 @@
 // The API returns exactly these shapes as JSON.
 
 export interface User {
+  /** The signed-in person (the actor). Time entries carry this id as user_id. */
   id: string;
   email: string;
   created_at: string;
+  /** owner = owns the account's data; member = a login inside an owner's account. */
+  role: "owner" | "member";
+  /** The owner's email, for a member; null for an owner. */
+  account_email: string | null;
 }
 
 export interface Board {
