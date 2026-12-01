@@ -7,8 +7,6 @@ export interface Env {
   USER_HUB?: DurableObjectNamespace<UserHub>;
   /** HMAC secret for signing session JWTs. Set via `wrangler secret put JWT_SECRET`. */
   JWT_SECRET: string;
-  /** Claude API key for voice-note structuring. Set via `wrangler secret put ANTHROPIC_API_KEY`. */
-  ANTHROPIC_API_KEY: string;
   /**
    * Secret used to encrypt API keys users save in Settings (AES-GCM). Without it
    * keys cannot be stored. Set via `wrangler secret put SETTINGS_ENCRYPTION_KEY`.

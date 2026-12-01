@@ -1638,6 +1638,27 @@ input[type="datetime-local"] {
 .int-scopes { display: flex; gap: .9rem; color: var(--text-dim); }
 .int-newkey { display: grid; gap: .5rem; padding: .8rem; margin-bottom: .8rem; border: 1px solid var(--amber); border-radius: 8px; background: var(--bg-elev); }
 .int-revoked { opacity: .5; }
+.int-card { min-width: 0; }
+.int-card h3.int-step { margin: 1.1rem 0 .5rem; font-size: .95rem; }
+.int-card p { margin: .4rem 0; }
+.int-card .small { font-size: .8rem; }
+.int-note { padding: .5rem .7rem; border: 1px solid var(--amber); border-radius: 8px; background: var(--bg-elev); }
+.int-seg { display: flex; gap: 2px; padding: 3px; width: fit-content; max-width: 100%; overflow-x: auto; background: var(--bg-elev); border: 1px solid var(--border); border-radius: calc(var(--ctl-radius) + 3px); }
+.int-seg-btn { flex: 0 0 auto; min-height: calc(var(--ctl-h) - 8px); padding: 0 14px; border: 0; border-radius: var(--ctl-radius); background: transparent; color: var(--text-dim); font: inherit; font-size: var(--ctl-font); font-weight: 500; white-space: nowrap; cursor: pointer; }
+.int-seg-btn:hover { color: var(--text); }
+.int-seg-btn.active { background: var(--bg-elev-2); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.int-seg-btn:focus-visible, .int-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.int-panel { margin-top: .6rem; }
+.int-snippet { display: grid; gap: .35rem; margin: .5rem 0; }
+.int-snippet-head { display: flex; align-items: center; gap: .6rem; }
+.int-snippet-label { flex: 1; color: var(--text-dim); font-size: .8rem; }
+.int-snippet-status { color: var(--amber); font-size: .8rem; }
+.int-code { margin: 0; padding: .7rem .8rem; overflow-x: auto; white-space: pre; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-family: var(--mono); font-size: .8rem; line-height: 1.5; user-select: text; }
+@media (max-width: 759.98px) {
+  .int-seg { width: 100%; }
+  .int-seg-btn { min-height: 40px; }
+  .int-copy { min-height: 40px; min-width: 64px; }
+}
 /* ---------- Settings ---------- */
 .icon-btn.gear {
   font-size: 18px;

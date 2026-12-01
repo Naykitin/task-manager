@@ -79,20 +79,18 @@ export async function isVoiceEnabled(env: Env, userId: string): Promise<boolean>
 }
 
 /**
- * The key to use for this user: their own saved key first, otherwise the
- * server-wide ANTHROPIC_API_KEY secret (if any).
+ * The account's own saved Anthropic key, or null. There is deliberately no
+ * server-wide fallback: with open registration it would let any new owner spend
+ * the service operator's key.
  */
 export async function resolveAnthropicKey(
   env: Env,
   userId: string,
-): Promise<{ key: string; source: "user" | "server" } | null> {
+): Promise<{ key: string; source: "user" } | null> {
   const row = await loadRow(env, userId);
-  if (row.anthropic_key_enc) {
-    const key = await decryptSecret(env, userId, row.anthropic_key_enc);
-    if (key) return { key, source: "user" };
-  }
-  const server = env.ANTHROPIC_API_KEY?.trim();
-  return server ? { key: server, source: "server" } : null;
+  if (!row.anthropic_key_enc) return null;
+  const key = await decryptSecret(env, userId, row.anthropic_key_enc);
+  return key ? { key, source: "user" } : null;
 }
 
 /** Upserts one or more columns of the user's settings row. */
@@ -124,7 +122,7 @@ async function view(env: Env, who: Identity) {
       configured: resolved !== null,
       source: resolved?.source ?? null,
       // Members only see the status, never any part of the owner's key.
-      last4: isOwner && resolved?.source === "user" ? shared.anthropic_key_last4 : null,
+      last4: isOwner && resolved ? shared.anthropic_key_last4 : null,
     },
     encryption_available: encryptionAvailable(env),
   };
@@ -149,6 +147,9 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
     requireCan(who, "account:manage");
     if (typeof body.voice_enabled !== "boolean") {
       throw new HttpError(400, "voice_enabled must be true or false");
+    }
+    if (body.voice_enabled && !(await resolveAnthropicKey(env, who.accountId))) {
+      throw new HttpError(400, "Add your Anthropic API key to use voice input");
     }
     shared.voice_enabled = body.voice_enabled ? 1 : 0;
   }

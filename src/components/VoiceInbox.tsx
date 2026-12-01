@@ -309,11 +309,8 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
       <div className="voice-inbox voice-disabled">
         <p>🔒 Voice/text task creation is disabled on this server.</p>
         <p className="muted">
-          This feature needs an ANTHROPIC_API_KEY for the Claude API. If you're
-          self-hosting this project, set one via{" "}
-          <code>wrangler secret put ANTHROPIC_API_KEY</code> (or{" "}
-          <code>ANTHROPIC_API_KEY</code> in <code>.dev.vars</code> for local dev)
-          to enable it.
+          The account owner needs to switch it on and add an Anthropic API key
+          in Settings &rarr; AI &amp; Voice.
         </p>
       </div>
     );

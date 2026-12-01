@@ -514,7 +514,7 @@ function AiSection() {
         <input
           type="checkbox"
           checked={settings.voice_enabled}
-          disabled={busy}
+          disabled={busy || (!a.configured && !settings.voice_enabled)}
           onChange={(e) => run(() => api.updateSettings({ voice_enabled: e.target.checked }))}
         />
         <span>
@@ -525,18 +525,16 @@ function AiSection() {
           </small>
         </span>
       </label>
-      {settings.voice_enabled && !a.configured && (
-        <div className="auth-error">Turned on, but no API key is available yet - add one below.</div>
+      {!a.configured && (
+        <p className={settings.voice_enabled ? "auth-error" : "muted small"}>
+          Add your Anthropic API key to use voice input.
+        </p>
       )}
 
       <div className="settings-form">
         <h4>Anthropic API key</h4>
         <p className="muted">
-          {a.configured
-            ? a.source === "user"
-              ? `Using your saved key (ends in ${a.last4 ?? "????"}).`
-              : "Using the server-wide key. You can save your own to override it."
-            : "No key yet."}
+          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}
         </p>
 
         {settings.encryption_available ? (
@@ -555,9 +553,9 @@ function AiSection() {
               onChange={(e) => setKey(e.target.value)}
             />
             <button className="btn primary" disabled={busy || !key.trim()}>
-              {busy ? "Checking…" : a.source === "user" ? "Replace key" : "Save key"}
+              {busy ? "Checking…" : a.configured ? "Replace key" : "Save key"}
             </button>
-            {a.source === "user" && (
+            {a.configured && (
               <button type="button" className="btn danger" disabled={busy} onClick={() => setConfirmRemove(true)}>
                 Remove
               </button>
@@ -580,7 +578,7 @@ function AiSection() {
       {confirmRemove && (
         <ConfirmModal
           title="Remove API key"
-          message="Delete your saved Anthropic key? AI task generation will stop working unless a server-wide key exists."
+          message="Delete your saved Anthropic key? voice input and AI task generation will stop working until you add a new one."
           onCancel={() => setConfirmRemove(false)}
           onConfirm={() => {
             setConfirmRemove(false);
