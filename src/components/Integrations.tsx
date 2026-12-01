@@ -8,6 +8,7 @@ import {
 } from "../api.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { usePerms } from "../permissions.ts";
+import { ConnectAI } from "./ConnectAI.tsx";
 
 const SCOPE_HELP: Record<McpScope, string> = {
   read: "read boards, tasks, timers",
@@ -78,6 +79,7 @@ function CreateApiKeyForm({ onCreated, onError }: CreateFormProps) {
 }
 
 export function Integrations() {
+  const { isViewer } = usePerms();
   const [keys, setKeys] = useState<ApiKeyInfo[]>([]);
   const [grants, setGrants] = useState<OAuthGrant[]>([]);
   const [activity, setActivity] = useState<McpActivity[]>([]);
@@ -156,13 +158,7 @@ export function Integrations() {
     <div className="integrations">
       {error && <div className="banner-error">{error}</div>}
 
-      <section className="int-card">
-        <h2>MCP endpoint</h2>
-        <p className="muted">
-          Connect your AI assistants, coding agents, or LLMs (such as Claude, Gemini, Cursor, or local agent runners) to{" "}
-          <code>{origin}/mcp</code> using the Model Context Protocol (MCP). Web connectors authenticate seamlessly via OAuth 2.1, while CLI tools and local agents connect using an API key below.
-        </p>
-      </section>
+      <ConnectAI origin={origin} newKey={newKey} isViewer={isViewer} />
 
       <section className="int-card">
         <h2>API keys</h2>

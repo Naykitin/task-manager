@@ -36,7 +36,7 @@ export interface AppSettings {
   members_see_money?: boolean;
   auto_stop_hours: number;
   pomodoro: PomodoroSettings;
-  anthropic: { configured: boolean; source: "user" | "server" | null; last4: string | null };
+  anthropic: { configured: boolean; source: "user" | null; last4: string | null };
   encryption_available: boolean;
 }
 
