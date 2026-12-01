@@ -39,21 +39,13 @@ export async function register(req: Request, env: Env): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
-    inviteCode?: string;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { min: 8, max: 200 });
-  const inviteCode = requireString(body.inviteCode, "inviteCode", { max: 200 });
 
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
-  }
-  if (!env.INVITE_CODE) {
-    throw new HttpError(500, "Server misconfigured: INVITE_CODE is not set");
-  }
-  if (inviteCode !== env.INVITE_CODE) {
-    throw new HttpError(403, "Invalid invite code");
   }
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")

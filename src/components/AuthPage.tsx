@@ -7,7 +7,6 @@ export function AuthPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,7 +18,7 @@ export function AuthPage() {
       if (mode === "login") {
         await login(email, password);
       } else {
-        await register(email, password, inviteCode);
+        await register(email, password);
       }
     } catch (err) {
       setError(
@@ -43,7 +42,7 @@ export function AuthPage() {
         <p className="auth-sub">
           {mode === "login"
             ? "Log in to your private board."
-            : "Registration requires an invite code."}
+            : "Sign up with your email and a password."}
         </p>
 
         <label className="field">
@@ -68,18 +67,6 @@ export function AuthPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
-
-        {mode === "register" && (
-          <label className="field">
-            <span>Invite code</span>
-            <input
-              type="text"
-              value={inviteCode}
-              required
-              onChange={(e) => setInviteCode(e.target.value)}
-            />
-          </label>
-        )}
 
         {error && <div className="auth-error">{error}</div>}
 
