@@ -314,8 +314,6 @@ example and fill in your own values:
 cp .dev.vars.example .dev.vars
 ```
 
-`ANTHROPIC_API_KEY` is optional — see [Voice Inbox](#voice-inbox-optional) below.
-
 Create the local D1 database and apply the schema:
 
 ```bash
@@ -348,7 +346,7 @@ npm run db:remote         # wrangler d1 execute task-manager-db --remote --file=
 
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
-npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Voice Inbox — skip to leave it disabled
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY  # lets owners save their own Anthropic key (Voice Inbox)
 
 # e) Build + deploy
 npm run deploy            # vite build && wrangler deploy
@@ -374,11 +372,12 @@ to (`blocks` / `related` / `duplicate`), and flags anything ambiguous as an
 open question instead of guessing. Nothing is written until you review and
 apply.
 
-- **Requires `ANTHROPIC_API_KEY`.** Without it, `GET /api/voice-notes/availability`
+- **Requires the account owner's own Anthropic API key**, saved in Settings →
+  AI & Voice (stored encrypted; needs `SETTINGS_ENCRYPTION_KEY`). There is no
+  server-wide key: nobody can spend a key they did not add. Without a key the
+  voice toggle cannot be switched on, `GET /api/voice-notes/availability`
   reports `available: false` and the UI shows a plain "this feature is
-  disabled" message instead of the dictation form — the rest of the app is
-  completely unaffected. This is the intended state for anyone who forks the
-  repo but doesn't want to pay for Claude API usage.
+  disabled" message — the rest of the app is completely unaffected.
 - **One board = one isolated context.** Every note is structured against the
   snapshot of a single board only, and the backend rejects (400) any
   suggested link between tasks on two different boards — a note dictated
