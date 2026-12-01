@@ -201,3 +201,8 @@ export function formatPeriod(start: string, end: string): string {
     year: "numeric",
   }).formatRange(s, e);
 }
+
+/** Board-group label for a client: "Acme", or "Side project · personal"; no "Personal · personal". */
+export function clientGroupLabel(c: { name: string; is_personal?: boolean | number | null }): string {
+  return c.is_personal && c.name.trim().toLowerCase() !== "personal" ? `${c.name} · personal` : c.name;
+}

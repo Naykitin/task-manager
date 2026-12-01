@@ -892,7 +892,7 @@ input[type="datetime-local"] {
 }
 .board-option.current::after,
 .client-option.current::after {
-  content: "¹3";
+  content: "\2713";
   margin-left: auto;
   color: var(--accent);
 }
