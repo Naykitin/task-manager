@@ -98,17 +98,63 @@ export async function createSessionToken(
     .sign(secretKey(env));
 }
 
+export type Role = "owner" | "member" | "viewer";
+
 /**
  * Who is making a request.
  *  - actorId:   the person who signed in (credentials, timers, Pomodoro, sessions)
  *  - accountId: whose data is being worked on (= the owner's id; for an owner
  *               it equals actorId)
- * Both are read from the database on every request (never from the JWT), so
- * removing a member takes effect immediately.
+ *  - role:      what they may do (see permissions.ts: can / visibleBoards)
+ *  - viewerScope: viewers only. 'all' sees every board; 'selected' sees only
+ *               the boards of clients listed in viewer_clients
+ *  - seesMoney: rates and amounts may be shown (owner, or members_see_money)
+ * Everything is read from the database on every request (never from the JWT),
+ * so removing a member or changing a role takes effect immediately.
  */
 export interface Identity {
   actorId: string;
   accountId: string;
+  role: Role;
+  viewerScope: "all" | "selected" | null;
+  seesMoney: boolean;
+}
+
+/**
+ * Columns every credential lookup selects from `users u` so one query yields
+ * the whole Identity. members_see_money lives on the owner's settings row.
+ */
+export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
+  COALESCE((SELECT s.members_see_money FROM user_settings s
+             WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money`;
+
+export interface IdentityRow {
+  account_id: string | null;
+  role: string | null;
+  viewer_scope: string | null;
+  members_see_money: number;
+}
+
+/**
+ * Builds the Identity for `actorId` from a row selected with IDENTITY_COLUMNS.
+ * Fails closed: a login inside an account whose role is missing or unknown is
+ * treated as a viewer with nothing selected.
+ */
+export function identityFromRow(actorId: string, row: IdentityRow): Identity {
+  if (!row.account_id) {
+    return { actorId, accountId: actorId, role: "owner", viewerScope: null, seesMoney: true };
+  }
+  const flag = row.members_see_money === 1;
+  if (row.role === "member") {
+    return { actorId, accountId: row.account_id, role: "member", viewerScope: null, seesMoney: flag };
+  }
+  return {
+    actorId,
+    accountId: row.account_id,
+    role: "viewer",
+    viewerScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
+    seesMoney: flag,
+  };
 }
 
 export async function resolveSession(token: string, env: Env): Promise<Identity | null> {
@@ -117,10 +163,10 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     if (typeof payload.sub !== "string") return null;
     // Reject sessions issued before "sign out everywhere" / a password change.
     const row = await env.DB.prepare(
-      "SELECT sessions_valid_after, account_id FROM users WHERE id = ?",
+      `SELECT u.sessions_valid_after, ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`,
     )
       .bind(payload.sub)
-      .first<{ sessions_valid_after: string | null; account_id: string | null }>();
+      .first<{ sessions_valid_after: string | null } & IdentityRow>();
     if (!row) return null;
     if (
       row.sessions_valid_after &&
@@ -128,7 +174,7 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     ) {
       return null;
     }
-    return { actorId: payload.sub, accountId: row.account_id ?? payload.sub };
+    return identityFromRow(payload.sub, row);
   } catch {
     return null;
   }
@@ -182,7 +228,7 @@ export async function requireAuth(req: Request, env: Env): Promise<Identity> {
 
 /** Throws 403 unless the caller is the account owner. */
 export function requireOwner(who: Identity): void {
-  if (who.actorId !== who.accountId) {
+  if (who.role !== "owner") {
     throw new HttpError(403, "Only the account owner can do this");
   }
 }

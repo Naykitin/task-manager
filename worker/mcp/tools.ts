@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
-import { assertColumnOwner, assertTaskOwner } from "../db.ts";
+import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import { HttpError, newId, requireString } from "../util.ts";
 import * as boards from "../routes/boards.ts";
@@ -110,7 +110,7 @@ async function resolveColumn(
 /** Moves a task by column name/id; shared by move_task and bulk_move_tasks. */
 async function moveTaskByRef(a: Args, ctx: ToolContext): Promise<unknown> {
   const taskId = requireString(a.task_id, "task_id");
-  await assertTaskOwner(ctx.env, ctx.who, taskId);
+  await assertTaskVisible(ctx.env, ctx.who, taskId);
   const board = await ctx.env.DB.prepare(
     `SELECT c.board_id FROM tasks t JOIN columns c ON c.id = t.column_id WHERE t.id = ?`,
   )
@@ -279,7 +279,7 @@ export const TOOLS: Tool[] = [
     },
     async handler(a, { who, env, actorId }) {
       const id = requireString(a.task_id, "task_id");
-      await assertTaskOwner(env, who, id);
+      await assertTaskVisible(env, who, id);
       const task = await tasks.loadTask(env, id, actorId);
       const where = await env.DB.prepare(
         `SELECT c.name AS column_name, b.id AS board_id, b.name AS board_name
@@ -511,7 +511,7 @@ export const TOOLS: Tool[] = [
       }
       if (a.tasks.length > 50) throw new HttpError(400, "Too many tasks (max 50)");
       const columnId = await resolveColumn(ctx, optString(a.column), optString(a.board_id));
-      await assertColumnOwner(ctx.env, ctx.who, columnId);
+      await assertColumnVisible(ctx.env, ctx.who, columnId);
 
       const posRow = await ctx.env.DB.prepare(
         "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM tasks WHERE column_id = ?",
@@ -783,8 +783,8 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      await assertTaskOwner(env, who, from);
-      await assertTaskOwner(env, who, to);
+      await assertTaskVisible(env, who, from);
+      await assertTaskVisible(env, who, to);
       const rel = optString(a.relation_type);
       if (rel && rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
         throw new HttpError(400, "relation_type must be blocks, related or duplicate");
@@ -932,8 +932,8 @@ export const TOOLS: Tool[] = [
         throw new HttpError(400, "relation_type must be blocks, related or duplicate");
       }
       if (from === to) throw new HttpError(400, "A task cannot link to itself");
-      await assertTaskOwner(env, who, from);
-      await assertTaskOwner(env, who, to);
+      await assertTaskVisible(env, who, from);
+      await assertTaskVisible(env, who, to);
       await env.DB.prepare(
         "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
       )

@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { PomodoroPhase, PomodoroSession, PomodoroSettings } from "../../shared/types.ts";
-import { assertTaskOwner } from "../db.ts";
+import { assertTaskVisible } from "../db.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
@@ -181,7 +181,7 @@ async function state(env: Env, userId: string): Promise<Response> {
 
 /** The task must exist, belong to the ACCOUNT, and live on a board with Pomodoro switched on. */
 async function assertPomodoroTask(env: Env, who: Identity, taskId: string): Promise<void> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   const b = await env.DB.prepare(
     `SELECT b.pomodoro_enabled AS enabled
        FROM tasks t JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id

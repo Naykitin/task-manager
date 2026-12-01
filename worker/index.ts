@@ -168,7 +168,7 @@ async function authedRoute(
   // ---- API keys (for the MCP endpoint; session-cookie only) ----
   if (a === "api-keys" && !b) {
     if (method === "GET") return apikeys.listApiKeys(actorId, env);
-    if (method === "POST") return apikeys.createApiKey(req, actorId, env);
+    if (method === "POST") return apikeys.createApiKey(req, who, env);
   }
   if (a === "api-keys" && b && !c && method === "DELETE") {
     return apikeys.revokeApiKey(b, actorId, env);

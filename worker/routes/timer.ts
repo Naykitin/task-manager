@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { TimeEntry } from "../../shared/types.ts";
-import { assertTaskOwner, assertTimeEntryAccess } from "../db.ts";
+import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
@@ -143,7 +143,7 @@ export async function startTimer(
   who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   // Starting a timer by hand ends the caller's Pomodoro session.
   await clearPomodoroSession(env, who.actorId);
   const { entry, stopped } = await openEntry(env, who.actorId, taskId, nowIso());
@@ -157,7 +157,7 @@ export async function stopTimer(
   env: Env,
 ): Promise<Response> {
   const userId = who.actorId;
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   await clearPomodoroSession(env, userId);
   const now = nowIso();
 
@@ -192,7 +192,7 @@ export async function listTimeEntries(
   who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries WHERE task_id = ?
@@ -211,7 +211,7 @@ export async function createManualEntry(
   env: Env,
 ): Promise<Response> {
   const userId = who.actorId;
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);
   const startedAt = parseIsoDate(body.started_at, "started_at");
   const endedAt = parseIsoDate(body.ended_at, "ended_at");

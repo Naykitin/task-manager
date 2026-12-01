@@ -7,7 +7,7 @@ import type {
   TaskLink,
   TaskLinkView,
 } from "../../shared/types.ts";
-import { assertColumnOwner, assertTaskOwner } from "../db.ts";
+import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import {
   HttpError,
   json,
@@ -68,7 +68,7 @@ export async function createTask(
   const description =
     typeof body.description === "string" ? body.description.trim() : null;
 
-  await assertColumnOwner(env, who, columnId);
+  await assertColumnVisible(env, who, columnId);
 
   const posRow = await env.DB.prepare(
     "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM tasks WHERE column_id = ?",
@@ -98,7 +98,7 @@ export async function updateTask(
   env: Env,
   actorId: string,
 ): Promise<Response> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ title?: string; description?: string }>(req);
 
   const sets: string[] = [];
@@ -178,7 +178,7 @@ export async function deleteTask(
   who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM task_links WHERE from_task_id = ? OR to_task_id = ?").bind(
       taskId,
@@ -201,14 +201,14 @@ export async function moveTask(
   env: Env,
   actorId: string,
 ): Promise<Response> {
-  await assertTaskOwner(env, who, taskId);
+  await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ column_id?: string; position?: number }>(req);
   const targetColumnId = requireString(body.column_id, "column_id");
   const targetIndex =
     typeof body.position === "number" && body.position >= 0
       ? Math.floor(body.position)
       : 0;
-  await assertColumnOwner(env, who, targetColumnId);
+  await assertColumnVisible(env, who, targetColumnId);
 
   const current = await env.DB.prepare(
     "SELECT column_id FROM tasks WHERE id = ?",

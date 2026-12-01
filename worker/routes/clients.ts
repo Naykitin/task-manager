@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Client } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
-import { assertClientOwner } from "../db.ts";
+import { assertClientVisible } from "../db.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 interface ClientRow {
@@ -104,7 +104,7 @@ export async function updateClient(
   env: Env,
 ): Promise<Response> {
   const userId = who.accountId;
-  await assertClientOwner(env, who, clientId);
+  await assertClientVisible(env, who, clientId);
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -150,7 +150,7 @@ export async function updateClient(
 /** DELETE /api/clients/:id — boards stay, just detached. Tracked time is untouched. */
 export async function deleteClient(clientId: string, who: Identity, env: Env): Promise<Response> {
   const userId = who.accountId;
-  await assertClientOwner(env, who, clientId);
+  await assertClientVisible(env, who, clientId);
   // D1 does not reliably enforce ON DELETE SET NULL; detach explicitly.
   await env.DB.batch([
     env.DB.prepare("UPDATE boards SET client_id = NULL WHERE client_id = ? AND user_id = ?").bind(
