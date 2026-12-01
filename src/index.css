@@ -331,6 +331,16 @@ input[type="datetime-local"] {
   display: flex;
   flex-direction: column;
 }
+/* Pin the shell to the real screen edges. In an installed iOS/iPadOS PWA with a
+   translucent status bar, 100dvh is shorter than the screen by the status-bar
+   height, which left an empty strip at the bottom. */
+@supports (inset: 0) {
+  .app {
+    position: fixed;
+    inset: 0;
+    height: auto;
+  }
+}
 .topbar {
   display: flex;
   align-items: center;
@@ -387,7 +397,7 @@ input[type="datetime-local"] {
 .main {
   flex: 1;
   min-height: 0;
-  padding: 20px;
+  padding: 20px 20px max(20px, env(safe-area-inset-bottom));
   width: 100%;
   overflow-y: auto;
   display: flex;
@@ -417,6 +427,12 @@ input[type="datetime-local"] {
   padding-bottom: 12px;
   flex: 1;
   min-height: 240px;
+}
+/* Touch screens use overlay scrollbars: no room needed under the columns. */
+@media (pointer: coarse) {
+  .columns {
+    padding-bottom: 4px;
+  }
 }
 .column {
   background: var(--panel);
@@ -2249,7 +2265,7 @@ input[type="datetime-local"] {
    (the notch can be on either side). */
 .shell-rail .main {
   min-width: 0;
-  padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px;
+  padding: 12px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) 12px;
 }
 .shell-rail .column {
   width: 280px;
