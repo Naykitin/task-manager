@@ -432,45 +432,6 @@ input[type="datetime-local"] {
   justify-content: space-between;
   padding: 12px 14px 8px;
 }
-.ts-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.menu-wrap {
-  position: relative;
-}
-.menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  z-index: 20;
-  min-width: 260px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-}
-.menu a {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  color: var(--text);
-  text-decoration: none;
-}
-.menu a:hover {
-  background: var(--bg-elev);
-}
-.menu a span {
-  color: var(--text-faint);
-  font-size: 12px;
-}
 .ts-import-preview {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1222,37 +1183,166 @@ input[type="datetime-local"] {
 }
 
 /* ---------- Timesheet ---------- */
+/* Toolbar: [‹ period ›] [filters] ........ [import] [export].
+   Layout follows the width of the Timesheet itself (container query), not the
+   device, so the rail shell and tablets get the same one-row layout when it
+   fits and the two-row layout when it does not. */
+.timesheet {
+  container: timesheet / inline-size;
+}
 .ts-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 14px;
+  align-items: center;
+  gap: 10px;
   margin-bottom: 20px;
 }
-.ts-range {
-  display: flex;
-  gap: 6px;
+.period-nav {
+  display: inline-flex;
+  flex: none;
 }
-.ts-dates {
+.period-nav > .btn {
+  border-radius: 0;
+  margin-left: -1px;
+  position: relative;
+  padding: 0 10px;
+}
+.period-nav > .btn:first-child {
+  margin-left: 0;
+  border-radius: var(--ctl-radius) 0 0 var(--ctl-radius);
+}
+.period-nav > .btn:last-of-type {
+  border-radius: 0 var(--ctl-radius) var(--ctl-radius) 0;
+}
+.period-nav > .btn:hover,
+.period-nav > .btn:focus-visible,
+.period-nav > .btn[aria-expanded="true"] {
+  z-index: 1;
+}
+.period-nav > .btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.period-label {
+  min-width: 200px;
+  font-weight: 600;
+}
+.period-label svg {
+  flex: none;
+  color: var(--text-dim);
+}
+.ts-filters {
   display: flex;
-  align-items: flex-end;
   gap: 10px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
-.ts-dates label {
+.ts-filters select {
+  width: auto;
+  max-width: 180px;
+}
+.ts-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.period-popover {
+  min-width: 260px;
+}
+.period-option {
+  justify-content: space-between;
+}
+.period-option.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+.period-custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 6px 4px 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-soft);
+}
+.period-custom label {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   color: var(--text-dim);
   font-size: 12px;
 }
-.ts-dates input[type="date"] {
-  width: auto;
+.period-custom input {
+  width: 100%;
 }
-.ts-toolbar .btn {
+.period-custom input.invalid {
+  border-color: var(--rose);
+}
+.period-error {
+  grid-column: 1 / -1;
+  color: var(--rose);
+  font-size: 12px;
+}
+:root[data-theme="light"] .period-error {
+  color: #b3202d;
+}
+.export-popover {
+  min-width: 280px;
+}
+.export-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
   text-decoration: none;
+}
+.export-item span {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.ts-btn-text {
   display: inline-flex;
-  align-items: center;
+}
+
+/* Narrower: the import/export buttons shrink to icons (names stay for
+   screen readers) so the single row still fits. */
+@container timesheet (max-width: 860px) {
+  .ts-icon-btn {
+    width: var(--ctl-h);
+    padding: 0;
+  }
+  .ts-btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+/* Too narrow even for that: navigator on its own row, then
+   [Client][Person][import][export]. */
+@container timesheet (max-width: 640px) {
+  .ts-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .period-nav {
+    grid-column: 1 / -1;
+  }
+  .period-label {
+    flex: 1;
+    min-width: 0;
+  }
+  .ts-filters > select {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  .ts-actions {
+    margin-left: 0;
+  }
 }
 .ts-summary {
   display: flex;
@@ -1402,25 +1492,6 @@ input[type="datetime-local"] {
   }
   .modal-actions .btn {
     width: 100%;
-    justify-content: center;
-  }
-
-  .ts-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .ts-range {
-    justify-content: space-between;
-  }
-  .ts-dates {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .ts-dates label {
-    width: 100%;
-  }
-  .ts-toolbar a.btn {
-    margin-left: 0;
     justify-content: center;
   }
 

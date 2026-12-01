@@ -114,3 +114,85 @@ export function minorToInput(minor: number | null, currency: string): string {
 export function formatAmounts(amounts: { currency: string; amount_minor: number }[]): string {
   return amounts.map((a) => formatMoney(a.amount_minor, a.currency)).join(" + ");
 }
+
+// ---- Timesheet periods (all YYYY-MM-DD, local calendar days) ----
+
+/** YYYY-MM-DD -> Date at local midnight. Returns null for anything that is not a real date. */
+export function parseYmd(s: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const date = new Date(y, mo - 1, d);
+  if (y < 1000 || date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) {
+    return null;
+  }
+  return date;
+}
+
+/** Shift a YYYY-MM-DD by whole days (DST-safe: works on the calendar, not on ms). */
+export function addDaysYmd(s: string, days: number): string {
+  const d = parseYmd(s)!;
+  return toYmd(new Date(d.getFullYear(), d.getMonth(), d.getDate() + days));
+}
+
+/** Whole days from a to b (inclusive count is this + 1). */
+export function diffDaysYmd(a: string, b: string): number {
+  const x = parseYmd(a)!;
+  const y = parseYmd(b)!;
+  return Math.round(
+    (Date.UTC(y.getFullYear(), y.getMonth(), y.getDate()) -
+      Date.UTC(x.getFullYear(), x.getMonth(), x.getDate())) /
+      86_400_000,
+  );
+}
+
+/** Monday..Sunday week containing `d`. Weeks start on Monday (ISO). */
+export function weekRange(d: Date): { start: string; end: string } {
+  const back = (d.getDay() + 6) % 7; // Mon=0 ... Sun=6
+  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+  return { start: toYmd(start), end: toYmd(end) };
+}
+
+export type PeriodKind = "month" | "week" | "custom";
+
+export function periodKind(start: string, end: string): PeriodKind {
+  const s = parseYmd(start);
+  const e = parseYmd(end);
+  if (!s || !e) return "custom";
+  const m = monthRange(s);
+  if (m.start === start && m.end === end) return "month";
+  const w = weekRange(s);
+  if (w.start === start && w.end === end) return "week";
+  return "custom";
+}
+
+/** The neighbouring period of the same kind: a month, a week, or the same number of days. */
+export function shiftPeriod(start: string, end: string, delta: 1 | -1): { start: string; end: string } {
+  const kind = periodKind(start, end);
+  if (kind === "month") {
+    const s = parseYmd(start)!;
+    return monthRange(new Date(s.getFullYear(), s.getMonth() + delta, 1));
+  }
+  const len = diffDaysYmd(start, end) + 1; // 7 for a week
+  return { start: addDaysYmd(start, delta * len), end: addDaysYmd(end, delta * len) };
+}
+
+/** "December 2026", "Dec 1 – 7, 2026", "Dec 3, 2026 – Jan 12, 2027" (browser locale). */
+export function formatPeriod(start: string, end: string): string {
+  const s = parseYmd(start);
+  const e = parseYmd(end);
+  if (!s || !e) return "Select period";
+  if (periodKind(start, end) === "month") {
+    return new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(s);
+  }
+  // formatRange collapses what the two dates share (month, year) and adds the
+  // year to both dates when the range crosses a year boundary.
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).formatRange(s, e);
+}
