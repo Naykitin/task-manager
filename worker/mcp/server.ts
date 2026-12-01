@@ -189,7 +189,7 @@ function audit(
   const pIns = env.DB.prepare(
     "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(newId(), p.userId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null)
+    .bind(newId(), p.actorId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null)
     .run()
     .catch((e) => console.error("audit log failure:", e));
 
@@ -204,9 +204,9 @@ async function runTool(
   ctx?: ExecutionContext,
 ) {
   try {
-    const result = await tool.handler(args, { env, userId: p.userId });
+    const result = await tool.handler(args, { env, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
-    if (tool.scope !== "read") notifyUser(env, ctx, p.userId);
+    if (tool.scope !== "read") notifyUser(env, ctx, p.accountId);
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   } catch (e) {
     if (e instanceof HttpError) {
@@ -269,7 +269,7 @@ async function dispatch(
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }
-      const data = await tool.handler(toolArgs, { env, userId: p.userId });
+      const data = await tool.handler(toolArgs, { env, userId: p.accountId, actorId: p.actorId });
       return {
         contents: [
           { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data, null, 2) },
@@ -357,7 +357,7 @@ export async function handleMcp(
   }
 
   // User-scoped rate limit
-  if (!(await allow(env.MCP_LIMITER, `user:${principal.userId}`))) {
+  if (!(await allow(env.MCP_LIMITER, `user:${principal.actorId}`))) {
     await req.arrayBuffer().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }

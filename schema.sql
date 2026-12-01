@@ -18,8 +18,11 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   -- Sessions issued before this instant are rejected (migrations/0008_settings.sql).
-  sessions_valid_after TEXT
+  sessions_valid_after TEXT,
+  -- NULL = account owner; otherwise the owner's id (migrations/0011_account_members.sql).
+  account_id    TEXT REFERENCES users(id)
 );
+CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
 -- Clients group boards for per-customer time and money (migrations/0009_clients.sql).
 CREATE TABLE IF NOT EXISTS clients (

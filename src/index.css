@@ -18,6 +18,7 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
+  --control-h: 34px;
 }
 
 * {
@@ -31,12 +32,12 @@ body,
 }
 
 html {
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 body {
   margin: 0;
-  overflow-x: hidden;
+  overflow: hidden;
   background: radial-gradient(
       1200px 600px at 80% -10%,
       rgba(109, 139, 255, 0.08),
@@ -154,9 +155,16 @@ textarea {
 
 /* ---------- Loading ---------- */
 .center-screen {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: grid;
-  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+/* margin:auto centres the child but, unlike place-items, never pushes its
+   top edge out of reach when it is taller than the screen. */
+.center-screen > * {
+  margin: auto;
 }
 .center-pad {
   display: grid;
@@ -266,7 +274,8 @@ input[type="datetime-local"]:focus {
 
 /* ---------- App shell ---------- */
 .app {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -322,10 +331,22 @@ input[type="datetime-local"]:focus {
 }
 .main {
   flex: 1;
+  min-height: 0;
   padding: 20px;
-  max-width: 1400px;
   width: 100%;
-  margin: 0 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.main > * {
+  flex-shrink: 0;
+}
+/* The board fills whatever height is left; its columns scroll inside. */
+.board-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* ---------- Board ---------- */
@@ -345,6 +366,37 @@ input[type="datetime-local"]:focus {
 .board-select select {
   width: auto;
   min-width: 160px;
+  /* A select sizes to its longest option; cap it so long board/client
+     names can't push the toolbar off-screen. */
+  max-width: 280px;
+  text-overflow: ellipsis;
+}
+/* Desktop: the two rows are transparent, children flow in one line. */
+.board-select-row {
+  display: contents;
+}
+/* One height / font / line-height for every control in the row. Emoji
+   buttons get a fixed line-height so the taller glyph can't stretch them. */
+.board-select select,
+.board-select .btn {
+  height: var(--control-h);
+  font-size: 13px;
+  line-height: 1.2;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.board-select .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+.board-select .board-client {
+  height: var(--control-h);
+  font-size: 13px;
+  line-height: 1.2;
 }
 .board-total {
   color: var(--text-dim);
@@ -359,6 +411,8 @@ input[type="datetime-local"]:focus {
   align-items: flex-start;
   overflow-x: auto;
   padding-bottom: 12px;
+  flex: 1;
+  min-height: 240px;
 }
 .column {
   background: var(--panel);
@@ -368,7 +422,7 @@ input[type="datetime-local"]:focus {
   min-width: 300px;
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 180px);
+  max-height: 100%;
 }
 .column-head {
   display: flex;
@@ -1024,20 +1078,71 @@ input[type="datetime-local"]:focus {
   }
 
   .main {
-    padding: 12px 12px 28px;
+    padding: 12px;
   }
 
   .board-toolbar {
     flex-direction: column;
     align-items: stretch;
+    /* nowrap: a wrapping column container sizes its line to the widest
+       child's max-content, which let long names blow the row past the screen. */
+    flex-wrap: nowrap;
     gap: 10px;
   }
+  :root {
+    --control-h: 40px;
+  }
   .board-select {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    min-width: 0;
+  }
+  .board-select-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
   }
   .board-select select {
-    flex: 1;
+    flex: 1 1 0;
+    width: auto;
     min-width: 0;
+    max-width: none;
+    text-overflow: ellipsis;
+  }
+  .board-select .board-client {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .board-select .board-client .muted {
+    flex: none;
+  }
+  .board-select .board-client select {
+    min-width: 0;
+    width: 100%;
+  }
+  /* Icon-only square buttons; the text label is hidden (aria-label/title
+     keep them named). */
+  .board-select .btn {
+    flex: none;
+    width: var(--control-h);
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .board-select .btn-label {
+    display: none;
+  }
+  /* Keep delete well away from rename so it can't be tapped by accident. */
+  .board-select .btn-delete {
+    margin-left: 4px;
+  }
+  /* 16px on selects (iOS zoom guard, above) — keep the buttons and label
+     at the same size so the row stays uniform. */
+  .board-select select,
+  .board-select .btn,
+  .board-select .board-client {
+    font-size: 16px;
   }
 
   .columns {
@@ -1046,8 +1151,6 @@ input[type="datetime-local"]:focus {
   .column {
     width: min(86vw, 300px);
     min-width: min(86vw, 300px);
-    max-height: calc(100vh - 260px);
-    max-height: calc(100dvh - 260px);
     scroll-snap-align: start;
   }
 
@@ -1431,3 +1534,57 @@ input[type="datetime-local"]:focus {
 .pomo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; width: 100%; }
 .pomo-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--text-dim); font-size: 13px; }
 .pomo-grid input { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; outline: none; }
+
+/* ---------- Password input ---------- */
+.pw { position: relative; display: block; width: 100%; }
+.key-row .pw { flex: 1 1 220px; width: auto; min-width: 220px; }
+.pw input { width: 100%; min-width: 0; padding-right: 44px; }
+.pw-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-dim); cursor: pointer; }
+.pw-toggle:hover { color: var(--text); background: var(--bg-elev-2); }
+.pw-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; color: var(--text); }
+.pw-toggle[aria-pressed="true"] { color: var(--accent); }
+@media (pointer: coarse), (max-width: 720px) {
+  .pw input { padding-right: 48px; }
+  .pw-toggle { width: 40px; height: 40px; right: 2px; }
+}
+
+/* ---- Account members (owner's Members list, "member" marker, teammate tag) ---- */
+.member-badge {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-dim);
+  background: var(--bg-elev);
+  white-space: nowrap;
+}
+.person-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--text-faint);
+  border: 1px solid var(--border-soft);
+}
+.member-list {
+  list-style: none;
+  margin: 12px 0 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.member-row:last-child { border-bottom: 0; }
+.member-email { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .member-row { flex-wrap: wrap; }
+  .member-row .muted { flex-basis: 100%; order: 3; }
+}

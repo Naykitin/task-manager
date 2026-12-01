@@ -21,6 +21,9 @@ export function Timesheet() {
   const [clientId, setClientId] = useState(""); // "" = all, "none" = no client
   const clientRef = useRef("");
   clientRef.current = clientId;
+  const [personId, setPersonId] = useState(""); // "" = everyone on the account
+  const personRef = useRef("");
+  personRef.current = personId;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -42,13 +45,13 @@ export function Timesheet() {
     };
   }, [menuOpen]);
 
-  const load = useCallback(async (s: string, e: string, quiet = false, cid = clientRef.current) => {
+  const load = useCallback(async (s: string, e: string, quiet = false, cid = clientRef.current, pid = personRef.current) => {
     if (!quiet) {
       setLoading(true);
       setError(null);
     }
     try {
-      setData(await api.timesheet(s, e, cid));
+      setData(await api.timesheet(s, e, cid, pid));
     } catch (err) {
       if (!quiet) setError(err instanceof Error ? err.message : "Failed to load timesheet");
     } finally {
@@ -135,6 +138,25 @@ export function Timesheet() {
               ))}
             </select>
           </label>
+          {data && data.people.length > 1 && (
+            <label>
+              Person
+              <select
+                value={personId}
+                onChange={(e) => {
+                  setPersonId(e.target.value);
+                  load(start, end, false, clientRef.current, e.target.value);
+                }}
+              >
+                <option value="">Everyone</option>
+                {data.people.map((p) => (
+                  <option key={p.user_id} value={p.user_id}>
+                    {p.email}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <button className="btn primary sm" onClick={() => load(start, end)}>
             Apply
           </button>
@@ -153,7 +175,7 @@ export function Timesheet() {
               <div className="menu" role="menu">
                 <a
                   role="menuitem"
-                  href={api.timesheetExportUrl(start, end, clientId)}
+                  href={api.timesheetExportUrl(start, end, clientId, personId)}
                   download
                   onClick={() => setMenuOpen(false)}
                 >
@@ -212,6 +234,30 @@ export function Timesheet() {
               </div>
             )}
           </div>
+
+          {data.people.length > 1 && (
+            <div className="ts-panel">
+              <h3>By person</h3>
+              <table className="ts-table">
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th className="num">Hours</th>
+                    <th className="num">Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.people.map((p) => (
+                    <tr key={p.user_id}>
+                      <td>{p.email}</td>
+                      <td className="num">{formatHours(p.duration_seconds)}</td>
+                      <td className="num">{formatDuration(p.duration_seconds)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {data.by_client.length > 0 && (
             <div className="ts-panel">

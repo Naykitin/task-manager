@@ -2,8 +2,13 @@ import type { Env } from "../env.ts";
 import { decryptSecret, encryptSecret, encryptionAvailable } from "../lib/secretbox.ts";
 import type { PomodoroSettings } from "../../shared/types.ts";
 import { HttpError, json, readJson } from "../util.ts";
+import { requireOwner, type Identity } from "../auth.ts";
 
-// Per-user settings: voice toggle, timer auto-stop, Anthropic API key.
+// Settings, split by who they belong to:
+//  - ACCOUNT-wide (stored on the owner's row, only the owner changes them):
+//    voice toggle, Anthropic API key. The owner pays for it and the Voice Inbox
+//    works on the account's data.
+//  - PERSONAL (each person's own row): timer auto-stop and Pomodoro timings.
 
 interface SettingsRow {
   voice_enabled: number;
@@ -100,40 +105,45 @@ async function upsert(env: Env, userId: string, patch: Record<string, unknown>):
     .run();
 }
 
-async function view(env: Env, userId: string) {
-  const row = await loadRow(env, userId);
-  const resolved = await resolveAnthropicKey(env, userId);
+async function view(env: Env, who: Identity) {
+  const mine = await loadRow(env, who.actorId);
+  const isOwner = who.actorId === who.accountId;
+  const shared = isOwner ? mine : await loadRow(env, who.accountId);
+  const resolved = await resolveAnthropicKey(env, who.accountId);
   return {
-    voice_enabled: row.voice_enabled === 1,
-    auto_stop_hours: row.auto_stop_hours,
-    pomodoro: pomodoroView(row),
+    voice_enabled: shared.voice_enabled === 1,
+    auto_stop_hours: mine.auto_stop_hours,
+    pomodoro: pomodoroView(mine),
     anthropic: {
       configured: resolved !== null,
       source: resolved?.source ?? null,
-      last4: resolved?.source === "user" ? row.anthropic_key_last4 : null,
+      // Members only see the status, never any part of the owner's key.
+      last4: isOwner && resolved?.source === "user" ? shared.anthropic_key_last4 : null,
     },
     encryption_available: encryptionAvailable(env),
   };
 }
 
 /** GET /api/settings */
-export async function getSettings(userId: string, env: Env): Promise<Response> {
-  return json(await view(env, userId));
+export async function getSettings(who: Identity, env: Env): Promise<Response> {
+  return json(await view(env, who));
 }
 
-/** PATCH /api/settings - { voice_enabled?, auto_stop_hours? } */
-export async function updateSettings(req: Request, userId: string, env: Env): Promise<Response> {
+/** PATCH /api/settings - { voice_enabled?, auto_stop_hours?, pomodoro? } */
+export async function updateSettings(req: Request, who: Identity, env: Env): Promise<Response> {
   const body = await readJson<{
     voice_enabled?: unknown;
     auto_stop_hours?: unknown;
     pomodoro?: Record<string, unknown>;
   }>(req);
-  const patch: Record<string, unknown> = {};
+  const shared: Record<string, unknown> = {}; // account-wide, owner only
+  const patch: Record<string, unknown> = {}; // personal
   if (body.voice_enabled !== undefined) {
+    requireOwner(who);
     if (typeof body.voice_enabled !== "boolean") {
       throw new HttpError(400, "voice_enabled must be true or false");
     }
-    patch.voice_enabled = body.voice_enabled ? 1 : 0;
+    shared.voice_enabled = body.voice_enabled ? 1 : 0;
   }
   if (body.auto_stop_hours !== undefined) {
     const h = body.auto_stop_hours;
@@ -158,9 +168,12 @@ export async function updateSettings(req: Request, userId: string, env: Env): Pr
       patch.pomo_auto_start = p.auto_start ? 1 : 0;
     }
   }
-  if (Object.keys(patch).length === 0) throw new HttpError(400, "Nothing to update");
-  await upsert(env, userId, patch);
-  return json(await view(env, userId));
+  if (Object.keys(shared).length + Object.keys(patch).length === 0) {
+    throw new HttpError(400, "Nothing to update");
+  }
+  if (Object.keys(shared).length) await upsert(env, who.accountId, shared);
+  if (Object.keys(patch).length) await upsert(env, who.actorId, patch);
+  return json(await view(env, who));
 }
 
 /** Asks Anthropic whether the key is accepted. Only a definite rejection fails. */
@@ -176,7 +189,9 @@ async function keyIsRejected(key: string): Promise<boolean> {
 }
 
 /** PUT /api/settings/anthropic-key - { key } (stored encrypted, never returned). */
-export async function saveAnthropicKey(req: Request, userId: string, env: Env): Promise<Response> {
+export async function saveAnthropicKey(req: Request, who: Identity, env: Env): Promise<Response> {
+  requireOwner(who);
+  const userId = who.accountId;
   const body = await readJson<{ key?: unknown }>(req);
   const key = typeof body.key === "string" ? body.key.trim() : "";
   if (!/^sk-ant-[A-Za-z0-9_-]{20,300}$/.test(key)) {
@@ -187,11 +202,12 @@ export async function saveAnthropicKey(req: Request, userId: string, env: Env): 
     throw new HttpError(400, "Anthropic rejected this key. Check that it is correct and active.");
   }
   await upsert(env, userId, { anthropic_key_enc: encrypted, anthropic_key_last4: key.slice(-4) });
-  return json(await view(env, userId));
+  return json(await view(env, who));
 }
 
 /** DELETE /api/settings/anthropic-key */
-export async function deleteAnthropicKey(userId: string, env: Env): Promise<Response> {
-  await upsert(env, userId, { anthropic_key_enc: null, anthropic_key_last4: null });
-  return json(await view(env, userId));
+export async function deleteAnthropicKey(who: Identity, env: Env): Promise<Response> {
+  requireOwner(who);
+  await upsert(env, who.accountId, { anthropic_key_enc: null, anthropic_key_last4: null });
+  return json(await view(env, who));
 }

@@ -4,6 +4,7 @@ import { assertTaskOwner } from "../db.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
+import type { Identity } from "../auth.ts";
 
 // ---------------------------------------------------------------------------
 // Pomodoro = a schedule layered on the normal timer. A focus interval is an
@@ -178,9 +179,9 @@ async function state(env: Env, userId: string): Promise<Response> {
   return json({ session: row ? toView(row, cfg) : null, settings: cfg });
 }
 
-/** The task must exist, be the user's, and live on a board with Pomodoro switched on. */
-async function assertPomodoroTask(env: Env, userId: string, taskId: string): Promise<void> {
-  await assertTaskOwner(env, userId, taskId);
+/** The task must exist, belong to the ACCOUNT, and live on a board with Pomodoro switched on. */
+async function assertPomodoroTask(env: Env, accountId: string, taskId: string): Promise<void> {
+  await assertTaskOwner(env, accountId, taskId);
   const b = await env.DB.prepare(
     `SELECT b.pomodoro_enabled AS enabled
        FROM tasks t JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
@@ -193,18 +194,20 @@ async function assertPomodoroTask(env: Env, userId: string, taskId: string): Pro
   }
 }
 
-/** GET /api/pomodoro */
-export async function getPomodoro(userId: string, env: Env): Promise<Response> {
-  return state(env, userId);
+/** GET /api/pomodoro — the caller's own session (Pomodoro is personal). */
+export async function getPomodoro(who: Identity, env: Env): Promise<Response> {
+  return state(env, who.actorId);
 }
 
 /** POST /api/pomodoro/:action — start | next | pause | resume | skip | stop */
 export async function pomodoroAction(
   req: Request,
   action: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
+  const userId = who.actorId; // sessions, timers and settings are the actor's own
+  const accountId = who.accountId; // task access is checked against the account
   const cfg = await getPomodoroSettings(env, userId);
   let row = await loadRow(env, userId);
   if (row) row = await advance(env, row, cfg);
@@ -215,7 +218,7 @@ export async function pomodoroAction(
     if (typeof body.task_id !== "string" || !body.task_id) {
       throw new HttpError(400, "task_id is required");
     }
-    await assertPomodoroTask(env, userId, body.task_id);
+    await assertPomodoroTask(env, accountId, body.task_id);
     // openEntry stops whatever the user had running (including a previous focus).
     await openEntry(env, userId, body.task_id, iso(now));
     await saveRow(env, {
@@ -246,7 +249,7 @@ export async function pomodoroAction(
     const body = await readJson<{ task_id?: unknown }>(req).catch(() => ({}) as { task_id?: unknown });
     if (row.phase === "focus") {
       if (typeof body.task_id === "string" && body.task_id) row.task_id = body.task_id;
-      await assertPomodoroTask(env, userId, row.task_id);
+      await assertPomodoroTask(env, accountId, row.task_id);
       await openEntry(env, userId, row.task_id, iso(now));
     }
     row.status = "running";
@@ -270,7 +273,7 @@ export async function pomodoroAction(
   if (action === "resume") {
     if (row.status !== "paused") throw new HttpError(409, "The session is not paused");
     if (row.phase === "focus") {
-      await assertPomodoroTask(env, userId, row.task_id);
+      await assertPomodoroTask(env, accountId, row.task_id);
       await openEntry(env, userId, row.task_id, iso(now));
     }
     row.status = "running";
@@ -302,14 +305,25 @@ export async function pomodoroAction(
 }
 
 /**
- * Ends the session if it belongs to `boardId` (used when Pomodoro is switched
- * off for a board). A running focus interval is closed at this moment.
+ * Ends every Pomodoro session on `boardId` (used when Pomodoro is switched off
+ * for a board; sessions are personal, so any member may have one there). A
+ * running focus interval is closed at this moment.
  */
-export async function endSessionOnBoard(env: Env, userId: string, boardId: string): Promise<void> {
-  const row = await loadRow(env, userId);
-  if (!row || row.board_id !== boardId) return;
-  if (row.phase === "focus" && row.status === "running") {
-    await closeFocusEntry(env, userId, row.task_id, nowIso());
+export async function endSessionOnBoard(env: Env, boardId: string): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT s.user_id FROM pomodoro_sessions s
+       JOIN tasks t ON t.id = s.task_id
+       JOIN columns c ON c.id = t.column_id
+      WHERE c.board_id = ?`,
+  )
+    .bind(boardId)
+    .all<{ user_id: string }>();
+  for (const { user_id } of results) {
+    const row = await loadRow(env, user_id);
+    if (!row || row.board_id !== boardId) continue;
+    if (row.phase === "focus" && row.status === "running") {
+      await closeFocusEntry(env, user_id, row.task_id, nowIso());
+    }
+    await deleteRow(env, user_id);
   }
-  await deleteRow(env, userId);
 }

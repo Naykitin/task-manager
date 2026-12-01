@@ -31,7 +31,7 @@
     { "name": "MCP_LIMITER", "namespace_id": "2002", "simple": { "limit": 120, "period": 60 } }
   ],
   "vars": {
-    // JWT_SECRET and INVITE_CODE are set as SECRETS for production
+    // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
   }
 }

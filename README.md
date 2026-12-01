@@ -11,7 +11,7 @@ that Claude turns into structured, reviewable tasks (**Voice Inbox**).
   (Workers + static assets — no Cloudflare Pages).
 - **Database:** **Cloudflare D1** (SQLite) via a Worker binding.
 - **Auth:** email + password (PBKDF2 via Web Crypto), signed JWT (`jose`) in an
-  HttpOnly, Secure cookie. Registration is gated by an invite code.
+  HttpOnly, Secure cookie. Registration is open: anyone who can reach the URL can create an account (the auth endpoints are rate-limited per IP).
 - **Settings (gear icon):** Account (change password, sign out other devices), AI & Voice
   (on/off switch for dictation + AI task generation, your own Anthropic API key stored
   encrypted), Time tracking (auto-stop a forgotten timer after N hours), Appearance
@@ -60,7 +60,7 @@ task-manager/
 │   └── format.ts          # Duration / date helpers
 ├── shared/types.ts       # Types shared by Worker + client
 ├── schema.sql            # Full D1 schema for a fresh database (see below)
-├── migrations/           # D1 migrations (0001_init, 0002_voice_and_links)
+├── migrations/           # D1 migrations (0001_init … 0011_account_members)
 ├── wrangler.jsonc        # Worker + D1 + static-assets config
 └── vite.config.ts        # Vite + @cloudflare/vite-plugin
 ```
@@ -68,14 +68,18 @@ task-manager/
 ## API
 
 All routes are under `/api/*`. Everything except register/login/logout requires
-the session cookie and is scoped to the logged-in user.
+the session cookie. Data is scoped to the logged-in user's **account** (see
+[Accounts and members](#accounts-and-members)).
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password, inviteCode }` |
+| POST | `/api/auth/register` | `{ email, password }` |
 | POST | `/api/auth/login` | `{ email, password }` |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member`), `account_email` (owner's email, for a member) |
+| GET  | `/api/account/members` | **owner only** — list members `{ id, email, created_at }` |
+| POST | `/api/account/members` | **owner only** — `{ email, password }`, same rules as register (min. 8, unique email); rate-limited |
+| DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
 | GET  | `/api/boards` | list boards |
 | POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
 | GET  | `/api/boards/:id` | board with columns + tasks (incl. `links`) + time totals |
@@ -104,8 +108,58 @@ the session cookie and is scoped to the logged-in user.
 | DELETE | `/api/api-keys/:id` | revoke a key |
 | POST | `/mcp` | **MCP server** (Streamable HTTP, API-key auth) — see below |
 
+Members calling the three `/api/account/members` routes get `403`.
+
 `tzOffset` is minutes east of UTC (`-new Date().getTimezoneOffset()`); the client
 sends it automatically so day boundaries match your local day.
+
+---
+
+## Accounts and members
+
+An **account** is one owner plus any number of **members**. The owner creates
+members in Settings > Members (email + password); registration only ever
+creates owners. In the database `users.account_id` is `NULL` for an owner and
+the owner's id for a member.
+
+Every request resolves two ids, read from the database each time (never from
+the session token, so removing a member takes effect immediately):
+
+- **actor** — the person who signed in. Owns their credentials (password,
+  sessions, API keys, OAuth grants, MCP activity), their **timer**, their
+  **Pomodoro** session and Pomodoro/auto-stop settings.
+- **account** — the owner's id. Owns the data: boards, columns, tasks, clients,
+  checklists, voice notes, backups. Members see and edit all of it, and changes
+  show up live for everyone on the account.
+
+How that plays out:
+
+- **Timers are personal.** The owner and each member can run a timer at the
+  same time; starting one never stops someone else's.
+- **Time is shared in reports.** Timesheet, board totals and the CSV export
+  include every member's time. Timesheet gets a *Person* column when the
+  account has more than one person.
+- **Time entries:** each person edits and deletes their own; the owner can
+  change any entry on the account (members get `403` on others'). CSV import
+  records entries as the person who imported.
+- **Settings:** the Anthropic key and the Voice toggle are account-wide and
+  only the owner can change them (members see only whether they are on; the
+  key's last digits are never shown to them). Auto-stop and Pomodoro timings
+  are personal. Theme is stored in the browser.
+- **API keys and OAuth (MCP):** a credential belongs to the person who created
+  it but reads and writes the account's data; timer and Pomodoro tools act as
+  that person.
+- **Removing a member** stops their running timer and Pomodoro, moves their
+  time entries and finished Pomodoros to the owner (so Timesheet keeps the
+  hours), and deletes their API keys, OAuth tokens/codes, MCP activity,
+  settings and login in one batch. Their session and keys stop working
+  immediately. Members cannot add members, remove the owner or change their
+  account.
+
+**Known limitation:** members can see client hourly rates and money amounts in
+Timesheet. Hiding them is not part of this feature. The owner cannot reset a
+member's password (the member changes it themselves, or the owner removes and
+re-adds them).
 
 ---
 
@@ -192,7 +246,6 @@ example and fill in your own values:
 cp .dev.vars.example .dev.vars
 ```
 
-The example ships with `INVITE_CODE=letmein`; change it to whatever you like.
 `ANTHROPIC_API_KEY` is optional — see [Voice Inbox](#voice-inbox-optional) below.
 
 Create the local D1 database and apply the schema:
@@ -207,7 +260,7 @@ Start the dev server (Vite + the Worker running in workerd):
 npm run dev               # http://localhost:5173
 ```
 
-Register with the invite code from `.dev.vars`, then use the board.
+Register a new account (no code needed), then use the board.
 
 ## 3. Deploy to Cloudflare (free tier)
 
@@ -227,7 +280,6 @@ npm run db:remote         # wrangler d1 execute task-manager-db --remote --file=
 
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
-npx wrangler secret put INVITE_CODE     # the code you'll use to register
 npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Voice Inbox — skip to leave it disabled
 
 # e) Build + deploy
@@ -235,7 +287,7 @@ npm run deploy            # vite build && wrangler deploy
 ```
 
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
-Open it, register once with your `INVITE_CODE`, and you're in.
+Open it, register an account, and you're in. Registration is open to anyone with the URL.
 
 ### Generating a strong JWT secret
 
@@ -273,15 +325,18 @@ apply.
 
 ## Notes
 
-- **Single active timer:** starting a timer automatically stops any other
-  running one (enforced server-side).
+- **Single active timer per person:** starting a timer automatically stops
+  that person's other running one (enforced server-side). Other members'
+  timers are not affected.
 - **Timesheet totals** only count completed entries (`ended_at` set). A running
   timer is reported separately as "in progress" and never inflates the total.
 - **Free tier:** Workers Free + D1 Free only. No Durable Objects, R2, KV, or
   other paid add-ons. (Voice Inbox calls the Claude API directly over `fetch`,
   which is a paid, external API — everything else stays on the free tier.)
-- **Registration** is gated by `INVITE_CODE`, so even though the Worker URL is
-  public, nobody can create an account without the code.
+- **Registration is open:** anyone who can reach the Worker URL can create an
+  account (each account only sees its own data; registration only creates
+  owners, members are added by the owner). `/api/auth/register` stays behind
+  the per-IP `AUTH_LIMITER` rate limit.
 
 ## License
 

@@ -25,7 +25,7 @@ function csvEscape(value: string): string {
   return value;
 }
 
-/** GET /api/time-entries/export - every completed entry of the user. */
+/** GET /api/time-entries/export - every completed entry on the account (all members). */
 export async function exportTimeEntriesCsv(
   userId: string,
   env: Env,
@@ -37,7 +37,7 @@ export async function exportTimeEntriesCsv(
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE te.user_id = ? AND te.ended_at IS NOT NULL
+      WHERE b.user_id = ? AND te.ended_at IS NOT NULL
       ORDER BY te.started_at ASC`,
   )
     .bind(userId)
@@ -135,10 +135,15 @@ const key = (taskId: string, start: string, end: string) => `${taskId}|${start}|
  * POST /api/time-entries/import
  * Body: { csv: string, dry_run?: boolean, tz_offset_minutes?: number }
  */
+/**
+ * `userId` is the ACCOUNT id (boards/tasks are created there); imported time
+ * entries are attributed to `actorId`, the person who ran the import.
+ */
 export async function importTimeEntriesCsv(
   req: Request,
   userId: string,
   env: Env,
+  actorId: string,
 ): Promise<Response> {
   const body = await readJson<{
     csv?: unknown;
@@ -237,8 +242,13 @@ export async function importTimeEntriesCsv(
   )
     .bind(userId)
     .all<{ id: string; title: string; column_id: string; board_id: string }>();
+  // Duplicates are detected against the whole account, not just the importer.
   const entryRows = await env.DB.prepare(
-    "SELECT id, task_id, started_at, ended_at FROM time_entries WHERE user_id = ?",
+    `SELECT te.id, te.task_id, te.started_at, te.ended_at FROM time_entries te
+       JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b ON b.id = c.board_id
+      WHERE b.user_id = ?`,
   )
     .bind(userId)
     .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
@@ -347,7 +357,7 @@ export async function importTimeEntriesCsv(
     stmts.push(
       env.DB.prepare(
         "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(entryId, taskId, userId, e.startedAt, e.endedAt, duration),
+      ).bind(entryId, taskId, actorId, e.startedAt, e.endedAt, duration),
     );
     imported++;
   }
