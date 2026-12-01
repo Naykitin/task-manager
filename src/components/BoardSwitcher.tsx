@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Board } from "../../shared/types.ts";
-import { useIsPhone } from "../useMedia.ts";
+import { useShell } from "../useMedia.ts";
 import { BottomSheet } from "./BottomSheet.tsx";
 import { IconChevron } from "./Icons.tsx";
 import { Popover } from "./Popover.tsx";
@@ -22,14 +22,18 @@ export function BoardSwitcher({ groups, current, onSelect }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const listId = useId();
-  const isPhone = useIsPhone();
+  // A bottom sheet would cover most of a low screen: the rail uses the popover.
+  const isPhone = useShell() === "phone";
   const close = () => setOpen(false);
   // Sheet and popover are different surfaces: when the layout flips between
   // them, close the list cleanly (the sheet returns focus to the button).
   const wasPhone = useRef(isPhone);
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
     if (wasPhone.current === isPhone) return;
     wasPhone.current = isPhone;
+    if (!openRef.current) return;
     ref.current?.focus();
     setOpen(false);
   }, [isPhone]);

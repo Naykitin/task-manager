@@ -16,6 +16,8 @@ interface PopoverProps {
   children: ReactNode;
   /** Which edge of the anchor the popover lines up with. */
   align?: "start" | "end";
+  /** Open beside the anchor (to its right) instead of below it: for a vertical rail. */
+  side?: boolean;
   className?: string;
   id?: string;
   role?: string;
@@ -32,6 +34,7 @@ export function Popover({
   onClose,
   children,
   align = "end",
+  side = false,
   className,
   id,
   role = "menu",
@@ -48,15 +51,17 @@ export function Popover({
     const w = el.offsetWidth;
     const h = el.offsetHeight;
     const margin = 8;
-    let left = align === "end" ? a.right - w : a.left;
+    let left = side ? a.right + 6 : align === "end" ? a.right - w : a.left;
     left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
-    let top = a.bottom + 6;
+    let top = side ? a.top : a.bottom + 6;
     // Not enough room below: open upward when that fits better.
-    if (top + h > window.innerHeight - margin && a.top - 6 - h >= margin) {
+    if (side) {
+      top = Math.max(margin, Math.min(top, window.innerHeight - h - margin));
+    } else if (top + h > window.innerHeight - margin && a.top - 6 - h >= margin) {
       top = a.top - 6 - h;
     }
     setPos({ top, left });
-  }, [anchorRef, align]);
+  }, [anchorRef, align, side]);
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

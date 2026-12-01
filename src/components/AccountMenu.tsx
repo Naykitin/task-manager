@@ -3,7 +3,7 @@ import { useAuth } from "../auth.tsx";
 import { Popover } from "./Popover.tsx";
 
 /** Phone account button: a circle with the email's first letter, details in a popover. */
-export function AccountMenu() {
+export function AccountMenu({ side = false }: { side?: boolean }) {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
@@ -27,7 +27,7 @@ export function AccountMenu() {
         {initial}
       </button>
       {open && (
-        <Popover anchorRef={ref} onClose={close} id={menuId} label="Account" className="account-menu">
+        <Popover anchorRef={ref} onClose={close} side={side} id={menuId} label="Account" className="account-menu">
           <div className="menu-note account-note">
             <span className="account-email">{user.email}</span>
             {user.role === "member" && (

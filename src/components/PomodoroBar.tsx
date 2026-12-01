@@ -6,7 +6,7 @@ import { PHASE_LABEL, usePomodoro } from "../status.tsx";
 // they survive layout changes; this is only the view.
 export { PomodoroSync, requestPomodoroNotifications } from "../status.tsx";
 
-export function PomodoroBar() {
+export function PomodoroBar({ compact = false }: { compact?: boolean }) {
   const { session, remainingMs, busy, error, act } = usePomodoro();
 
   if (!session) return null;
@@ -16,6 +16,47 @@ export function PomodoroBar() {
   const isBreak = session.phase !== "focus";
   const waiting = session.status === "waiting";
   const secs = Math.ceil(remainingMs / 1000);
+
+  if (compact) {
+    // Side rail: phase, time, one play/pause button, stop.
+    const label = `${PHASE_LABEL[session.phase]}${session.status === "paused" ? ", paused" : ""}: ${session.task_title}`;
+    return (
+      <div className={`rail-pomo ${isBreak ? "break" : "focus"}`} role="status" aria-live="off" title={label}>
+        <span className="rail-pomo-phase" aria-hidden="true">
+          {isBreak ? "☕" : "🍅"}
+        </span>
+        <span className="rail-pomo-time" aria-label={`${label}, ${formatClock(secs)} left`}>
+          {formatClock(secs)}
+        </span>
+        {waiting && (
+          <button className="rail-btn" disabled={busy} title="Start next phase" aria-label="Start next phase" onClick={() => act(() => api.pomodoroAction("next"))}>
+            ▶
+          </button>
+        )}
+        {session.status === "running" && (
+          <button className="rail-btn" disabled={busy} title="Pause" aria-label="Pause Pomodoro" onClick={() => act(() => api.pomodoroAction("pause"))}>
+            ⏸
+          </button>
+        )}
+        {session.status === "paused" && (
+          <button className="rail-btn" disabled={busy} title="Resume" aria-label="Resume Pomodoro" onClick={() => act(() => api.pomodoroAction("resume"))}>
+            ▶
+          </button>
+        )}
+        <button className="rail-btn stop" disabled={busy} title="Stop Pomodoro" aria-label="Stop Pomodoro" onClick={() => act(() => api.pomodoroAction("stop"))}>
+          ■
+        </button>
+        {error && (
+          <span className="pomo-error" role="alert" title={error}>
+            !
+          </span>
+        )}
+        <div className="rail-pomo-progress" aria-hidden="true">
+          <span style={{ width: `${waiting ? 0 : pct}%` }} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`pomo-bar ${isBreak ? "break" : "focus"}`} role="status" aria-live="polite">
