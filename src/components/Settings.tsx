@@ -694,7 +694,7 @@ function DisplayInfo() {
   }, []);
   return (
     <code className="display-info-text">
-      {`standalone ${info.standalone} · viewport ${info.innerWidth}×${info.innerHeight} · screen height ${info.screenHeight} · inset top ${info.insetTop} bottom ${info.insetBottom} · gap ${info.gap}`}
+      {`standalone ${info.standalone} · viewport ${info.innerWidth}×${info.innerHeight} · screen height ${info.screenHeight} · inset top ${info.insetTop} bottom ${info.insetBottom} · shortfall ${info.shortfall}`}
     </code>
   );
 }
