@@ -7,6 +7,7 @@ import {
 } from "@dnd-kit/sortable";
 import type { ColumnWithTasks, Task } from "../../shared/types.ts";
 import { TaskCard } from "./TaskCard.tsx";
+import { KebabMenu } from "./Popover.tsx";
 
 export const COLUMN_PREFIX = "col:";
 export const columnSortId = (id: string) => COLUMN_PREFIX + id;
@@ -60,11 +61,6 @@ export function ColumnView({
     isDragging,
   } = useSortable({ id: columnSortId(column.id), data: { type: "column" } });
 
-  const columnSeconds = column.tasks.reduce(
-    (sum, t) => sum + t.total_seconds,
-    0,
-  );
-
   return (
     <section
       ref={setColumnRef}
@@ -90,13 +86,13 @@ export function ColumnView({
           {column.name}
           <span className="column-count">{column.tasks.length}</span>
         </div>
-        <button
-          className="icon-btn danger"
-          title="Delete column"
-          onClick={() => onDeleteColumn(column)}
-        >
-          🗑
-        </button>
+        <KebabMenu
+          label={`Column actions: ${column.name}`}
+          items={[
+            { label: "Rename column", onSelect: () => onRenameColumn(column) },
+            { label: "Delete column", onSelect: () => onDeleteColumn(column), danger: true },
+          ]}
+        />
       </div>
 
       <SortableContext
@@ -133,9 +129,6 @@ export function ColumnView({
       <button className="add-task" onClick={() => onAddTask(column.id)}>
         + Add task
       </button>
-      {columnSeconds > 0 && (
-        <div className="column-foot">{Math.round(columnSeconds / 36) / 100}h logged</div>
-      )}
     </section>
   );
 }

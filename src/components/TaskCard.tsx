@@ -3,6 +3,8 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
 import { formatClock, formatDuration } from "../format.ts";
+import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
+import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 
 interface Props {
   task: Task;
@@ -52,6 +54,16 @@ export function TaskCard({
     : 0;
   const displayTotal = task.total_seconds + liveExtra;
 
+  const doneCount = task.checklist.filter((i) => i.done).length;
+  const menuItems: MenuEntry[] = [
+    { label: "Time log", onSelect: () => onHistory(task) },
+    ...(pomodoroEnabled && !running
+      ? [{ label: "Start Pomodoro", onSelect: () => onPomodoro(task), disabled: busy }]
+      : []),
+    { label: "Edit", onSelect: () => onEdit(task) },
+    { label: "Delete", onSelect: () => onDelete(task), danger: true },
+  ];
+
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -76,51 +88,11 @@ export function TaskCard({
         <div className="card-title" onClick={() => onEdit(task)}>
           {task.title}
         </div>
+        <KebabMenu label={`Task actions: ${task.title}`} items={menuItems} />
       </div>
 
       {task.description && (
         <div className="card-desc">{task.description}</div>
-      )}
-
-      {task.checklist.length > 0 && (
-        <div className="card-checklist">
-          <button
-            type="button"
-            className="checklist-badge"
-            aria-expanded={stepsOpen}
-            onClick={() => setStepsOpen((v) => !v)}
-          >
-            <span>
-              {stepsOpen ? "▾" : "▸"} ☑ {task.checklist.filter((i) => i.done).length}/
-              {task.checklist.length}
-            </span>
-            <span className="checklist-bar">
-              <span
-                style={{
-                  width: `${Math.round(
-                    (task.checklist.filter((i) => i.done).length / task.checklist.length) * 100,
-                  )}%`,
-                }}
-              />
-            </span>
-          </button>
-          {stepsOpen && (
-            <ul className="checklist-list">
-              {task.checklist.map((item) => (
-                <li key={item.id}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={item.done}
-                      onChange={(e) => onToggleChecklist(task.id, item.id, e.target.checked)}
-                    />
-                    <span className={item.done ? "done" : undefined}>{item.text}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
       )}
 
       {task.links.length > 0 && (
@@ -140,11 +112,46 @@ export function TaskCard({
         </ul>
       )}
 
-      <div className="card-time">
-        <span className={running ? "time-value live" : "time-value"}>
-          {running ? formatClock(displayTotal) : formatDuration(displayTotal)}
-        </span>
-        {running && <span className="rec-dot" aria-label="recording" />}
+      <div className="card-meta">
+        {running ? (
+          <button
+            className="time-btn running"
+            disabled={busy}
+            aria-label={`Stop timer: ${task.title}`}
+            onClick={() => onStop(task)}
+          >
+            <IconStop />
+            <span className="time-value live">{formatClock(displayTotal)}</span>
+            <span className="rec-dot" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            className="time-btn"
+            disabled={busy}
+            aria-label={`Start timer: ${task.title}`}
+            onClick={() => onStart(task)}
+          >
+            <IconPlay />
+            <span className="time-value">{formatDuration(displayTotal)}</span>
+          </button>
+        )}
+        {task.checklist.length > 0 && (
+          <button
+            type="button"
+            className="checklist-badge"
+            aria-expanded={stepsOpen}
+            aria-label={`Checklist, ${doneCount} of ${task.checklist.length} done`}
+            onClick={() => setStepsOpen((v) => !v)}
+          >
+            <IconChecklist />
+            <span>
+              {doneCount}/{task.checklist.length}
+            </span>
+            <span className="checklist-bar" aria-hidden="true">
+              <span style={{ width: `${Math.round((doneCount / task.checklist.length) * 100)}%` }} />
+            </span>
+          </button>
+        )}
         {(task.pomodoro_count ?? 0) > 0 && (
           <span className="pomo-count" title="Completed Pomodoro focus intervals">
             🍅 {task.pomodoro_count}
@@ -152,50 +159,22 @@ export function TaskCard({
         )}
       </div>
 
-      <div className="card-actions">
-        {running ? (
-          <button
-            className="btn danger sm"
-            disabled={busy}
-            onClick={() => onStop(task)}
-          >
-            ■ Stop
-          </button>
-        ) : (
-          <button
-            className="btn accent sm"
-            disabled={busy}
-            onClick={() => onStart(task)}
-          >
-            ▶ Start
-          </button>
-        )}
-        {pomodoroEnabled && !running && (
-          <button
-            className="btn ghost sm"
-            disabled={busy}
-            title="Start a Pomodoro focus interval"
-            onClick={() => onPomodoro(task)}
-          >
-            🍅
-          </button>
-        )}
-        <div className="card-actions-right">
-          <button className="icon-btn" title="Time log" onClick={() => onHistory(task)}>
-            🕑
-          </button>
-          <button className="icon-btn" title="Edit" onClick={() => onEdit(task)}>
-            ✎
-          </button>
-          <button
-            className="icon-btn danger"
-            title="Delete"
-            onClick={() => onDelete(task)}
-          >
-            🗑
-          </button>
-        </div>
-      </div>
+      {stepsOpen && task.checklist.length > 0 && (
+        <ul className="checklist-list">
+          {task.checklist.map((item) => (
+            <li key={item.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={(e) => onToggleChecklist(task.id, item.id, e.target.checked)}
+                />
+                <span className={item.done ? "done" : undefined}>{item.text}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

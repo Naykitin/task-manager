@@ -146,6 +146,11 @@ async function authedRoute(
     if (method === "DELETE") return clients.deleteClient(b, userId, env);
   }
 
+  // ---- Active timer (the actor's running entry, whatever board it is on) ----
+  if (a === "timer" && b === "active" && !c && method === "GET") {
+    return timer.getActiveTimer(who, env);
+  }
+
   // ---- Pomodoro ----
   if (a === "pomodoro" && !b && method === "GET") return pomodoro.getPomodoro(who, env);
   if (a === "pomodoro" && b && !c && method === "POST") {

@@ -51,6 +51,16 @@ const clientQuery = (id: string) => (id ? `&client_id=${encodeURIComponent(id)}`
 /** "" = everyone, else a user id of the account. */
 const personQuery = (id: string) => (id ? `&user_id=${encodeURIComponent(id)}` : "");
 
+export interface ActiveTimer {
+  entry_id: string;
+  started_at: string;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  elapsed_seconds: number;
+}
+
 export interface PomodoroState {
   session: PomodoroSession | null;
   settings: PomodoroSettings;
@@ -156,6 +166,9 @@ export const api = {
     }),
   deleteClient: (id: string) =>
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
+
+  // ---- Active timer (any board) ----
+  activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),
 
   // ---- Pomodoro ----
   pomodoro: () => request<PomodoroState>("/api/pomodoro"),

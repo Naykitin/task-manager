@@ -18,7 +18,6 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial,
     sans-serif;
-  --control-h: 34px;
 }
 
 * {
@@ -350,59 +349,8 @@ input[type="datetime-local"]:focus {
 }
 
 /* ---------- Board ---------- */
-.board-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-  flex-wrap: wrap;
-}
-.board-select {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.board-select select {
-  width: auto;
-  min-width: 160px;
-  /* A select sizes to its longest option; cap it so long board/client
-     names can't push the toolbar off-screen. */
-  max-width: 280px;
-  text-overflow: ellipsis;
-}
-/* Desktop: the two rows are transparent, children flow in one line. */
-.board-select-row {
-  display: contents;
-}
-/* One height / font / line-height for every control in the row. Emoji
-   buttons get a fixed line-height so the taller glyph can't stretch them. */
-.board-select select,
-.board-select .btn {
-  height: var(--control-h);
-  font-size: 13px;
-  line-height: 1.2;
-  padding-top: 0;
-  padding-bottom: 0;
-}
-.board-select .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-  padding-left: 12px;
-  padding-right: 12px;
-}
-.board-select .board-client {
-  height: var(--control-h);
-  font-size: 13px;
-  line-height: 1.2;
-}
-.board-total {
-  color: var(--text-dim);
-}
-.board-total strong,
-.log-total strong {
+.log-total strong,
+.menu-note strong {
   color: var(--text);
 }
 .columns {
@@ -544,37 +492,9 @@ input[type="datetime-local"]:focus {
 .step-add input {
   flex: 1;
 }
-.card-checklist {
-  margin: 6px 0;
-}
-.checklist-badge {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: none;
-  border: 0;
-  padding: 2px 0;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 12px;
-  text-align: left;
-}
-.checklist-bar {
-  flex: 1;
-  height: 4px;
-  border-radius: 4px;
-  background: var(--border);
-  overflow: hidden;
-}
-.checklist-bar > span {
-  display: block;
-  height: 100%;
-  background: #2fbf8f;
-}
 .checklist-list {
   list-style: none;
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -660,11 +580,6 @@ input[type="datetime-local"]:focus {
 .add-task:hover {
   background: var(--bg-elev);
   color: var(--text);
-}
-.column-foot {
-  padding: 0 14px 12px;
-  color: var(--text-faint);
-  font-size: 12px;
 }
 .add-column {
   min-width: 200px;
@@ -757,20 +672,92 @@ input[type="datetime-local"]:focus {
 .card-link-title:hover {
   color: var(--text);
 }
-.card-time {
+@keyframes pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(47, 191, 143, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(47, 191, 143, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(47, 191, 143, 0);
+  }
+}
+/* Card meta row: ▶/■ + time, checklist badge, pomodoro count. */
+.card-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   margin-top: 8px;
+}
+.time-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.time-btn:hover {
+  background: var(--bg-elev-2);
+  color: var(--text);
+}
+.time-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.time-btn.running {
+  background: rgba(47, 191, 143, 0.14);
+  border-color: rgba(47, 191, 143, 0.45);
+  color: var(--emerald);
+}
+:root[data-theme="light"] .time-btn.running,
+:root[data-theme="light"] .time-value.live {
+  color: #0b6b4d;
 }
 .time-value {
   font-family: var(--mono);
   font-size: 13px;
-  color: var(--text-dim);
+  color: inherit;
 }
 .time-value.live {
   color: var(--emerald);
   font-weight: 600;
+}
+.checklist-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 12px;
+}
+.checklist-badge:hover {
+  background: var(--bg-elev-2);
+  color: var(--text);
+}
+.checklist-bar {
+  width: 28px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+.checklist-bar > span {
+  display: block;
+  height: 100%;
+  background: #2fbf8f;
 }
 .rec-dot {
   width: 8px;
@@ -791,15 +778,293 @@ input[type="datetime-local"]:focus {
     box-shadow: 0 0 0 0 rgba(47, 191, 143, 0);
   }
 }
-.card-actions {
+
+/* ---------- Board header: one row ---------- */
+.board-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 14px;
 }
-.card-actions-right {
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 0 1 auto;
+}
+.board-title-btn svg {
+  flex: none;
+  color: var(--text-dim);
+}
+.board-title-btn:hover,
+.board-title-btn[aria-expanded="true"] {
+  background: var(--bg-elev);
+  border-color: var(--border);
+}
+.board-title-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.board-client-tag {
+  min-width: 0;
+  flex: 0 1000 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.board-head-total {
+  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.board-head-total::before {
+  content: "Total ";
+  font-family: var(--sans);
+  color: var(--text-faint);
+}
+.board-kebab {
+  flex: none;
+}
+.board-menu {
+  max-width: min(320px, calc(100vw - 16px));
+}
+.board-popover {
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+}
+.board-group + .board-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+.board-group-label {
+  padding: 4px 10px 2px;
+  color: var(--text-faint);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.board-option.current,
+.client-option.current {
+  background: var(--bg-elev-2);
+  font-weight: 600;
+}
+.board-option.current::after,
+.client-option.current::after {
+  content: "¹3";
+  margin-left: auto;
+  color: var(--accent);
+}
+.menu-note {
+  display: none;
+  padding: 6px 10px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.client-picker {
   display: flex;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
+}
+.client-picker-hint {
+  margin: 0 0 10px;
+}
+
+/* ---------- Bottom sheet ---------- */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(3, 6, 10, 0.55);
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  width: 100%;
+  max-height: 75dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  box-shadow: var(--shadow);
+  padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
+  outline: none;
+  animation: sheet-up 0.18s ease-out;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.sheet-grab {
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--border);
+  margin: 2px auto 8px;
+}
+.sheet-title {
+  padding: 0 10px 8px;
+  font-weight: 600;
+}
+.sheet-body {
+  overflow-y: auto;
+}
+.sheet .menu-item {
+  min-height: 48px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
+}
+
+/* ---------- Popover / menu ---------- */
+.icon-btn.kebab {
+  min-width: 32px;
+  min-height: 32px;
+  flex: none;
+}
+.card-head .kebab {
+  margin: -5px -6px -5px 0;
+}
+.popover {
+  position: fixed;
+  z-index: 60;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  outline: none;
+}
+.menu-item {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--bg-elev-2);
+  outline: none;
+}
+.menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.menu-item.danger {
+  color: var(--rose);
+}
+:root[data-theme="light"] .menu-item.danger {
+  color: #b3202d;
+}
+.kebab:focus-visible,
+.time-btn:focus-visible,
+.checklist-badge:focus-visible,
+.add-task:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Touch devices: every tap target at least 40px. */
+@media (pointer: coarse), (max-width: 759.98px) {
+  .time-btn,
+  .checklist-badge,
+  .icon-btn.kebab {
+    min-height: 40px;
+  }
+  .icon-btn.kebab {
+    min-width: 40px;
+  }
+  .card-head .kebab {
+    margin: -9px -10px -9px 0;
+  }
+  .menu-item {
+    min-height: 44px;
+  }
+  .add-task {
+    min-height: 40px;
+  }
+  /* Drag handles: a 40px hit area that spills into the padding, so the
+     card and column heads keep their height. */
+  .drag-handle {
+    min-width: 40px;
+    min-height: 40px;
+    margin: -12px -10px -12px -14px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .column-grip {
+    min-width: 40px;
+    min-height: 40px;
+    margin: -10px -6px -10px -12px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .btn,
+  .btn.sm,
+  .tab,
+  .settings-tab,
+  .icon-btn {
+    min-height: 40px;
+  }
+  .icon-btn {
+    min-width: 40px;
+  }
+  .add-column {
+    min-height: 44px;
+  }
+  .checklist-list label {
+    min-height: 40px;
+    align-items: center;
+  }
 }
 
 /* ---------- Modal ---------- */
@@ -1050,25 +1315,10 @@ input[type="datetime-local"]:focus {
   overflow-x: auto;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 759.98px) {
   .ts-grid {
     grid-template-columns: 1fr;
   }
-  .topbar {
-    gap: 12px;
-    flex-wrap: wrap;
-    row-gap: 8px;
-    padding: 10px 14px;
-  }
-  .tabs {
-    order: 3;
-    width: 100%;
-    overflow-x: auto;
-  }
-  .user-email {
-    display: none;
-  }
-
   /* Prevents iOS Safari from auto-zooming the page when a field is
      focused — any input/select/textarea under 16px triggers it. */
   input,
@@ -1081,77 +1331,33 @@ input[type="datetime-local"]:focus {
     padding: 12px;
   }
 
-  .board-toolbar {
-    flex-direction: column;
-    align-items: stretch;
-    /* nowrap: a wrapping column container sizes its line to the widest
-       child's max-content, which let long names blow the row past the screen. */
-    flex-wrap: nowrap;
-    gap: 10px;
-  }
-  :root {
-    --control-h: 40px;
-  }
-  .board-select {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    min-width: 0;
-  }
-  .board-select-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .board-select select {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    text-overflow: ellipsis;
-  }
-  .board-select .board-client {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .board-select .board-client .muted {
-    flex: none;
-  }
-  .board-select .board-client select {
-    min-width: 0;
-    width: 100%;
-  }
-  /* Icon-only square buttons; the text label is hidden (aria-label/title
-     keep them named). */
-  .board-select .btn {
-    flex: none;
-    width: var(--control-h);
-    padding-left: 0;
-    padding-right: 0;
-  }
-  .board-select .btn-label {
+  .board-head-total,
+  .board-client-tag {
     display: none;
   }
-  /* Keep delete well away from rename so it can't be tapped by accident. */
-  .board-select .btn-delete {
-    margin-left: 4px;
+  .board-kebab {
+    margin-left: auto;
   }
-  /* 16px on selects (iOS zoom guard, above) — keep the buttons and label
-     at the same size so the row stays uniform. */
-  .board-select select,
-  .board-select .btn,
-  .board-select .board-client {
-    font-size: 16px;
+  .menu-note {
+    display: block;
+  }
+  .board-title-btn {
+    min-height: 44px;
   }
 
   .columns {
     scroll-snap-type: x proximity;
   }
   .column {
-    width: min(86vw, 300px);
-    min-width: min(86vw, 300px);
+    width: 85vw;
+    min-width: 85vw;
     scroll-snap-align: start;
+  }
+  .main {
+    padding-bottom: 16px;
+  }
+  .dock .pomo-bar .btn.sm {
+    min-height: 40px;
   }
 
   .modal {
@@ -1451,6 +1657,195 @@ input[type="datetime-local"]:focus {
   }
 }
 
+/* ---------- Phone shell ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.avatar-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-elev-2);
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.avatar-btn:hover,
+.avatar-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+.avatar-btn:focus-visible,
+.bottom-nav-item:focus-visible,
+.timer-pill-main:focus-visible,
+.timer-pill-stop:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.account-note {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.account-email {
+  color: var(--text);
+  word-break: break-all;
+}
+.topbar-phone {
+  justify-content: space-between;
+  padding: calc(6px + env(safe-area-inset-top)) 14px 6px;
+  gap: 12px;
+}
+.dock {
+  flex: none;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+.dock-status:empty {
+  display: none;
+}
+.dock-status > * + * {
+  border-top: 1px solid var(--border-soft);
+}
+.timer-pill {
+  display: flex;
+  align-items: stretch;
+  background: rgba(47, 191, 143, 0.1);
+  box-shadow: inset 3px 0 0 var(--emerald);
+}
+.timer-pill-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.timer-pill-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.timer-pill-title {
+  font-weight: 600;
+}
+.timer-pill-board {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.timer-pill-main .time-value {
+  flex: none;
+  font-size: 15px;
+}
+.timer-pill-stop {
+  flex: none;
+  width: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-left: 1px solid var(--border-soft);
+  color: var(--rose);
+  cursor: pointer;
+}
+:root[data-theme="light"] .timer-pill-stop {
+  color: #b3202d;
+}
+:root[data-theme="light"] .timer-pill-main .time-value {
+  color: #0b6b4d;
+}
+.timer-pill-stop:disabled {
+  opacity: 0.5;
+}
+/* One Pomodoro row inside the dock, not a second sticky bar. */
+.dock .pomo-bar {
+  position: relative;
+  top: auto;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 6px;
+  border-bottom: 0;
+  padding: 8px 14px 12px;
+}
+.dock .pomo-main {
+  flex: none;
+  gap: 10px;
+}
+.dock .pomo-time {
+  font-size: 20px;
+}
+.dock .pomo-task {
+  flex: 1;
+}
+.dock .pomo-actions {
+  flex-wrap: nowrap;
+}
+.dock .pomo-actions .btn {
+  flex: 1;
+  justify-content: center;
+  white-space: nowrap;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+/* A Pomodoro focus run is also a running timer: show only the Pomodoro row. */
+.dock-status:has(.pomo-bar) .timer-pill {
+  display: none;
+}
+.bottom-nav {
+  display: flex;
+  min-height: 56px;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bottom-nav-item {
+  flex: 1;
+  min-width: 0;
+  min-height: 56px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.bottom-nav-item.active {
+  color: var(--accent);
+}
+.bottom-nav-item.active span {
+  font-weight: 700;
+}
+
+/* Tablet: fixed 280px columns, horizontal scroll. */
+@media (min-width: 760px) and (max-width: 1100px) {
+  .column {
+    width: 280px;
+    min-width: 280px;
+  }
+}
+
 /* ---------- Light theme ---------- */
 :root {
   color-scheme: dark;
@@ -1494,8 +1889,6 @@ input[type="datetime-local"]:focus {
 }
 
 /* ---- Clients ---- */
-.board-client { display: inline-flex; align-items: center; gap: 6px; }
-.board-client select { width: auto; min-width: 130px; }
 .client-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .client-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; }
 .client-item.editing { display: block; }
@@ -1525,7 +1918,7 @@ input[type="datetime-local"]:focus {
 .pomo-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: transparent; }
 .pomo-progress span { display: block; height: 100%; background: #ef4444; transition: width 0.5s linear; }
 .pomo-bar.break .pomo-progress span { background: #10b981; }
-.pomo-count { margin-left: auto; font-size: 12px; color: var(--text-dim); }
+.pomo-count { margin-left: auto; font-size: 12px; color: var(--text-dim); padding-right: 2px; }
 .pomo-board-list { display: flex; flex-direction: column; gap: 6px; }
 .pomo-group { border: 1px solid var(--border-soft); border-radius: 10px; padding: 8px 12px; }
 .pomo-group > label.group-head { font-weight: 600; }
