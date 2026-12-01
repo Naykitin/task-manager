@@ -1,9 +1,10 @@
 import type { Env } from "../env.ts";
 import type { TimeEntry } from "../../shared/types.ts";
-import { assertTaskOwner, assertTimeEntryAccess } from "../db.ts";
+import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
+import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
-import { cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
+import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
@@ -96,13 +97,55 @@ export async function openEntry(
   return { entry, stopped };
 }
 
+export interface ActiveTimer {
+  entry_id: string;
+  started_at: string;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  elapsed_seconds: number;
+}
+
+/**
+ * The actor's running timer, if any. The entry is found by actor; the task and
+ * board are joined with b.user_id = accountId so a stray entry on a board of
+ * another account can never leak. Shared by GET /api/timer/active and the MCP
+ * get_active_timer tool.
+ */
+export async function findActiveTimer(
+  env: Env,
+  who: Pick<Identity, "actorId" | "accountId">,
+): Promise<ActiveTimer | null> {
+  await autoStopExpired(env, who.actorId);
+  const row = await env.DB.prepare(
+    `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
+            b.id AS board_id, b.name AS board_name
+       FROM time_entries te JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
+      WHERE te.user_id = ? AND te.ended_at IS NULL AND b.user_id = ?
+      ORDER BY te.started_at DESC LIMIT 1`,
+  )
+    .bind(who.actorId, who.accountId)
+    .first<Omit<ActiveTimer, "elapsed_seconds">>();
+  if (!row) return null;
+  const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);
+  return { ...row, elapsed_seconds: elapsed };
+}
+
+/** GET /api/timer/active */
+export async function getActiveTimer(who: Identity, env: Env): Promise<Response> {
+  return json({ active: await findActiveTimer(env, who) });
+}
+
 /** POST /api/tasks/:id/timer/start */
 export async function startTimer(
   taskId: string,
   who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, who.accountId, taskId);
+  requireCan(who, "time:track");
+  await assertTaskVisible(env, who, taskId);
   // Starting a timer by hand ends the caller's Pomodoro session.
   await clearPomodoroSession(env, who.actorId);
   const { entry, stopped } = await openEntry(env, who.actorId, taskId, nowIso());
@@ -115,8 +158,9 @@ export async function stopTimer(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   const userId = who.actorId;
-  await assertTaskOwner(env, who.accountId, taskId);
+  await assertTaskVisible(env, who, taskId);
   await clearPomodoroSession(env, userId);
   const now = nowIso();
 
@@ -148,10 +192,10 @@ export async function stopTimer(
 /** GET /api/tasks/:id/time-entries — every member's entries (each carries user_id). */
 export async function listTimeEntries(
   taskId: string,
-  accountId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, accountId, taskId);
+  await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries WHERE task_id = ?
@@ -169,8 +213,9 @@ export async function createManualEntry(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   const userId = who.actorId;
-  await assertTaskOwner(env, who.accountId, taskId);
+  await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);
   const startedAt = parseIsoDate(body.started_at, "started_at");
   const endedAt = parseIsoDate(body.ended_at, "ended_at");

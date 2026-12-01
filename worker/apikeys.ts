@@ -1,4 +1,6 @@
 import type { Env } from "./env.ts";
+import { IDENTITY_COLUMNS, identityFromRow, type Identity, type IdentityRow } from "./auth.ts";
+import { effectiveScopes } from "./permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -11,11 +13,8 @@ import { HttpError, json, newId, readJson, requireString } from "./util.ts";
 export type Scope = "read" | "write" | "delete";
 export const ALL_SCOPES: Scope[] = ["read", "write", "delete"];
 
-export interface ApiPrincipal {
-  /** The person the credential belongs to (rate limit, audit log, timers). */
-  actorId: string;
-  /** Whose data the credential reads and writes (the owner's id). */
-  accountId: string;
+export interface ApiPrincipal extends Identity {
+  /** Granted scopes, already narrowed by the owner's role (see effectiveScopes). */
   scopes: Set<Scope>;
   /** How the caller authenticated, and a human label (key name / client name). */
   source: "api_key" | "oauth";
@@ -63,21 +62,22 @@ async function authenticateOAuthToken(
   ctx?: ExecutionContext,
 ): Promise<ApiPrincipal | null> {
   const row = await env.DB.prepare(
-    `SELECT t.id, t.user_id, u.account_id, t.scopes, t.last_used_at, c.client_name
+    `SELECT t.id, t.user_id, ${IDENTITY_COLUMNS}, t.scopes, t.last_used_at, c.client_name
        FROM oauth_tokens t
        JOIN oauth_clients c ON c.client_id = t.client_id
        JOIN users u ON u.id = t.user_id
       WHERE t.access_hash = ? AND t.revoked_at IS NULL AND t.access_expires_at > ?`,
   )
     .bind(await sha256Hex(token), new Date().toISOString())
-    .first<{
-      id: string;
-      user_id: string;
-      account_id: string | null;
-      scopes: string;
-      last_used_at: string | null;
-      client_name: string;
-    }>();
+    .first<
+      {
+        id: string;
+        user_id: string;
+        scopes: string;
+        last_used_at: string | null;
+        client_name: string;
+      } & IdentityRow
+    >();
   if (!row) return null;
 
   // Throttle updates: only touch DB if not updated in the last 5 minutes
@@ -92,10 +92,10 @@ async function authenticateOAuthToken(
     if (ctx) ctx.waitUntil(p);
   }
 
+  const who = identityFromRow(row.user_id, row);
   return {
-    actorId: row.user_id,
-    accountId: row.account_id ?? row.user_id,
-    scopes: parseScopes(row.scopes),
+    ...who,
+    scopes: effectiveScopes(who, parseScopes(row.scopes)),
     source: "oauth",
     credential: row.client_name,
   };
@@ -116,19 +116,20 @@ export async function authenticateApiKey(
   if (!key.startsWith("tm_")) return null;
   const hash = await sha256Hex(key);
   const row = await env.DB.prepare(
-    `SELECT k.id, k.user_id, u.account_id, k.scopes, k.name, k.last_used_at
+    `SELECT k.id, k.user_id, ${IDENTITY_COLUMNS}, k.scopes, k.name, k.last_used_at
        FROM api_keys k JOIN users u ON u.id = k.user_id
       WHERE k.key_hash = ? AND k.revoked_at IS NULL`,
   )
     .bind(hash)
-    .first<{
-      id: string;
-      user_id: string;
-      account_id: string | null;
-      scopes: string;
-      name: string;
-      last_used_at: string | null;
-    }>();
+    .first<
+      {
+        id: string;
+        user_id: string;
+        scopes: string;
+        name: string;
+        last_used_at: string | null;
+      } & IdentityRow
+    >();
   if (!row) return null;
 
   // Throttle updates: only touch DB if not updated in the last 5 minutes
@@ -143,10 +144,10 @@ export async function authenticateApiKey(
     if (ctx) ctx.waitUntil(p);
   }
 
+  const who = identityFromRow(row.user_id, row);
   return {
-    actorId: row.user_id,
-    accountId: row.account_id ?? row.user_id,
-    scopes: parseScopes(row.scopes),
+    ...who,
+    scopes: effectiveScopes(who, parseScopes(row.scopes)),
     source: "api_key",
     credential: row.name,
   };
@@ -157,9 +158,10 @@ export async function authenticateApiKey(
 /** POST /api/api-keys  { name, scopes? } - plaintext key is returned once. */
 export async function createApiKey(
   req: Request,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
+  const userId = who.actorId;
   const body = await readJson<{ name?: string; scopes?: unknown }>(req);
   const name = requireString(body.name, "name", { max: 100 });
   let scopes: Scope[] = ["read", "write"];
@@ -172,6 +174,13 @@ export async function createApiKey(
       throw new HttpError(400, "scopes must be a non-empty array of read|write|delete");
     }
     scopes = [...new Set(body.scopes as Scope[])];
+  }
+  // A viewer's key is read-only: asking for more is an error, not a silent downgrade.
+  if (who.role === "viewer") {
+    if (body.scopes !== undefined && scopes.some((s) => s !== "read")) {
+      throw new HttpError(403, "Viewer keys can only have the read scope");
+    }
+    scopes = ["read"];
   }
   const key = randomToken("tm_");
   const id = newId();

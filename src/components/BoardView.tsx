@@ -19,9 +19,11 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, ApiError } from "../api.ts";
+import { usePerms } from "../permissions.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
+import { TimerSync } from "./ActiveTimerPill.tsx";
 import { formatDuration } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
@@ -29,8 +31,12 @@ import { InputModal } from "./InputModal.tsx";
 import { TaskModal } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
+import { useColumnScroll } from "../useColumnScroll.ts";
+import { BoardSwitcher } from "./BoardSwitcher.tsx";
+import { KebabMenu } from "./Popover.tsx";
+import { Modal } from "./Modal.tsx";
 
-const LAST_BOARD_KEY = "tm_last_board_id";
+export const LAST_BOARD_KEY = "tm_last_board_id";
 
 function findContainerId(
   columns: ColumnWithTasks[],
@@ -53,15 +59,23 @@ const collisionDetection: CollisionDetection = (args) => {
   });
 };
 
-export function BoardView() {
+/** A request from outside (the phone timer pill) to show a particular board. */
+export interface OpenBoardRequest {
+  id: string;
+  seq: number;
+}
+
+export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
   const [columns, setColumnsState] = useState<ColumnWithTasks[]>([]);
   const columnsRef = useRef<ColumnWithTasks[]>([]);
+  const columnsScrollRef = useColumnScroll();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { canEdit, canDeleteBoard, canVoice } = usePerms();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -71,14 +85,19 @@ export function BoardView() {
   >(null);
   const [historyTask, setHistoryTask] = useState<Task | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [clientPicker, setClientPicker] = useState(false);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
+    if (!canVoice) {
+      setVoiceAvailable(false);
+      return;
+    }
     api
       .getVoiceAvailability()
       .then(({ available }) => setVoiceAvailable(available))
       .catch(() => setVoiceAvailable(false));
-  }, []);
+  }, [canVoice]);
   const [confirmModal, setConfirmModal] = useState<
     { title: string; message: string; onConfirm: () => void } | null
   >(null);
@@ -115,12 +134,48 @@ export function BoardView() {
     }),
   );
 
+  // The board is no longer visible to us (a role or client list changed, or it
+  // was deleted elsewhere): forget it, open the first visible one, or show none.
+  const openFirstVisible = useCallback(async () => {
+    const { boards: fresh } = await api.listBoards();
+    setBoards(fresh);
+    const first = fresh[0];
+    try {
+      if (first) localStorage.setItem(LAST_BOARD_KEY, first.id);
+      else localStorage.removeItem(LAST_BOARD_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    if (!first) {
+      setCurrentBoardId(null);
+      setColumns([]);
+      return;
+    }
+    try {
+      const { board } = await api.getBoard(first.id);
+      setCurrentBoardId(first.id);
+      setColumns(board.columns);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      setCurrentBoardId(null);
+      setColumns([]);
+    }
+  }, [setColumns]);
+
   const loadBoard = useCallback(
     async (boardId: string) => {
-      const { board } = await api.getBoard(boardId);
-      setColumns(board.columns);
+      try {
+        const { board } = await api.getBoard(boardId);
+        setColumns(board.columns);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404) {
+          await openFirstVisible();
+          return;
+        }
+        throw e;
+      }
     },
-    [setColumns],
+    [setColumns, openFirstVisible],
   );
 
   const reload = useCallback(async () => {
@@ -174,9 +229,18 @@ export function BoardView() {
         if (cancelled) return;
         setBoards(boards);
         setClients(initialClients);
+        // The key is read only after the fetch, so a board the timer pill asked
+        // for while we were loading is picked up here (no second load needed).
         const savedId = localStorage.getItem(LAST_BOARD_KEY);
         const target = boards.find((b) => b.id === savedId) ?? boards[0];
-        if (target) {
+        if (!target) {
+          try {
+            localStorage.removeItem(LAST_BOARD_KEY);
+          } catch {
+            /* storage unavailable */
+          }
+        } else {
+          loadedInitialRef.current = target.id;
           setCurrentBoardId(target.id);
           await loadBoard(target.id);
         }
@@ -184,13 +248,37 @@ export function BoardView() {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Failed to load boards");
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          initialDoneRef.current = true;
+          setLoading(false);
+          // A request that arrived after the key was read but before we finished.
+          const pending = pendingOpenRef.current;
+          pendingOpenRef.current = null;
+          if (pending && pending !== loadedInitialRef.current) void switchBoard(pending);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [loadBoard]);
+
+  // Open-board requests from outside. One that is already present when we mount
+  // is covered by LAST_BOARD_KEY (read by the initial load), so it is skipped here.
+  const handledSeqRef = useRef(openBoard?.seq ?? 0);
+  const initialDoneRef = useRef(false);
+  const loadedInitialRef = useRef<string | null>(null);
+  const pendingOpenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openBoard || openBoard.seq === handledSeqRef.current) return;
+    handledSeqRef.current = openBoard.seq;
+    if (!initialDoneRef.current) {
+      pendingOpenRef.current = openBoard.id;
+      return;
+    }
+    if (openBoard.id !== boardIdRef.current) void switchBoard(openBoard.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openBoard]);
 
   async function switchBoard(boardId: string) {
     setCurrentBoardId(boardId);
@@ -221,12 +309,14 @@ export function BoardView() {
     withBusy(async () => {
       await api.startTimer(task.id);
       PomodoroSync.changed(); // starting by hand ends a Pomodoro session
+      TimerSync.changed();
       await reload();
     });
   const onStop = (task: Task) =>
     withBusy(async () => {
       await api.stopTimer(task.id);
       PomodoroSync.changed();
+      TimerSync.changed();
       await reload();
     });
   const onPomodoro = (task: Task) =>
@@ -234,6 +324,7 @@ export function BoardView() {
       requestPomodoroNotifications();
       await api.pomodoroStart(task.id);
       PomodoroSync.changed();
+      TimerSync.changed();
       await reload();
     });
 
@@ -563,6 +654,8 @@ export function BoardView() {
     });
   }
 
+  const currentClient = clients.find((c) => c.id === currentBoard?.client_id);
+
   const boardTotal = columns.reduce(
     (s, c) => s + c.tasks.reduce((ss, t) => ss + t.total_seconds, 0),
     0,
@@ -570,74 +663,48 @@ export function BoardView() {
 
   return (
     <div className="board-wrap">
-      <div className="board-toolbar">
-        <div className="board-select">
-          <div className="board-select-row">
-            <select
-              value={currentBoardId ?? ""}
-              onChange={(e) => switchBoard(e.target.value)}
-              aria-label="Board"
-            >
-              {boardGroups.map((g) => (
-                <optgroup key={g.key} label={g.label}>
-                  {g.boards.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <button
-              className="btn ghost sm"
-              onClick={onAddBoard}
-              aria-label="Add board"
-              title="Add board"
-            >
-              +<span className="btn-label">&nbsp;Board</span>
-            </button>
-          </div>
-          {currentBoard && (
-            <div className="board-select-row">
-              <label className="board-client" title="Client this board's time is tracked for">
-                <span className="muted">Client</span>
-                <select
-                  value={currentBoard.client_id ?? ""}
-                  onChange={(e) => void onChangeClient(e.target.value)}
-                >
-                  <option value="">— none —</option>
-                  {clients
-                    .filter((c) => !c.archived_at || c.id === currentBoard.client_id)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <button
-                className="btn ghost sm"
-                onClick={onRenameBoard}
-                aria-label="Rename this board"
-                title="Rename this board"
-              >
-                ✎<span className="btn-label">&nbsp;Rename</span>
-              </button>
-              <button
-                className="btn danger sm btn-delete"
-                onClick={onDeleteBoard}
-                aria-label="Delete this board"
-                title="Delete this board"
-              >
-                🗑<span className="btn-label">&nbsp;Board</span>
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="board-total">
-          Total tracked on this board:{" "}
-          <strong>{formatDuration(boardTotal)}</strong>
-        </div>
+      <div className="board-head">
+        <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
+        {currentBoard && (
+          <>
+            {currentClient && (
+              <span className="board-client-tag" title={`Client: ${currentClient.name}`}>
+                {currentClient.name}
+              </span>
+            )}
+            <span className="board-head-total" title="Total tracked on this board">
+              {formatDuration(boardTotal)}
+            </span>
+            {canEdit && (
+              <KebabMenu
+                className="board-kebab"
+                label="Board actions"
+                popoverClassName="board-menu"
+                header={
+                  <div className="menu-note">
+                    Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
+                  </div>
+                }
+                items={[
+                  { label: "New board", onSelect: onAddBoard },
+                  { label: "Rename board", onSelect: onRenameBoard },
+                  {
+                    label: `Client: ${currentClient?.name ?? "none"}`,
+                    onSelect: () => setClientPicker(true),
+                  },
+                  ...(canDeleteBoard
+                    ? [{ label: "Delete board", onSelect: onDeleteBoard, danger: true }]
+                    : []),
+                ]}
+              />
+            )}
+          </>
+        )}
+        {!currentBoard && canEdit && (
+          <button className="btn ghost sm" onClick={onAddBoard}>
+            + New board
+          </button>
+        )}
       </div>
 
       {error && <div className="banner-error">{error}</div>}
@@ -659,7 +726,9 @@ export function BoardView() {
 
       {!currentBoard ? (
         <div className="empty-block">
-          No boards yet. Create your first board to get started.
+          {canEdit
+            ? "No boards yet. Create your first board to get started."
+            : "No boards are shared with you yet."}
         </div>
       ) : (
         <DndContext
@@ -677,7 +746,7 @@ export function BoardView() {
             items={columns.map((c) => columnSortId(c.id))}
             strategy={horizontalListSortingStrategy}
           >
-          <div className="columns">
+          <div className="columns" ref={columnsScrollRef}>
             {columns.map((column) => (
               <ColumnView
                 key={column.id}
@@ -698,9 +767,11 @@ export function BoardView() {
                 onToggleChecklist={onToggleChecklist}
               />
             ))}
-            <button className="add-column" onClick={onAddColumn}>
-              + Add column
-            </button>
+            {canEdit && (
+              <button className="add-column" onClick={onAddColumn}>
+                + Add column
+              </button>
+            )}
           </div>
           </SortableContext>
 
@@ -721,6 +792,9 @@ export function BoardView() {
           onCancel={() => setModal(null)}
           onSubmit={submitTask}
           onChecklistChanged={reload}
+          readOnly={!canEdit}
+          onNavigateToTask={onNavigateToTask}
+          onTimeLog={(task) => setHistoryTask(task)}
         />
       )}
       {historyTask && (
@@ -739,6 +813,31 @@ export function BoardView() {
           onCancel={() => setInputModal(null)}
           onSubmit={inputModal.onSubmit}
         />
+      )}
+      {clientPicker && currentBoard && (
+        <Modal title="Client" onClose={() => setClientPicker(false)}>
+          <p className="muted client-picker-hint">Client this board's time is tracked for.</p>
+          <div className="client-picker" role="radiogroup" aria-label="Client">
+            {[{ id: "", name: "— none —" }, ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
+              const selected = (currentBoard.client_id ?? "") === c.id;
+              return (
+                <button
+                  key={c.id || "none"}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={selected ? "menu-item client-option current" : "menu-item client-option"}
+                  onClick={() => {
+                    setClientPicker(false);
+                    if (!selected) void onChangeClient(c.id);
+                  }}
+                >
+                  {c.name}
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
       )}
       {confirmModal && (
         <ConfirmModal

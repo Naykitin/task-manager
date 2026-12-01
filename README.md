@@ -47,7 +47,8 @@ task-manager/
 ├── worker/               # Cloudflare Worker (API + static-asset host)
 │   ├── index.ts          # Router + auth middleware + error handling
 │   ├── auth.ts           # PBKDF2 hashing, JWT, session cookies
-│   ├── db.ts             # Ownership guards (every query scoped to the user)
+│   ├── db.ts             # Visibility guards (every query scoped to the account and, for viewers, their clients)
+│   ├── permissions.ts    # The one place for roles: can(), visibleBoards(), effectiveScopes(), redactMoney()
 │   ├── env.ts            # Env/bindings type
 │   ├── util.ts           # HTTP helpers
 │   ├── lib/structuring.ts # Claude API call + prompt for Voice Inbox
@@ -60,7 +61,7 @@ task-manager/
 │   └── format.ts          # Duration / date helpers
 ├── shared/types.ts       # Types shared by Worker + client
 ├── schema.sql            # Full D1 schema for a fresh database (see below)
-├── migrations/           # D1 migrations (0001_init … 0011_account_members)
+├── migrations/           # D1 migrations (0001_init … 0012_member_roles)
 ├── wrangler.jsonc        # Worker + D1 + static-assets config
 └── vite.config.ts        # Vite + @cloudflare/vite-plugin
 ```
@@ -76,10 +77,12 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/auth/register` | `{ email, password }` |
 | POST | `/api/auth/login` | `{ email, password }` |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member`), `account_email` (owner's email, for a member) |
-| GET  | `/api/account/members` | **owner only** — list members `{ id, email, created_at }` |
-| POST | `/api/account/members` | **owner only** — `{ email, password }`, same rules as register (min. 8, unique email); rate-limited |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids` |
+| GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
+| POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
+| PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
 | DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
+| GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
 | GET  | `/api/boards` | list boards |
 | POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
 | GET  | `/api/boards/:id` | board with columns + tasks (incl. `links`) + time totals |
@@ -92,6 +95,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | PATCH | `/api/tasks/:id/move` | `{ column_id, position }` |
 | POST | `/api/tasks/:id/timer/start` | stops any running timer first |
 | POST | `/api/tasks/:id/timer/stop` | computes `duration_seconds` |
+| GET | `/api/timer/active` | the caller's running timer with its task and board, or `{"active": null}` |
 | GET  | `/api/tasks/:id/time-entries` | history for a task |
 | POST | `/api/tasks/:id/time-entries` | `{ started_at, ended_at }` — add a manual entry |
 | PATCH / DELETE | `/api/time-entries/:id` | edit / delete a time entry directly |
@@ -108,7 +112,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | DELETE | `/api/api-keys/:id` | revoke a key |
 | POST | `/mcp` | **MCP server** (Streamable HTTP, API-key auth) — see below |
 
-Members calling the three `/api/account/members` routes get `403`.
+Anyone but the owner calling an `/api/account/members` route gets `403`.
 
 `tzOffset` is minutes east of UTC (`-new Date().getTimezoneOffset()`); the client
 sends it automatically so day boundaries match your local day.
@@ -117,10 +121,11 @@ sends it automatically so day boundaries match your local day.
 
 ## Accounts and members
 
-An **account** is one owner plus any number of **members**. The owner creates
-members in Settings > Members (email + password); registration only ever
-creates owners. In the database `users.account_id` is `NULL` for an owner and
-the owner's id for a member.
+An **account** is one owner plus any number of **members** and **viewers**. The
+owner creates them in Settings > Members (email + password); registration only
+ever creates owners. In the database `users.account_id` is `NULL` for an owner
+and the owner's id for everyone else, and `users.role` is `member` or `viewer`.
+See [Roles and permissions](#roles-and-permissions).
 
 Every request resolves two ids, read from the database each time (never from
 the session token, so removing a member takes effect immediately):
@@ -129,7 +134,7 @@ the session token, so removing a member takes effect immediately):
   sessions, API keys, OAuth grants, MCP activity), their **timer**, their
   **Pomodoro** session and Pomodoro/auto-stop settings.
 - **account** — the owner's id. Owns the data: boards, columns, tasks, clients,
-  checklists, voice notes, backups. Members see and edit all of it, and changes
+  checklists, voice notes, backups. Members see and edit all of it (viewers see a read-only part), and changes
   show up live for everyone on the account.
 
 How that plays out:
@@ -156,10 +161,73 @@ How that plays out:
   immediately. Members cannot add members, remove the owner or change their
   account.
 
-**Known limitation:** members can see client hourly rates and money amounts in
-Timesheet. Hiding them is not part of this feature. The owner cannot reset a
-member's password (the member changes it themselves, or the owner removes and
-re-adds them).
+### Roles and permissions
+
+Roles are enforced by the **server** on every path: REST, MCP tools and
+resources, API keys and OAuth tokens. The UI only hides what is not allowed.
+All rules live in `worker/permissions.ts` (`can`, `visibleBoards`,
+`effectiveScopes`, `redactMoney`); routes and MCP tools do not compare roles
+themselves. The role is read from the database on each request, so a change
+takes effect immediately.
+
+| | Owner | Member | Viewer |
+|---|---|---|---|
+| See boards, columns, tasks, checklists, links | all | all | boards of the selected clients, or all with scope `all` |
+| Create / edit boards, columns, tasks, checklists, links; move tasks | yes | yes | no |
+| Delete boards; create, edit, archive, delete clients; change rates | yes | no | no |
+| Delete columns and tasks | yes | yes | no |
+| Own timer, Pomodoro, manual time entries, CSV import | yes | yes | no |
+| Edit / delete other people's time entries | yes | no (own only) | no |
+| Timesheet and CSV export | everything | everything | hours of their clients only |
+| Money: client rates, amounts in Timesheet and CSV | yes | only if `members_see_money` | only if `members_see_money` |
+| Members, account-wide settings (Anthropic key, voice), `members_see_money` | yes | no | no |
+| Voice Inbox | yes | yes | no |
+| Own password, sign out everywhere, own API keys | yes | yes | yes (keys are `read` only) |
+| MCP | all tools by key scope | all tools by key scope | read tools only, within their clients |
+
+Writes by a viewer answer `403`. Things a viewer is not allowed to see (boards,
+columns, tasks, checklist items, time entries of other clients) answer `404`,
+as if they did not exist; this includes links, so a task never reveals the
+title of a linked task on a hidden board.
+
+**Viewers and clients.** A viewer is created with `viewer_scope`:
+`all` (every board) or `selected` (only boards whose client is in `client_ids`).
+The default is strict: `selected` with an empty list sees nothing, and boards
+without a client are visible only with scope `all`. Deleting a client removes it
+from every viewer's list (its boards become client-less, so they disappear for
+`selected` viewers); an archived client stays in the list and its boards stay
+visible. In Timesheet a viewer does not see the Person list and the `user_id`
+filter is ignored.
+
+**Changing a role** (`PATCH /api/account/members/:id`): `role`, `viewer_scope`
+and `client_ids` can be sent separately; `client_ids` replaces the list.
+member to viewer stops their running timer and Pomodoro (like removal, but
+their time entries stay theirs). Their API keys are not deleted: a viewer's
+keys are clamped to `read` on every request (and cannot be created with
+`write`/`delete`), and they work in full again if the person becomes a member
+again. OAuth consent offers viewers the `read` scope only.
+
+**In the UI.** Buttons the role cannot use are hidden (the server still
+enforces everything). A viewer sees a read-only board: tasks open in a view
+mode (title, description, steps, links, time log), with no add/edit/drag,
+timer, Voice Inbox or board menu; Settings shows only Account, Appearance and
+Integrations (keys are `read` only); the Timesheet stays, without Import CSV.
+A member has no *Delete board* and sees Clients read-only. The owner manages
+roles in Settings > Members (role, *All clients* or a client checklist, and the
+rates switch). If the role, the client list or the money switch changes while
+a tab is open, the tab re-reads `/api/auth/me` (after a 403 or a live signal)
+and shows "Your permissions changed"; a board that is no longer visible is
+replaced by the first visible one.
+
+**Money.** `members_see_money` (Settings, owner only, off by default) decides
+whether members and viewers get client rates (`rate_minor`, `currency` in
+`/api/clients`) and amounts (`amounts` in `/api/timesheet`, `AMOUNT` lines in its
+CSV). While it is off the server leaves those fields out of the response
+(client names stay); MCP `list_clients` and `get_timesheet` behave the same.
+The time-entry CSV and API never include money.
+
+**Known limitation:** the owner cannot reset a member's password (the member
+changes it themselves, or the owner removes and re-adds them).
 
 ---
 

@@ -3,6 +3,8 @@ import type { Task } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
+import { linkPrefix } from "./TaskCard.tsx";
+import { formatDuration } from "../format.ts";
 
 interface Props {
   mode: "create" | "edit";
@@ -12,9 +14,22 @@ interface Props {
   onSubmit: (values: { title: string; description: string; steps: string[] }) => Promise<void>;
   /** Called after a step was added/changed/removed on an existing task. */
   onChecklistChanged?: () => void;
+  /** View mode (viewers): nothing can be changed. */
+  readOnly?: boolean;
+  onNavigateToTask?: (taskId: string) => void;
+  onTimeLog?: (task: Task) => void;
 }
 
-export function TaskModal({ mode, initial, onCancel, onSubmit, onChecklistChanged }: Props) {
+export function TaskModal({
+  mode,
+  initial,
+  onCancel,
+  onSubmit,
+  onChecklistChanged,
+  readOnly = false,
+  onNavigateToTask,
+  onTimeLog,
+}: Props) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [busy, setBusy] = useState(false);
@@ -92,6 +107,74 @@ export function TaskModal({ mode, initial, onCancel, onSubmit, onChecklistChange
       setError(err instanceof Error ? err.message : "Failed to save");
       setBusy(false);
     }
+  }
+
+  if (readOnly && initial) {
+    const task = initial;
+    const done = task.checklist.filter((i) => i.done).length;
+    return (
+      <Modal title="Task" onClose={onCancel}>
+        <div className="task-view">
+          <h4 className="task-view-title">{task.title}</h4>
+          {task.description ? (
+            <p className="task-view-desc">{task.description}</p>
+          ) : (
+            <p className="muted">No description.</p>
+          )}
+          {task.checklist.length > 0 && (
+            <div className="task-view-section">
+              <span className="task-view-label">
+                Steps ({done}/{task.checklist.length})
+              </span>
+              <ul className="task-view-steps">
+                {task.checklist.map((item) => (
+                  <li key={item.id} className={item.done ? "done" : undefined}>
+                    <span aria-hidden="true">{item.done ? "☑" : "☐"}</span>
+                    <span className="sr-only">{item.done ? "Done: " : "Open: "}</span>
+                    {item.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {task.links.length > 0 && (
+            <div className="task-view-section">
+              <span className="task-view-label">Links</span>
+              <ul className="card-links">
+                {task.links.map((link, i) => (
+                  <li key={i} className="card-link-row">
+                    <span className="card-link-prefix">{linkPrefix(link)}</span>{" "}
+                    <button
+                      type="button"
+                      className="card-link-title"
+                      onClick={() => onNavigateToTask?.(link.task_id)}
+                    >
+                      {link.title}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div className="task-view-section">
+            <span className="task-view-label">Time tracked</span>
+            <div>
+              <strong>{formatDuration(task.total_seconds)}</strong>
+              {onTimeLog && (
+                <button type="button" className="btn ghost sm task-view-log" onClick={() => onTimeLog(task)}>
+                  Time log
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="btn ghost" onClick={onCancel}>
+            Close
+          </button>
+        </div>
+      </Modal>
+    );
   }
 
   return (

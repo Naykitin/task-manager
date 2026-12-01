@@ -1,5 +1,7 @@
 import type { Env } from "../env.ts";
 import { buildInsertTaskStmt } from "./tasks.ts";
+import type { Identity } from "../auth.ts";
+import { requireCan, visibleBoards } from "../permissions.ts";
 import { HttpError, json, newId, readJson } from "../util.ts";
 
 // ---------------------------------------------------------------------------
@@ -25,11 +27,16 @@ function csvEscape(value: string): string {
   return value;
 }
 
-/** GET /api/time-entries/export - every completed entry on the account (all members). */
+/**
+ * GET /api/time-entries/export - every completed entry on the boards the
+ * caller can see (the whole account for owners and members). Hours only: the
+ * file has no money columns, so there is nothing to redact.
+ */
 export async function exportTimeEntriesCsv(
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
+  const vis = visibleBoards(who, "b");
   const { results } = await env.DB.prepare(
     `SELECT te.id, b.name AS board, c.name AS col, t.title AS task,
             te.started_at, te.ended_at, te.duration_seconds
@@ -37,10 +44,10 @@ export async function exportTimeEntriesCsv(
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ? AND te.ended_at IS NOT NULL
+      WHERE ${vis.sql} AND te.ended_at IS NOT NULL
       ORDER BY te.started_at ASC`,
   )
-    .bind(userId)
+    .bind(...vis.binds)
     .all<{
       id: string;
       board: string;
@@ -136,15 +143,17 @@ const key = (taskId: string, start: string, end: string) => `${taskId}|${start}|
  * Body: { csv: string, dry_run?: boolean, tz_offset_minutes?: number }
  */
 /**
- * `userId` is the ACCOUNT id (boards/tasks are created there); imported time
+ * Boards/tasks are created in the caller's ACCOUNT; imported time
  * entries are attributed to `actorId`, the person who ran the import.
  */
 export async function importTimeEntriesCsv(
   req: Request,
-  userId: string,
+  who: Identity,
   env: Env,
   actorId: string,
 ): Promise<Response> {
+  requireCan(who, "time:track");
+  const userId = who.accountId;
   const body = await readJson<{
     csv?: unknown;
     dry_run?: unknown;

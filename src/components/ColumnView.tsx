@@ -7,6 +7,8 @@ import {
 } from "@dnd-kit/sortable";
 import type { ColumnWithTasks, Task } from "../../shared/types.ts";
 import { TaskCard } from "./TaskCard.tsx";
+import { KebabMenu } from "./Popover.tsx";
+import { usePerms } from "../permissions.ts";
 
 export const COLUMN_PREFIX = "col:";
 export const columnSortId = (id: string) => COLUMN_PREFIX + id;
@@ -47,7 +49,8 @@ export function ColumnView({
   onToggleChecklist,
 }: Props) {
   // Droppable so an empty column still accepts task drops (raw column id).
-  const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const { canEdit } = usePerms();
+  const { setNodeRef, isOver } = useDroppable({ id: column.id, disabled: !canEdit });
   // The whole column is sortable under a prefixed id so it never collides with
   // the task drop zone above; dragging starts only from the grip handle.
   const {
@@ -58,12 +61,7 @@ export function ColumnView({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: columnSortId(column.id), data: { type: "column" } });
-
-  const columnSeconds = column.tasks.reduce(
-    (sum, t) => sum + t.total_seconds,
-    0,
-  );
+  } = useSortable({ id: columnSortId(column.id), data: { type: "column" }, disabled: !canEdit });
 
   return (
     <section
@@ -76,6 +74,7 @@ export function ColumnView({
       }}
     >
       <div className="column-head">
+        {canEdit && (
         <button
           ref={setActivatorNodeRef}
           className="column-grip"
@@ -86,17 +85,20 @@ export function ColumnView({
         >
           {"\u283F"}
         </button>
-        <div className="column-title" onClick={() => onRenameColumn(column)}>
+        )}
+        <div className="column-title" onClick={canEdit ? () => onRenameColumn(column) : undefined}>
           {column.name}
           <span className="column-count">{column.tasks.length}</span>
         </div>
-        <button
-          className="icon-btn danger"
-          title="Delete column"
-          onClick={() => onDeleteColumn(column)}
-        >
-          🗑
-        </button>
+        {canEdit && (
+        <KebabMenu
+          label={`Column actions: ${column.name}`}
+          items={[
+            { label: "Rename column", onSelect: () => onRenameColumn(column) },
+            { label: "Delete column", onSelect: () => onDeleteColumn(column), danger: true },
+          ]}
+        />
+        )}
       </div>
 
       <SortableContext
@@ -125,16 +127,15 @@ export function ColumnView({
             />
           ))}
           {column.tasks.length === 0 && (
-            <div className="column-empty">Drop tasks here</div>
+            <div className="column-empty">{canEdit ? "Drop tasks here" : "No tasks"}</div>
           )}
         </div>
       </SortableContext>
 
-      <button className="add-task" onClick={() => onAddTask(column.id)}>
-        + Add task
-      </button>
-      {columnSeconds > 0 && (
-        <div className="column-foot">{Math.round(columnSeconds / 36) / 100}h logged</div>
+      {canEdit && (
+        <button className="add-task" onClick={() => onAddTask(column.id)}>
+          + Add task
+        </button>
       )}
     </section>
   );

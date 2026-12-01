@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api, type ImportResult } from "../api.ts";
 import { Modal } from "./Modal.tsx";
 
 interface Props {
   className?: string;
-  label?: string;
+  label?: ReactNode;
   /** Called after entries were actually imported. */
   onImported?: () => void;
 }

@@ -1,0 +1,120 @@
+import type { Identity, Role } from "./auth.ts";
+import type { Scope } from "./apikeys.ts";
+import { HttpError } from "./util.ts";
+
+// ---------------------------------------------------------------------------
+// The single source of truth for what each role may do and see. Routes, MCP
+// tools and guards call these helpers; nothing else compares roles.
+//
+//   can / requireCan      - actions (writes, admin)
+//   visibleBoards         - SQL fragment: which boards a caller may read
+//   visibleClients        - SQL fragment: which clients a caller may read
+//   effectiveScopes       - what an API key / OAuth token may do for its role
+//   redactMoney           - strips rate / amount fields from money responses
+//
+// Reading is allowed for every role (narrowed by visibleBoards for viewers).
+// ---------------------------------------------------------------------------
+
+export type Action =
+  | "content:write" // create/edit boards, columns, tasks, checklists, links, moves
+  | "content:delete" // delete columns, tasks, checklist items
+  | "board:delete"
+  | "client:manage" // create/edit/archive/delete clients, change rates
+  | "time:track" // own timer, Pomodoro, manual entries, CSV import
+  | "time:edit_any" // edit/delete other people's time entries
+  | "voice"
+  | "account:manage"; // members, shared settings, members_see_money
+
+const ALLOWED: Record<Role, ReadonlySet<Action>> = {
+  owner: new Set<Action>([
+    "content:write",
+    "content:delete",
+    "board:delete",
+    "client:manage",
+    "time:track",
+    "time:edit_any",
+    "voice",
+    "account:manage",
+  ]),
+  member: new Set<Action>(["content:write", "content:delete", "time:track", "voice"]),
+  viewer: new Set<Action>(),
+};
+
+export function can(who: Identity, action: Action): boolean {
+  return ALLOWED[who.role].has(action);
+}
+
+/** Throws 403 unless the caller may perform `action`. */
+export function requireCan(who: Identity, action: Action): void {
+  if (!can(who, action)) throw new HttpError(403, "You do not have permission to do this");
+}
+
+export interface SqlFilter {
+  sql: string;
+  binds: unknown[];
+}
+
+/**
+ * WHERE-fragment selecting the boards `who` may read (alias defaults to `b`).
+ * Owners and members: every board of the account. Viewers with scope 'all':
+ * the same. Viewers with scope 'selected': only boards whose client is in
+ * their viewer_clients list; an empty list and boards without a client match
+ * nothing. A subquery (not an IN list) keeps the bind count constant and
+ * makes list changes effective at once.
+ */
+export function visibleBoards(who: Identity, alias = "b"): SqlFilter {
+  if (who.role === "viewer" && who.viewerScope !== "all") {
+    return {
+      sql: `${alias}.user_id = ? AND ${alias}.client_id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)`,
+      binds: [who.accountId, who.actorId],
+    };
+  }
+  return { sql: `${alias}.user_id = ?`, binds: [who.accountId] };
+}
+
+/** WHERE-fragment selecting the clients `who` may read (alias defaults to `c`). */
+export function visibleClients(who: Identity, alias = "c"): SqlFilter {
+  if (who.role === "viewer" && who.viewerScope !== "all") {
+    return {
+      sql: `${alias}.user_id = ? AND ${alias}.id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)`,
+      binds: [who.accountId, who.actorId],
+    };
+  }
+  return { sql: `${alias}.user_id = ?`, binds: [who.accountId] };
+}
+
+/** True when the caller sees every board of the account (no per-client narrowing). */
+export function seesAllBoards(who: Identity): boolean {
+  return !(who.role === "viewer" && who.viewerScope !== "all");
+}
+
+/** Viewers' API keys and OAuth tokens never carry more than `read`. */
+export function effectiveScopes(who: Identity, scopes: Set<Scope>): Set<Scope> {
+  if (who.role !== "viewer") return scopes;
+  return new Set<Scope>(scopes.has("read") ? ["read"] : []);
+}
+
+const MONEY_KEYS = new Set(["rate_minor", "currency", "amounts", "amount_minor"]);
+
+/**
+ * THE rule for money. Call it on responses that carry rates or amounts
+ * (clients, Timesheet and its CSV); it returns the data untouched for callers
+ * who may see money, otherwise a copy without the money keys (deep).
+ * It is deliberately NOT applied to every response.
+ */
+export function redactMoney<T>(who: Identity, data: T): T {
+  if (who.seesMoney) return data;
+  return strip(data) as T;
+}
+
+function strip(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(strip);
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (!MONEY_KEYS.has(k)) out[k] = strip(val);
+    }
+    return out;
+  }
+  return v;
+}

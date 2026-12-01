@@ -7,7 +7,7 @@ import {
   sha256Hex,
   type Scope,
 } from "./apikeys.ts";
-import { readSessionCookie, sessionCookie, createSessionToken, verifySessionToken, verifyPassword } from "./auth.ts";
+import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { HttpError, newId } from "./util.ts";
 import { allow, clientIp } from "./ratelimit.ts";
@@ -288,12 +288,29 @@ async function verifyRequest(env: Env, token: string): Promise<AuthzRequest | nu
   }
 }
 
-async function sessionUser(req: Request, env: Env): Promise<{ id: string; email: string } | null> {
+async function sessionUser(
+  req: Request,
+  env: Env,
+): Promise<{ id: string; email: string; readOnly: boolean } | null> {
   const token = readSessionCookie(req);
   if (!token) return null;
-  const id = await verifySessionToken(token, env);
-  if (!id) return null;
-  return env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(id).first<{ id: string; email: string }>();
+  const who = await resolveSession(token, env);
+  if (!who) return null;
+  const row = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?")
+    .bind(who.actorId)
+    .first<{ id: string; email: string }>();
+  return row ? { ...row, readOnly: who.role === "viewer" } : null;
+}
+
+/**
+ * Viewers are offered (and granted) the read scope only. This is UI-level
+ * convenience: the real limit is effectiveScopes() when the token is used.
+ */
+async function isReadOnlyUser(env: Env, userId: string): Promise<boolean> {
+  const row = await env.DB.prepare(`SELECT ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`)
+    .bind(userId)
+    .first<IdentityRow>();
+  return !!row && identityFromRow(userId, row).role === "viewer";
 }
 
 const SCOPE_HELP: Record<Scope, string> = {
@@ -374,7 +391,8 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
   }
 
   const user = await sessionUser(req, env);
-  const requested = requestedScopes(p.get("scope"));
+  let requested = requestedScopes(p.get("scope"));
+  if (user?.readOnly) requested = requested.filter((sc) => sc === "read");
   const requestToken = await signRequest(env, {
     cid: client.client_id,
     ru: redirectUri,
@@ -406,7 +424,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     return redirectTo(authz.ru, { error: "access_denied", state: authz.st }, issuer);
   }
 
-  const requested = requestedScopes(authz.sc);
+  let requested = requestedScopes(authz.sc);
   const rerender = async (error: string) =>
     consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), error });
 
@@ -433,6 +451,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env)) };
   }
 
+  if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");
   const granted = form.getAll("scope").map(String).filter((s): s is Scope => requested.includes(s as Scope));
   if (granted.length === 0) return rerender("Select at least one permission, or press Deny.");
 

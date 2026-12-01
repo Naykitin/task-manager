@@ -20,7 +20,11 @@ CREATE TABLE IF NOT EXISTS users (
   -- Sessions issued before this instant are rejected (migrations/0008_settings.sql).
   sessions_valid_after TEXT,
   -- NULL = account owner; otherwise the owner's id (migrations/0011_account_members.sql).
-  account_id    TEXT REFERENCES users(id)
+  account_id    TEXT REFERENCES users(id),
+  -- Role inside the account; NULL for an owner (migrations/0012_member_roles.sql).
+  role          TEXT CHECK (role IN ('member', 'viewer')),
+  -- Viewers only: 'all' boards or 'selected' clients (see viewer_clients).
+  viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected'))
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -37,6 +41,14 @@ CREATE TABLE IF NOT EXISTS clients (
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_clients_user ON clients(user_id);
+
+-- Clients a 'selected' viewer may see (migrations/0012_member_roles.sql).
+CREATE TABLE IF NOT EXISTS viewer_clients (
+  user_id   TEXT NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, client_id)
+);
+CREATE INDEX IF NOT EXISTS idx_viewer_clients_client ON viewer_clients(client_id);
 
 CREATE TABLE IF NOT EXISTS boards (
   id         TEXT PRIMARY KEY,
@@ -241,6 +253,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   pomo_long_min       INTEGER NOT NULL DEFAULT 15 CHECK (pomo_long_min   BETWEEN 1 AND 120),
   pomo_long_every     INTEGER NOT NULL DEFAULT 4  CHECK (pomo_long_every BETWEEN 2 AND 12),
   pomo_auto_start     INTEGER NOT NULL DEFAULT 0  CHECK (pomo_auto_start IN (0, 1)),
+  -- Owner's row: members/viewers may see rates and amounts (migrations/0012_member_roles.sql).
+  members_see_money   INTEGER NOT NULL DEFAULT 0  CHECK (members_see_money IN (0, 1)),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 

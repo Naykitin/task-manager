@@ -32,10 +32,19 @@ import { clientId } from "./live.ts";
 
 export interface AppSettings {
   voice_enabled: boolean;
+  /** Owner only: members and viewers may see rates and amounts. */
+  members_see_money?: boolean;
   auto_stop_hours: number;
   pomodoro: PomodoroSettings;
   anthropic: { configured: boolean; source: "user" | "server" | null; last4: string | null };
   encryption_available: boolean;
+}
+
+/** Role and, for a viewer, which clients they may see. */
+export interface MemberInput {
+  role?: "member" | "viewer";
+  viewer_scope?: "all" | "selected";
+  client_ids?: string[];
 }
 
 export interface ClientInput {
@@ -51,10 +60,23 @@ const clientQuery = (id: string) => (id ? `&client_id=${encodeURIComponent(id)}`
 /** "" = everyone, else a user id of the account. */
 const personQuery = (id: string) => (id ? `&user_id=${encodeURIComponent(id)}` : "");
 
+export interface ActiveTimer {
+  entry_id: string;
+  started_at: string;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  elapsed_seconds: number;
+}
+
 export interface PomodoroState {
   session: PomodoroSession | null;
   settings: PomodoroSettings;
 }
+
+/** Fired after a 403 so the auth state re-reads /api/auth/me. */
+export const PERMISSIONS_EVENT = "permissions-maybe-changed";
 
 export class ApiError extends Error {
   constructor(
@@ -81,6 +103,10 @@ async function request<T>(
     headers,
   });
   if (!res.ok) {
+    // The server said "not allowed": our idea of the role may be stale.
+    if (res.status === 403 && !path.startsWith("/api/auth/")) {
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT));
+    }
     let message = res.statusText;
     try {
       const data = (await res.json()) as { error?: string };
@@ -156,6 +182,9 @@ export const api = {
     }),
   deleteClient: (id: string) =>
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
+
+  // ---- Active timer (any board) ----
+  activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),
 
   // ---- Pomodoro ----
   pomodoro: () => request<PomodoroState>("/api/pomodoro"),
@@ -260,6 +289,7 @@ export const api = {
   getSettings: () => request<AppSettings>("/api/settings"),
   updateSettings: (patch: {
     voice_enabled?: boolean;
+    members_see_money?: boolean;
     auto_stop_hours?: number;
     pomodoro?: Partial<PomodoroSettings>;
   }) =>
@@ -281,10 +311,15 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
-  createMember: (email: string, password: string) =>
+  createMember: (input: MemberInput & { email: string; password: string }) =>
     request<{ member: AccountMember }>("/api/account/members", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(input),
+    }),
+  updateMember: (id: string, patch: MemberInput) =>
+    request<{ member: AccountMember }>(`/api/account/members/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
     }),
   deleteMember: (id: string) =>
     request<{ ok: true }>(`/api/account/members/${id}`, { method: "DELETE" }),

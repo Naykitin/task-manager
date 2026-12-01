@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { useLive } from "../live.ts";
 import { formatMoney, minorToInput, parseMoneyToMinor } from "../format.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
+import { usePerms } from "../permissions.ts";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "RUB", "UAH", "KZT", "BYN", "PLN", "CZK", "CHF", "CAD", "AUD", "TRY", "AED", "CNY", "JPY"];
 const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
@@ -146,6 +147,7 @@ function ClientForm({
 }
 
 export function Clients() {
+  const { canManageClients, canSeeMoney } = usePerms();
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -195,7 +197,7 @@ export function Clients() {
     setEditDraft({
       name: c.name,
       rate: minorToInput(c.rate_minor, c.currency),
-      currency: c.currency,
+      currency: c.currency ?? "USD",
       personal: c.is_personal,
       color: c.color ?? PALETTE[0],
     });
@@ -205,9 +207,9 @@ export function Clients() {
     <div className="settings-card">
       <h3>Clients</h3>
       <p className="muted">
-        Group boards by customer to track time and earnings separately. Assign a board to a client from the
-        board toolbar. Your own project can be marked as not billed. Changing a rate only affects time you
-        track afterwards.
+        {canManageClients
+          ? "Group boards by customer to track time and earnings separately. Assign a board to a client from the board toolbar. Your own project can be marked as not billed. Changing a rate only affects time you track afterwards."
+          : "Boards are grouped by client. Only the account owner can add, change or remove clients."}
       </p>
 
       {error && <div className="auth-error">{error}</div>}
@@ -219,7 +221,7 @@ export function Clients() {
       ) : (
         <ul className="client-list">
           {clients.map((c) =>
-            editId === c.id ? (
+            canManageClients && editId === c.id ? (
               <li key={c.id} className="client-item editing">
                 <ClientForm
                   draft={editDraft}
@@ -242,14 +244,17 @@ export function Clients() {
                   <span className="muted small">
                     {c.is_personal
                       ? "Own project"
-                      : c.rate_minor !== null
-                        ? `${formatMoney(c.rate_minor, c.currency)} / h`
-                        : "No rate"}
-                    {" · "}
+                      : !canSeeMoney
+                        ? ""
+                        : c.rate_minor != null
+                          ? `${formatMoney(c.rate_minor, c.currency)} / h`
+                          : "No rate"}
+                    {(c.is_personal || canSeeMoney) && " · "}
                     {c.board_count ?? 0} {c.board_count === 1 ? "board" : "boards"}
                     {c.archived_at ? " · archived" : ""}
                   </span>
                 </div>
+                {canManageClients && (
                 <div className="client-actions">
                   <button className="btn ghost sm" onClick={() => startEdit(c)}>
                     Edit
@@ -265,12 +270,14 @@ export function Clients() {
                     Delete
                   </button>
                 </div>
+                )}
               </li>
             ),
           )}
         </ul>
       )}
 
+      {canManageClients && (
       <div className="settings-form">
         <h4>Add client</h4>
         <ClientForm
@@ -283,6 +290,7 @@ export function Clients() {
           }
         />
       </div>
+      )}
 
       {toDelete && (
         <ConfirmModal
