@@ -335,7 +335,9 @@ input[type="datetime-local"] {
   display: flex;
   align-items: center;
   gap: 24px;
-  padding: 12px 20px;
+  /* Installed PWA on iPad/iPhone draws under a translucent status bar. */
+  padding: calc(12px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px
+    max(20px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
   background: rgba(18, 23, 30, 0.8);
   backdrop-filter: blur(8px);
@@ -659,7 +661,11 @@ input[type="datetime-local"] {
   font-size: 13px;
   margin: 6px 0 0;
   white-space: pre-wrap;
-  max-height: 60px;
+  /* Three whole lines with an ellipsis instead of a line cut in half. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
 }
 .card-links {
@@ -1472,8 +1478,9 @@ input[type="datetime-local"] {
     scroll-snap-type: x proximity;
   }
   .column {
-    width: 85vw;
-    min-width: 85vw;
+    /* 85vw on phones; capped so a tablet in portrait (iPad mini, 744px) shows two columns. */
+    width: min(85vw, 340px);
+    min-width: min(85vw, 340px);
     scroll-snap-align: start;
   }
   .main {
