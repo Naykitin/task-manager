@@ -1,4 +1,5 @@
 import type {
+  AccountMember,
   ApplyNewTaskInput,
   Board,
   BoardDetail,
@@ -275,6 +276,16 @@ export const api = {
     }),
   signOutEverywhere: () =>
     request<{ ok: true }>("/api/account/sign-out-everywhere", { method: "POST" }),
+
+  // ---- Account members (owner only) ----
+  listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  createMember: (email: string, password: string) =>
+    request<{ member: AccountMember }>("/api/account/members", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  deleteMember: (id: string) =>
+    request<{ ok: true }>(`/api/account/members/${id}`, { method: "DELETE" }),
 
   // ---- Time entry backup ----
   timeEntriesExportUrl: "/api/time-entries/export",

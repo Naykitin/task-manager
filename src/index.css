@@ -1495,3 +1495,44 @@ input[type="datetime-local"]:focus {
   .pw input { padding-right: 48px; }
   .pw-toggle { width: 40px; height: 40px; right: 2px; }
 }
+
+/* ---- Account members (owner's Members list, "member" marker, teammate tag) ---- */
+.member-badge {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-dim);
+  background: var(--bg-elev);
+  white-space: nowrap;
+}
+.person-tag {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--text-faint);
+  border: 1px solid var(--border-soft);
+}
+.member-list {
+  list-style: none;
+  margin: 12px 0 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.member-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.member-row:last-child { border-bottom: 0; }
+.member-email { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .member-row { flex-wrap: wrap; }
+  .member-row .muted { flex-basis: 100%; order: 3; }
+}

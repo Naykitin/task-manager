@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import type { AccountMember } from "../../shared/types.ts";
 import { api, type AppSettings } from "../api.ts";
+import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { getThemeMode, setThemeMode, type ThemeMode } from "../theme.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
@@ -9,10 +11,11 @@ import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
 
-type Section = "account" | "ai" | "time" | "pomodoro" | "clients" | "appearance" | "data" | "integrations";
+type Section = "account" | "members" | "ai" | "time" | "pomodoro" | "clients" | "appearance" | "data" | "integrations";
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "account", label: "Account" },
+  { id: "members", label: "Members" },
   { id: "ai", label: "AI & Voice" },
   { id: "time", label: "Time tracking" },
   { id: "pomodoro", label: "Pomodoro" },
@@ -76,6 +79,9 @@ function AccountSection() {
       <p className="muted">
         Signed in as <strong>{user?.email}</strong>
       </p>
+      {user?.role === "member" && (
+        <p className="muted">You&apos;re a member of {user.account_email}&apos;s account.</p>
+      )}
 
       <form onSubmit={changePassword} className="settings-form">
         <h4>Change password</h4>
@@ -117,9 +123,125 @@ function AccountSection() {
   );
 }
 
+// ----------------------------------------------------------------- Members
+
+function MembersSection() {
+  const [members, setMembers] = useState<AccountMember[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [removing, setRemoving] = useState<AccountMember | null>(null);
+
+  const load = useCallback(
+    () =>
+      api
+        .listMembers()
+        .then(({ members }) => setMembers(members))
+        .catch((e) => setError(e instanceof Error ? e.message : "Failed to load")),
+    [],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { member } = await api.createMember(email.trim(), password);
+      setEmail("");
+      setPassword("");
+      setMsg({ ok: true, text: `${member.email} can now sign in.` });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(member: AccountMember) {
+    setRemoving(null);
+    setMsg(null);
+    try {
+      await api.deleteMember(member.id);
+      setMsg({ ok: true, text: `${member.email} was removed. Their tracked time stays in your Timesheet.` });
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    }
+  }
+
+  if (error) return <div className="auth-error">{error}</div>;
+  if (!members) return <div className="spinner" />;
+
+  return (
+    <div className="settings-card">
+      <h3>Members</h3>
+      <p className="muted">
+        Members sign in with their own email and password and work on the same boards, tasks, clients and
+        checklists. Each person has their own timer and Pomodoro. Members can see client rates and amounts in
+        the Timesheet.
+      </p>
+
+      {members.length === 0 ? (
+        <div className="empty-block">No members yet.</div>
+      ) : (
+        <ul className="member-list">
+          {members.map((m) => (
+            <li key={m.id} className="member-row">
+              <span className="member-email">{m.email}</span>
+              <span className="muted small">added {formatDateTime(m.created_at)}</span>
+              <button className="btn danger sm" onClick={() => setRemoving(m)}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form onSubmit={add} className="settings-form">
+        <h4>Add a member</h4>
+        <label className="field">
+          <span>Email</span>
+          <input
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label className="field">
+          <span>Password (min. 8 characters)</span>
+          <PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <button className="btn primary" disabled={busy || !email.trim() || password.length < 8}>
+          {busy ? "Adding…" : "Add member"}
+        </button>
+      </form>
+
+      {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}
+      {removing && (
+        <ConfirmModal
+          title="Remove member"
+          message={`Remove ${removing.email}? They are signed out immediately and their API keys stop working. Their tracked time moves to your account and stays in the Timesheet.`}
+          confirmLabel="Remove"
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => void remove(removing)}
+        />
+      )}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------- AI & Voice
 
 function AiSection() {
+  const { user } = useAuth();
   const { settings, setSettings, error } = useSettings();
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,6 +267,19 @@ function AiSection() {
   if (error) return <div className="auth-error">{error}</div>;
   if (!settings) return <div className="spinner" />;
   const a = settings.anthropic;
+
+  if (user?.role === "member") {
+    return (
+      <div className="settings-card">
+        <h3>AI &amp; Voice</h3>
+        <p className="muted">
+          Dictation and AI task generation are managed by the account owner. Voice is{" "}
+          <strong>{settings.voice_enabled ? "on" : "off"}</strong> and an Anthropic key is{" "}
+          <strong>{a.configured ? "available" : "not set up"}</strong>.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="settings-card">
@@ -323,6 +458,7 @@ function AppearanceSection() {
 // -------------------------------------------------------------------- Data
 
 function DataSection() {
+  const { user } = useAuth();
   return (
     <div className="settings-card">
       <h3>Data</h3>
@@ -335,6 +471,9 @@ function DataSection() {
         </a>
         <CsvImport className="btn accent" />
       </div>
+      {user?.role === "member" && (
+        <p className="muted small">Imported time entries are recorded as yours.</p>
+      )}
       <p className="muted small">
         For a complete database backup (boards, tasks, steps) use <code>wrangler d1 export</code> or D1 Time
         Travel.
@@ -346,11 +485,14 @@ function DataSection() {
 // ------------------------------------------------------------------- Shell
 
 export function Settings() {
+  const { user } = useAuth();
   const [section, setSection] = useState<Section>("account");
+  // Members is owner-only; a member never sees the tab.
+  const sections = SECTIONS.filter((s) => s.id !== "members" || user?.role === "owner");
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Settings sections">
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <button
             key={s.id}
             className={section === s.id ? "settings-tab active" : "settings-tab"}
@@ -362,6 +504,7 @@ export function Settings() {
       </nav>
       <div className="settings-body">
         {section === "account" && <AccountSection />}
+        {section === "members" && user?.role === "owner" && <MembersSection />}
         {section === "ai" && <AiSection />}
         {section === "time" && <TimeSection />}
         {section === "pomodoro" && <PomodoroSettings />}

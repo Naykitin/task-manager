@@ -58,6 +58,11 @@ export function App() {
             {"\u2699"}
           </button>
           <span className="user-email">{user.email}</span>
+          {user.role === "member" && (
+            <span className="member-badge" title={`Member of ${user.account_email}'s account`}>
+              member
+            </span>
+          )}
           <button className="btn ghost" onClick={() => logout()}>
             Log out
           </button>
