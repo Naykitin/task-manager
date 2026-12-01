@@ -207,6 +207,18 @@ keys are clamped to `read` on every request (and cannot be created with
 `write`/`delete`), and they work in full again if the person becomes a member
 again. OAuth consent offers viewers the `read` scope only.
 
+**In the UI.** Buttons the role cannot use are hidden (the server still
+enforces everything). A viewer sees a read-only board: tasks open in a view
+mode (title, description, steps, links, time log), with no add/edit/drag,
+timer, Voice Inbox or board menu; Settings shows only Account, Appearance and
+Integrations (keys are `read` only); the Timesheet stays, without Import CSV.
+A member has no *Delete board* and sees Clients read-only. The owner manages
+roles in Settings > Members (role, *All clients* or a client checklist, and the
+rates switch). If the role, the client list or the money switch changes while
+a tab is open, the tab re-reads `/api/auth/me` (after a 403 or a live signal)
+and shows "Your permissions changed"; a board that is no longer visible is
+replaced by the first visible one.
+
 **Money.** `members_see_money` (Settings, owner only, off by default) decides
 whether members and viewers get client rates (`rate_minor`, `currency` in
 `/api/clients`) and amounts (`amounts` in `/api/timesheet`, `AMOUNT` lines in its
