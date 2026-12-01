@@ -4,6 +4,7 @@ import { api, type AppSettings, type MemberInput } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { getThemeMode, setThemeMode, type ThemeMode } from "../theme.ts";
+import { viewportInfo } from "../pwaViewport.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { CsvImport } from "./CsvImport.tsx";
 import { Clients } from "./Clients.tsx";
@@ -675,7 +676,26 @@ function AppearanceSection() {
           </button>
         ))}
       </div>
+      <details className="display-info">
+        <summary className="muted">Display info</summary>
+        <DisplayInfo />
+      </details>
     </div>
+  );
+}
+
+/** Screen and safe-area numbers, to diagnose layout issues on a device. */
+function DisplayInfo() {
+  const [info, setInfo] = useState(viewportInfo);
+  useEffect(() => {
+    const update = () => setInfo(viewportInfo());
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  return (
+    <code className="display-info-text">
+      {`standalone ${info.standalone} · viewport ${info.innerWidth}×${info.innerHeight} · screen height ${info.screenHeight} · inset top ${info.insetTop} bottom ${info.insetBottom} · gap ${info.gap}`}
+    </code>
   );
 }
 
