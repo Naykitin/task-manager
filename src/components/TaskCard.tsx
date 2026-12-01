@@ -5,6 +5,7 @@ import type { Task, TaskLinkView } from "../../shared/types.ts";
 import { formatClock, formatDuration } from "../format.ts";
 import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
+import { usePerms } from "../permissions.ts";
 
 interface Props {
   task: Task;
@@ -22,7 +23,7 @@ interface Props {
 }
 
 /** Prefix text for one link row, per relation_type + direction. */
-function linkPrefix(link: TaskLinkView): string {
+export function linkPrefix(link: TaskLinkView): string {
   if (link.relation_type === "blocks") {
     return link.direction === "outgoing" ? "🔗 blocks:" : "⚠ blocked by:";
   }
@@ -45,8 +46,10 @@ export function TaskCard({
   onToggleChecklist,
 }: Props) {
   const [stepsOpen, setStepsOpen] = useState(false);
+  const { canEdit, canTrack } = usePerms();
+  // A viewer sees the card but cannot drag it, track time on it or change its steps.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id });
+    useSortable({ id: task.id, disabled: !canEdit });
 
   const running = task.running_entry != null;
   const liveExtra = running
@@ -57,11 +60,15 @@ export function TaskCard({
   const doneCount = task.checklist.filter((i) => i.done).length;
   const menuItems: MenuEntry[] = [
     { label: "Time log", onSelect: () => onHistory(task) },
-    ...(pomodoroEnabled && !running
+    ...(canTrack && pomodoroEnabled && !running
       ? [{ label: "Start Pomodoro", onSelect: () => onPomodoro(task), disabled: busy }]
       : []),
-    { label: "Edit", onSelect: () => onEdit(task) },
-    { label: "Delete", onSelect: () => onDelete(task), danger: true },
+    ...(canEdit
+      ? [
+          { label: "Edit", onSelect: () => onEdit(task) },
+          { label: "Delete", onSelect: () => onDelete(task), danger: true },
+        ]
+      : []),
   ];
 
   const style = {
@@ -77,14 +84,16 @@ export function TaskCard({
       className={running ? "card running" : "card"}
     >
       <div className="card-head">
-        <button
-          className="drag-handle"
-          aria-label="Drag task"
-          {...attributes}
-          {...listeners}
-        >
-          ⠿
-        </button>
+        {canEdit && (
+          <button
+            className="drag-handle"
+            aria-label="Drag task"
+            {...attributes}
+            {...listeners}
+          >
+            ⠿
+          </button>
+        )}
         <div className="card-title" onClick={() => onEdit(task)}>
           {task.title}
         </div>
@@ -113,7 +122,11 @@ export function TaskCard({
       )}
 
       <div className="card-meta">
-        {running ? (
+        {!canTrack ? (
+          <span className="time-btn static" title="Total tracked">
+            <span className="time-value">{formatDuration(displayTotal)}</span>
+          </span>
+        ) : running ? (
           <button
             className="time-btn running"
             disabled={busy}
@@ -167,6 +180,7 @@ export function TaskCard({
                 <input
                   type="checkbox"
                   checked={item.done}
+                  disabled={!canEdit}
                   onChange={(e) => onToggleChecklist(task.id, item.id, e.target.checked)}
                 />
                 <span className={item.done ? "done" : undefined}>{item.text}</span>

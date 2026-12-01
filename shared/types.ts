@@ -52,8 +52,8 @@ export interface Client {
    * Hourly rate in minor units (cents); null = not billed. Both money fields are
    * left out of the response when the caller may not see money (can_see_money).
    */
-  rate_minor: number | null;
-  currency: string;
+  rate_minor?: number | null;
+  currency?: string;
   archived_at: string | null;
   board_count?: number;
 }
@@ -154,7 +154,7 @@ export interface TimesheetResponse {
    * Money for the period, one row per currency (no conversion). Left out of the
    * response (here and in by_client) when the caller may not see money.
    */
-  amounts: MoneyAmount[];
+  amounts?: MoneyAmount[];
 }
 
 export interface TimesheetPerson {
@@ -173,7 +173,7 @@ export interface TimesheetClientTotal {
   client_name: string;
   color: string | null;
   duration_seconds: number;
-  amounts: MoneyAmount[];
+  amounts?: MoneyAmount[];
 }
 
 // ---- Voice-note structuring ----

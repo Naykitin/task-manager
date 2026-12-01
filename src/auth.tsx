@@ -3,15 +3,20 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import type { User } from "../shared/types.ts";
-import { api, ApiError } from "./api.ts";
+import { api, ApiError, PERMISSIONS_EVENT } from "./api.ts";
+import { subscribeLive } from "./live.ts";
 
 interface AuthState {
   user: User | null;
   loading: boolean;
+  /** Short message shown after the role or visibility changed under the user. */
+  notice: string | null;
+  dismissNotice: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -19,9 +24,22 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+/** Everything about a user that changes what the UI may show. */
+function permissionKey(u: User): string {
+  return JSON.stringify([
+    u.role,
+    u.can_see_money,
+    u.viewer_scope ?? null,
+    [...(u.client_ids ?? [])].sort(),
+  ]);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+  const userRef = useRef<User | null>(null);
+  userRef.current = user;
 
   useEffect(() => {
     api
@@ -35,6 +53,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => setLoading(false));
   }, []);
+
+  // Re-read the role after a 403 or a live change: the owner may have changed
+  // it (or the viewer's client list, or the money switch) while this tab was open.
+  const refreshing = useRef(false);
+  const refresh = useCallback(async () => {
+    const before = userRef.current;
+    if (!before || refreshing.current) return;
+    refreshing.current = true;
+    try {
+      const { user: next } = await api.me();
+      if (permissionKey(next) !== permissionKey(before)) {
+        setUser(next);
+        setNotice("Your permissions changed");
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) setUser(null);
+      // anything else is transient; the next signal retries
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  const signedIn = Boolean(user);
+  useEffect(() => {
+    if (!signedIn) return;
+    window.addEventListener(PERMISSIONS_EVENT, refresh);
+    const off = subscribeLive(() => void refresh());
+    return () => {
+      window.removeEventListener(PERMISSIONS_EVENT, refresh);
+      off();
+    };
+  }, [signedIn, refresh]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   const login = useCallback(async (email: string, password: string) => {
     const { user } = await api.login(email, password);
@@ -52,10 +108,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await api.logout();
     setUser(null);
+    setNotice(null);
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider
+      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

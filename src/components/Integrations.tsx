@@ -7,6 +7,7 @@ import {
   type OAuthGrant,
 } from "../api.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
+import { usePerms } from "../permissions.ts";
 
 const SCOPE_HELP: Record<McpScope, string> = {
   read: "read boards, tasks, timers",
@@ -24,10 +25,11 @@ interface CreateFormProps {
 }
 
 function CreateApiKeyForm({ onCreated, onError }: CreateFormProps) {
+  const { isViewer } = usePerms();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Record<McpScope, boolean>>({
     read: true,
-    write: true,
+    write: !isViewer,
     delete: false,
   });
 
@@ -54,7 +56,10 @@ function CreateApiKeyForm({ onCreated, onError }: CreateFormProps) {
         onChange={(e) => setName(e.target.value)}
       />
       <div className="int-scopes">
-        {(Object.keys(SCOPE_HELP) as McpScope[]).map((s) => (
+        {/* A viewer keeps read only (the server enforces it as well). */}
+        {(Object.keys(SCOPE_HELP) as McpScope[])
+          .filter((s) => !isViewer || s === "read")
+          .map((s) => (
           <label key={s} title={SCOPE_HELP[s]}>
             <input
               type="checkbox"

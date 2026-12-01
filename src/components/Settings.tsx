@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import type { AccountMember } from "../../shared/types.ts";
-import { api, type AppSettings } from "../api.ts";
+import type { AccountMember, Client } from "../../shared/types.ts";
+import { api, type AppSettings, type MemberInput } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { getThemeMode, setThemeMode, type ThemeMode } from "../theme.ts";
@@ -9,6 +9,7 @@ import { CsvImport } from "./CsvImport.tsx";
 import { Clients } from "./Clients.tsx";
 import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
+import { RoleBadge } from "./RoleBadge.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
 
 type Section = "account" | "members" | "ai" | "time" | "pomodoro" | "clients" | "appearance" | "data" | "integrations";
@@ -79,8 +80,11 @@ function AccountSection() {
       <p className="muted">
         Signed in as <strong>{user?.email}</strong>
       </p>
-      {user?.role === "member" && (
-        <p className="muted">You&apos;re a member of {user.account_email}&apos;s account.</p>
+      {user && user.role !== "owner" && (
+        <p className="muted">
+          <RoleBadge user={user} /> {user.role === "viewer" ? "You have read-only access to" : "You are a member of"}{" "}
+          {user.account_email}&apos;s account.
+        </p>
       )}
 
       <form onSubmit={changePassword} className="settings-form">
@@ -125,20 +129,203 @@ function AccountSection() {
 
 // ----------------------------------------------------------------- Members
 
-function MembersSection() {
-  const [members, setMembers] = useState<AccountMember[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+const CLIENT_SEARCH_FROM = 9; // show a search box when there are more than 8 clients
+
+/** Who a viewer may see, in a few words. */
+function scopeSummary(m: AccountMember, clients: Client[]): string {
+  if (m.role !== "viewer") return "";
+  if (m.viewer_scope === "all") return "All clients";
+  if (m.client_ids.length === 0) return "No clients (sees nothing)";
+  const names = m.client_ids
+    .map((id) => clients.find((c) => c.id === id)?.name)
+    .filter((n): n is string => Boolean(n));
+  return names.length > 0 && names.length <= 2 ? names.join(", ") : `${m.client_ids.length} clients`;
+}
+
+interface MemberFormProps {
+  mode: "add" | "edit";
+  member?: AccountMember;
+  clients: Client[];
+  busy: boolean;
+  onSubmit: (input: MemberInput, credentials: { email: string; password: string }) => void;
+  onCancel?: () => void;
+}
+
+/** One form for adding a person and for changing a role or a viewer's clients. */
+function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberFormProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [role, setRole] = useState<"member" | "viewer">(member?.role ?? "member");
+  const [scope, setScope] = useState<"all" | "selected">(member?.viewer_scope ?? "selected");
+  const [ids, setIds] = useState<Set<string>>(() => new Set(member?.client_ids ?? []));
+  const [search, setSearch] = useState("");
+  const shown = clients.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const becomesViewer = mode === "edit" && member?.role === "member" && role === "viewer";
+  const group = member?.id ?? "new";
+
+  const toggle = (id: string) =>
+    setIds((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const unchanged =
+    mode === "edit" &&
+    member !== undefined &&
+    role === member.role &&
+    (role === "member" ||
+      (scope === (member.viewer_scope ?? "selected") &&
+        (scope === "all" ||
+          (ids.size === member.client_ids.length && member.client_ids.every((i) => ids.has(i))))));
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const input: MemberInput = { role };
+    if (role === "viewer") {
+      input.viewer_scope = scope;
+      if (scope === "selected") input.client_ids = [...ids];
+    }
+    onSubmit(input, { email: email.trim(), password });
+  }
+
+  return (
+    <form onSubmit={submit} className={mode === "edit" ? "settings-form member-edit" : "settings-form"}>
+      {mode === "add" && (
+        <>
+          <h4>Add a person</h4>
+          <label className="field">
+            <span>Email</span>
+            <input
+              type="email"
+              autoComplete="off"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Password (min. 8 characters)</span>
+            <PasswordInput
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        </>
+      )}
+
+      <fieldset className="role-pick">
+        <legend>Role</legend>
+        <label>
+          <input type="radio" name={`role-${group}`} checked={role === "member"} onChange={() => setRole("member")} />
+          <span>
+            <strong>Member</strong>
+            <small>Works on boards, tasks and time like you; cannot delete boards or manage clients.</small>
+          </span>
+        </label>
+        <label>
+          <input type="radio" name={`role-${group}`} checked={role === "viewer"} onChange={() => setRole("viewer")} />
+          <span>
+            <strong>Viewer</strong>
+            <small>Read-only: sees boards and hours of the clients you choose, changes nothing.</small>
+          </span>
+        </label>
+      </fieldset>
+
+      {role === "viewer" && (
+        <fieldset className="role-pick">
+          <legend>Clients this viewer can see</legend>
+          <label>
+            <input type="radio" name={`scope-${group}`} checked={scope === "all"} onChange={() => setScope("all")} />
+            <span>
+              <strong>All clients</strong>
+              <small>Every board, including boards without a client.</small>
+            </span>
+          </label>
+          <label>
+            <input type="radio" name={`scope-${group}`} checked={scope === "selected"} onChange={() => setScope("selected")} />
+            <span>
+              <strong>Selected clients</strong>
+              <small>Only boards of the clients ticked below. None ticked means nothing is visible.</small>
+            </span>
+          </label>
+          {scope === "selected" && (
+            <div className="client-checks">
+              {clients.length === 0 ? (
+                <div className="muted small">No clients yet. Add clients in Settings → Clients first.</div>
+              ) : (
+                <>
+                  {clients.length >= CLIENT_SEARCH_FROM && (
+                    <input
+                      type="search"
+                      placeholder="Search clients"
+                      aria-label="Search clients"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  )}
+                  <div className="client-check-list" role="group" aria-label="Clients">
+                    {shown.map((c) => (
+                      <label key={c.id}>
+                        <input type="checkbox" checked={ids.has(c.id)} onChange={() => toggle(c.id)} />
+                        <span className="client-dot" style={{ background: c.color ?? "var(--border)" }} />
+                        {c.name}
+                        {c.archived_at ? <span className="muted small"> (archived)</span> : null}
+                      </label>
+                    ))}
+                    {shown.length === 0 && <div className="muted small">No client matches.</div>}
+                  </div>
+                  <div className="muted small">{ids.size} selected</div>
+                </>
+              )}
+            </div>
+          )}
+        </fieldset>
+      )}
+
+      {becomesViewer && (
+        <div className="settings-note" role="note">
+          Their running timer will be stopped. Their tracked time stays.
+        </div>
+      )}
+
+      <div className="client-form-actions">
+        <button
+          className="btn primary sm"
+          disabled={busy || unchanged || (mode === "add" && (!email.trim() || password.length < 8))}
+        >
+          {busy ? "Saving…" : mode === "add" ? `Add ${role}` : "Save"}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn ghost sm" onClick={onCancel}>
+            Cancel
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+function MembersSection() {
+  const { settings, setSettings, error: settingsError } = useSettings();
+  const [members, setMembers] = useState<AccountMember[] | null>(null);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [removing, setRemoving] = useState<AccountMember | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formKey, setFormKey] = useState(0);
 
   const load = useCallback(
     () =>
-      api
-        .listMembers()
-        .then(({ members }) => setMembers(members))
+      Promise.all([api.listMembers(), api.listClients()])
+        .then(([m, c]) => {
+          setMembers(m.members);
+          setClients(c.clients);
+        })
         .catch((e) => setError(e instanceof Error ? e.message : "Failed to load")),
     [],
   );
@@ -146,15 +333,28 @@ function MembersSection() {
     void load();
   }, [load]);
 
-  async function add(e: FormEvent) {
-    e.preventDefault();
+  async function add(input: MemberInput, cred: { email: string; password: string }) {
     setBusy(true);
     setMsg(null);
     try {
-      const { member } = await api.createMember(email.trim(), password);
-      setEmail("");
-      setPassword("");
-      setMsg({ ok: true, text: `${member.email} can now sign in.` });
+      const { member } = await api.createMember({ ...input, ...cred });
+      setMsg({ ok: true, text: `${member.email} can now sign in as ${member.role}.` });
+      setFormKey((k) => k + 1); // clears the add form
+      await load();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function change(member: AccountMember, input: MemberInput) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { member: updated } = await api.updateMember(member.id, input);
+      setEditingId(null);
+      setMsg({ ok: true, text: `${updated.email} is now a ${updated.role}.` });
       await load();
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
@@ -175,59 +375,83 @@ function MembersSection() {
     }
   }
 
-  if (error) return <div className="auth-error">{error}</div>;
+  async function setMoney(on: boolean) {
+    setMsg(null);
+    try {
+      setSettings(await api.updateSettings({ members_see_money: on }));
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    }
+  }
+
+  if (error || settingsError) return <div className="auth-error">{error ?? settingsError}</div>;
   if (!members) return <div className="spinner" />;
 
   return (
     <div className="settings-card">
       <h3>Members</h3>
       <p className="muted">
-        Members sign in with their own email and password and work on the same boards, tasks, clients and
-        checklists. Each person has their own timer and Pomodoro. Members can see client rates and amounts in
-        the Timesheet.
+        People sign in with their own email and password. A <strong>member</strong> works on the same boards,
+        tasks and checklists with their own timer. A <strong>viewer</strong> only reads: the boards and hours
+        of the clients you pick.
       </p>
+
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={settings?.members_see_money === true}
+          disabled={!settings}
+          onChange={(e) => void setMoney(e.target.checked)}
+        />
+        <span>
+          <strong>Members and viewers can see rates and amounts</strong>
+          <small>
+            Off by default: client rates, earned amounts and money columns stay hidden from everyone but you.
+          </small>
+        </span>
+      </label>
 
       {members.length === 0 ? (
         <div className="empty-block">No members yet.</div>
       ) : (
         <ul className="member-list">
           {members.map((m) => (
-            <li key={m.id} className="member-row">
-              <span className="member-email">{m.email}</span>
-              <span className="muted small">added {formatDateTime(m.created_at)}</span>
-              <button className="btn danger sm" onClick={() => setRemoving(m)}>
-                Remove
-              </button>
+            <li key={m.id} className={editingId === m.id ? "member-row editing" : "member-row"}>
+              {editingId === m.id ? (
+                <MemberForm
+                  mode="edit"
+                  member={m}
+                  clients={clients}
+                  busy={busy}
+                  onSubmit={(input) => void change(m, input)}
+                  onCancel={() => setEditingId(null)}
+                />
+              ) : (
+                <>
+                  <span className="member-email">{m.email}</span>
+                  <span className="member-badge">{m.role}</span>
+                  <span className="muted small">
+                    {m.role === "viewer" ? scopeSummary(m, clients) : `added ${formatDateTime(m.created_at)}`}
+                  </span>
+                  <button className="btn ghost sm" onClick={() => setEditingId(m.id)}>
+                    Change
+                  </button>
+                  <button className="btn danger sm" onClick={() => setRemoving(m)}>
+                    Remove
+                  </button>
+                </>
+              )}
             </li>
           ))}
         </ul>
       )}
 
-      <form onSubmit={add} className="settings-form">
-        <h4>Add a member</h4>
-        <label className="field">
-          <span>Email</span>
-          <input
-            type="email"
-            autoComplete="off"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-        </label>
-        <label className="field">
-          <span>Password (min. 8 characters)</span>
-          <PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <button className="btn primary" disabled={busy || !email.trim() || password.length < 8}>
-          {busy ? "Adding…" : "Add member"}
-        </button>
-      </form>
+      <MemberForm key={formKey} mode="add" clients={clients} busy={busy} onSubmit={(i, c) => void add(i, c)} />
 
       {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}
       {removing && (
         <ConfirmModal
-          title="Remove member"
+          title="Remove person"
           message={`Remove ${removing.email}? They are signed out immediately and their API keys stop working. Their tracked time moves to your account and stays in the Timesheet.`}
           confirmLabel="Remove"
           onCancel={() => setRemoving(null)}
@@ -268,7 +492,7 @@ function AiSection() {
   if (!settings) return <div className="spinner" />;
   const a = settings.anthropic;
 
-  if (user?.role === "member") {
+  if (user && user.role !== "owner") {
     return (
       <div className="settings-card">
         <h3>AI &amp; Voice</h3>
@@ -488,14 +712,21 @@ export function Settings() {
   const { user } = useAuth();
   const [section, setSection] = useState<Section>("account");
   // Members is owner-only; a member never sees the tab.
-  const sections = SECTIONS.filter((s) => s.id !== "members" || user?.role === "owner");
+  const sections = SECTIONS.filter((s) => {
+    if (s.id === "members") return user?.role === "owner";
+    // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
+    if (user?.role === "viewer") return ["account", "appearance", "integrations"].includes(s.id);
+    return true;
+  });
+  // The role may change while Settings is open: fall back to a section that still exists.
+  const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Settings sections">
         {sections.map((s) => (
           <button
             key={s.id}
-            className={section === s.id ? "settings-tab active" : "settings-tab"}
+            className={current === s.id ? "settings-tab active" : "settings-tab"}
             onClick={() => setSection(s.id)}
           >
             {s.label}
@@ -503,15 +734,15 @@ export function Settings() {
         ))}
       </nav>
       <div className="settings-body">
-        {section === "account" && <AccountSection />}
-        {section === "members" && user?.role === "owner" && <MembersSection />}
-        {section === "ai" && <AiSection />}
-        {section === "time" && <TimeSection />}
-        {section === "pomodoro" && <PomodoroSettings />}
-        {section === "clients" && <Clients />}
-        {section === "appearance" && <AppearanceSection />}
-        {section === "data" && <DataSection />}
-        {section === "integrations" && <Integrations />}
+        {current === "account" && <AccountSection />}
+        {current === "members" && user?.role === "owner" && <MembersSection />}
+        {current === "ai" && <AiSection />}
+        {current === "time" && <TimeSection />}
+        {current === "pomodoro" && <PomodoroSettings />}
+        {current === "clients" && <Clients />}
+        {current === "appearance" && <AppearanceSection />}
+        {current === "data" && <DataSection />}
+        {current === "integrations" && <Integrations />}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { useAuth } from "../auth.tsx";
 import { Popover } from "./Popover.tsx";
+import { RoleBadge } from "./RoleBadge.tsx";
 
 /** Phone account button: a circle with the email's first letter, details in a popover. */
 export function AccountMenu({ side = false }: { side?: boolean }) {
@@ -30,11 +31,7 @@ export function AccountMenu({ side = false }: { side?: boolean }) {
         <Popover anchorRef={ref} onClose={close} side={side} id={menuId} label="Account" className="account-menu">
           <div className="menu-note account-note">
             <span className="account-email">{user.email}</span>
-            {user.role === "member" && (
-              <span className="member-badge" title={`Member of ${user.account_email}'s account`}>
-                member
-              </span>
-            )}
+            <RoleBadge user={user} />
           </div>
           <button
             type="button"

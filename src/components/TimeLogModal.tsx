@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Task, TimeEntry } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useAuth } from "../auth.tsx";
+import { usePerms } from "../permissions.ts";
 import {
   formatDateTime,
   formatDuration,
@@ -28,12 +29,15 @@ export function TimeLogModal({
   onChange?: () => void;
 }) {
   const { user } = useAuth();
+  const { canTrack, canEditAnyTime } = usePerms();
   const [entries, setEntries] = useState<TimeEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Everyone's entries are listed; a member can only change their own, the
   // owner any (the server enforces the same rule with a 403).
-  const canChange = (entry: TimeEntry) => user?.role === "owner" || entry.user_id === user?.id;
+  // A viewer changes nothing at all.
+  const canChange = (entry: TimeEntry) =>
+    canTrack && (canEditAnyTime || entry.user_id === user?.id);
   const isOthers = (entry: TimeEntry) => entry.user_id !== user?.id;
 
   const [adding, setAdding] = useState(false);
@@ -151,7 +155,7 @@ export function TimeLogModal({
                   <th>Started</th>
                   <th>Ended</th>
                   <th className="num">Duration</th>
-                  <th />
+                  {canTrack && <th />}
                 </tr>
               </thead>
               <tbody>
@@ -210,6 +214,7 @@ export function TimeLogModal({
                           ? formatDuration(entry.duration_seconds ?? 0)
                           : formatDuration(elapsedSince(entry.started_at))}
                       </td>
+                      {canTrack && (
                       <td className="log-row-actions">
                         <button
                           className="icon-btn"
@@ -228,6 +233,7 @@ export function TimeLogModal({
                           🗑
                         </button>
                       </td>
+                      )}
                     </tr>
                   ),
                 )}
@@ -238,7 +244,13 @@ export function TimeLogModal({
         </>
       )}
 
-      {adding ? (
+      {!canTrack ? (
+        <div className="modal-actions">
+          <button className="btn ghost" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      ) : adding ? (
         <form className="log-add-row" onSubmit={submitAdd}>
           <label className="field">
             <span>Started</span>
