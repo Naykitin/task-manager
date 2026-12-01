@@ -204,7 +204,7 @@ async function runTool(
   ctx?: ExecutionContext,
 ) {
   try {
-    const result = await tool.handler(args, { env, userId: p.accountId, actorId: p.actorId });
+    const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
     if (tool.scope !== "read") notifyUser(env, ctx, p.accountId);
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
@@ -269,7 +269,7 @@ async function dispatch(
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }
-      const data = await tool.handler(toolArgs, { env, userId: p.accountId, actorId: p.actorId });
+      const data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
       return {
         contents: [
           { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data, null, 2) },

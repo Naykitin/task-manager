@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import type { Identity } from "../auth.ts";
 import type {
   ProjectSnapshot,
   ProjectSnapshotBoard,
@@ -53,7 +54,7 @@ export function buildInsertTaskStmt(
  */
 export async function createTask(
   req: Request,
-  userId: string,
+  who: Identity,
   env: Env,
   actorId: string,
 ): Promise<Response> {
@@ -67,7 +68,7 @@ export async function createTask(
   const description =
     typeof body.description === "string" ? body.description.trim() : null;
 
-  await assertColumnOwner(env, userId, columnId);
+  await assertColumnOwner(env, who, columnId);
 
   const posRow = await env.DB.prepare(
     "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM tasks WHERE column_id = ?",
@@ -93,11 +94,11 @@ export async function createTask(
 export async function updateTask(
   req: Request,
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
   actorId: string,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, who, taskId);
   const body = await readJson<{ title?: string; description?: string }>(req);
 
   const sets: string[] = [];
@@ -133,7 +134,7 @@ export async function updateTask(
  */
 export async function searchTasks(
   url: URL,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
   const q = (url.searchParams.get("q") ?? "").trim();
@@ -146,7 +147,7 @@ export async function searchTasks(
   );
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-  const binds: unknown[] = [userId, like, like];
+  const binds: unknown[] = [who.accountId, like, like];
   let boardFilter = "";
   if (boardId) {
     boardFilter = "AND b.id = ?";
@@ -174,10 +175,10 @@ export async function searchTasks(
 
 export async function deleteTask(
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, who, taskId);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM task_links WHERE from_task_id = ? OR to_task_id = ?").bind(
       taskId,
@@ -196,18 +197,18 @@ export async function deleteTask(
 export async function moveTask(
   req: Request,
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
   actorId: string,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, who, taskId);
   const body = await readJson<{ column_id?: string; position?: number }>(req);
   const targetColumnId = requireString(body.column_id, "column_id");
   const targetIndex =
     typeof body.position === "number" && body.position >= 0
       ? Math.floor(body.position)
       : 0;
-  await assertColumnOwner(env, userId, targetColumnId);
+  await assertColumnOwner(env, who, targetColumnId);
 
   const current = await env.DB.prepare(
     "SELECT column_id FROM tasks WHERE id = ?",

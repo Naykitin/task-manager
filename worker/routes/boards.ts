@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import type { Identity } from "../auth.ts";
 import type {
   Board,
   BoardDetail,
@@ -15,27 +16,27 @@ import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
-export async function listBoards(userId: string, env: Env): Promise<Response> {
+export async function listBoards(who: Identity, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE user_id = ? ORDER BY created_at ASC",
   )
-    .bind(userId)
+    .bind(who.accountId)
     .all<Board>();
   return json({ boards: results });
 }
 
 export async function createBoard(
   req: Request,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
   const body = await readJson<{ name?: string; client_id?: string | null }>(req);
   const name = requireString(body.name, "name", { max: 100 });
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
-  if (clientId) await assertClientOwner(env, userId, clientId);
+  if (clientId) await assertClientOwner(env, who, clientId);
   const id = newId();
   await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id) VALUES (?, ?, ?, ?)")
-    .bind(id, userId, name, clientId)
+    .bind(id, who.accountId, name, clientId)
     .run();
   // Seed the usual three columns.
   const stmts = ["To Do", "In Progress", "Done"].map((n, i) =>
@@ -56,10 +57,10 @@ export async function createBoard(
 export async function updateBoard(
   req: Request,
   boardId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertBoardOwner(env, userId, boardId);
+  await assertBoardOwner(env, who, boardId);
   const body = await readJson<{
     name?: string;
     client_id?: string | null;
@@ -75,7 +76,7 @@ export async function updateBoard(
     if (body.client_id !== null && typeof body.client_id !== "string") {
       throw new HttpError(400, "client_id must be a string or null");
     }
-    if (body.client_id) await assertClientOwner(env, userId, body.client_id);
+    if (body.client_id) await assertClientOwner(env, who, body.client_id);
     sets.push("client_id = ?");
     binds.push(body.client_id || null);
   }
@@ -104,10 +105,10 @@ export async function updateBoard(
 /** DELETE /api/boards/:id — removes the board and everything under it. */
 export async function deleteBoard(
   boardId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertBoardOwner(env, userId, boardId);
+  await assertBoardOwner(env, who, boardId);
   // Explicit cascade: D1 does not reliably enforce ON DELETE CASCADE, so we
   // remove time entries, tasks, and columns for this board ourselves.
   await env.DB.batch([
@@ -142,7 +143,7 @@ export async function deleteBoard(
     env.DB.prepare("DELETE FROM columns WHERE board_id = ?").bind(boardId),
     env.DB.prepare("DELETE FROM boards WHERE id = ? AND user_id = ?").bind(
       boardId,
-      userId,
+      who.accountId,
     ),
   ]);
   return json({ ok: true });
@@ -155,7 +156,7 @@ export async function deleteBoard(
  */
 export async function getBoard(
   boardId: string,
-  userId: string,
+  who: Identity,
   env: Env,
   actorId: string,
 ): Promise<Response> {
@@ -163,7 +164,7 @@ export async function getBoard(
   const board = await env.DB.prepare(
     "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ? AND user_id = ?",
   )
-    .bind(boardId, userId)
+    .bind(boardId, who.accountId)
     .first<Board>();
   if (!board) throw new HttpError(404, "Board not found");
 
@@ -284,13 +285,13 @@ export async function getBoard(
 
 export async function createColumn(
   req: Request,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
   const body = await readJson<{ board_id?: string; name?: string }>(req);
   const boardId = requireString(body.board_id, "board_id");
   const name = requireString(body.name, "name", { max: 100 });
-  await assertBoardOwner(env, userId, boardId);
+  await assertBoardOwner(env, who, boardId);
 
   const posRow = await env.DB.prepare(
     "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM columns WHERE board_id = ?",
@@ -315,10 +316,10 @@ export async function createColumn(
 export async function updateColumn(
   req: Request,
   columnId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertColumnOwner(env, userId, columnId);
+  await assertColumnOwner(env, who, columnId);
   const body = await readJson<{ name?: string; position?: number }>(req);
 
   const sets: string[] = [];
@@ -357,10 +358,10 @@ export async function updateColumn(
 export async function reorderColumns(
   req: Request,
   boardId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertBoardOwner(env, userId, boardId);
+  await assertBoardOwner(env, who, boardId);
   const body = await readJson<{ column_ids?: unknown }>(req);
   if (
     !Array.isArray(body.column_ids) ||
@@ -406,10 +407,10 @@ export async function reorderColumns(
 
 export async function deleteColumn(
   columnId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertColumnOwner(env, userId, columnId);
+  await assertColumnOwner(env, who, columnId);
   await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM task_links WHERE from_task_id IN (SELECT id FROM tasks WHERE column_id = ?)

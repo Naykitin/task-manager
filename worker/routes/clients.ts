@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Client } from "../../shared/types.ts";
+import type { Identity } from "../auth.ts";
 import { assertClientOwner } from "../db.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
@@ -56,7 +57,8 @@ async function getOne(env: Env, userId: string, id: string): Promise<Client> {
 }
 
 /** GET /api/clients */
-export async function listClients(userId: string, env: Env): Promise<Response> {
+export async function listClients(who: Identity, env: Env): Promise<Response> {
+  const userId = who.accountId;
   const { results } = await env.DB.prepare(
     `${SELECT} WHERE c.user_id = ? ORDER BY c.archived_at IS NOT NULL, c.created_at ASC`,
   )
@@ -66,7 +68,8 @@ export async function listClients(userId: string, env: Env): Promise<Response> {
 }
 
 /** POST /api/clients */
-export async function createClient(req: Request, userId: string, env: Env): Promise<Response> {
+export async function createClient(req: Request, who: Identity, env: Env): Promise<Response> {
+  const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
   const name = requireString(body.name, "name", { max: 100 });
   const dup = await env.DB.prepare(
@@ -97,10 +100,11 @@ export async function createClient(req: Request, userId: string, env: Env): Prom
 export async function updateClient(
   req: Request,
   clientId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertClientOwner(env, userId, clientId);
+  const userId = who.accountId;
+  await assertClientOwner(env, who, clientId);
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -144,8 +148,9 @@ export async function updateClient(
 }
 
 /** DELETE /api/clients/:id — boards stay, just detached. Tracked time is untouched. */
-export async function deleteClient(clientId: string, userId: string, env: Env): Promise<Response> {
-  await assertClientOwner(env, userId, clientId);
+export async function deleteClient(clientId: string, who: Identity, env: Env): Promise<Response> {
+  const userId = who.accountId;
+  await assertClientOwner(env, who, clientId);
   // D1 does not reliably enforce ON DELETE SET NULL; detach explicitly.
   await env.DB.batch([
     env.DB.prepare("UPDATE boards SET client_id = NULL WHERE client_id = ? AND user_id = ?").bind(
@@ -163,9 +168,10 @@ export async function deleteClient(clientId: string, userId: string, env: Env): 
  */
 export async function resolveClientRef(
   env: Env,
-  userId: string,
+  who: Identity,
   ref: string,
 ): Promise<string | null> {
+  const userId = who.accountId;
   const r = ref.trim();
   if (!r || r.toLowerCase() === "none") return null;
   const byId = await env.DB.prepare("SELECT id FROM clients WHERE id = ? AND user_id = ?")

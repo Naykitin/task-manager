@@ -180,8 +180,8 @@ async function state(env: Env, userId: string): Promise<Response> {
 }
 
 /** The task must exist, belong to the ACCOUNT, and live on a board with Pomodoro switched on. */
-async function assertPomodoroTask(env: Env, accountId: string, taskId: string): Promise<void> {
-  await assertTaskOwner(env, accountId, taskId);
+async function assertPomodoroTask(env: Env, who: Identity, taskId: string): Promise<void> {
+  await assertTaskOwner(env, who, taskId);
   const b = await env.DB.prepare(
     `SELECT b.pomodoro_enabled AS enabled
        FROM tasks t JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
@@ -207,7 +207,6 @@ export async function pomodoroAction(
   env: Env,
 ): Promise<Response> {
   const userId = who.actorId; // sessions, timers and settings are the actor's own
-  const accountId = who.accountId; // task access is checked against the account
   const cfg = await getPomodoroSettings(env, userId);
   let row = await loadRow(env, userId);
   if (row) row = await advance(env, row, cfg);
@@ -218,7 +217,7 @@ export async function pomodoroAction(
     if (typeof body.task_id !== "string" || !body.task_id) {
       throw new HttpError(400, "task_id is required");
     }
-    await assertPomodoroTask(env, accountId, body.task_id);
+    await assertPomodoroTask(env, who, body.task_id);
     // openEntry stops whatever the user had running (including a previous focus).
     await openEntry(env, userId, body.task_id, iso(now));
     await saveRow(env, {
@@ -249,7 +248,7 @@ export async function pomodoroAction(
     const body = await readJson<{ task_id?: unknown }>(req).catch(() => ({}) as { task_id?: unknown });
     if (row.phase === "focus") {
       if (typeof body.task_id === "string" && body.task_id) row.task_id = body.task_id;
-      await assertPomodoroTask(env, accountId, row.task_id);
+      await assertPomodoroTask(env, who, row.task_id);
       await openEntry(env, userId, row.task_id, iso(now));
     }
     row.status = "running";
@@ -273,7 +272,7 @@ export async function pomodoroAction(
   if (action === "resume") {
     if (row.status !== "paused") throw new HttpError(409, "The session is not paused");
     if (row.phase === "focus") {
-      await assertPomodoroTask(env, accountId, row.task_id);
+      await assertPomodoroTask(env, who, row.task_id);
       await openEntry(env, userId, row.task_id, iso(now));
     }
     row.status = "running";

@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import type { Identity } from "../auth.ts";
 import type { ChecklistItem } from "../../shared/types.ts";
 import { assertChecklistItemOwner, assertTaskOwner } from "../db.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
@@ -24,11 +25,11 @@ export async function listItems(env: Env, taskId: string): Promise<ChecklistItem
 /** Adds items at the end of a task's checklist (also used by the MCP tools). */
 export async function addItems(
   env: Env,
-  userId: string,
+  who: Identity,
   taskId: string,
   texts: unknown[],
 ): Promise<ChecklistItem[]> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, who, taskId);
   if (texts.length === 0) throw new HttpError(400, "Provide at least one item");
   const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT }));
 
@@ -58,12 +59,12 @@ export async function addItems(
 export async function createItems(
   req: Request,
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
   const body = await readJson<{ text?: unknown; items?: unknown }>(req);
   const texts = Array.isArray(body.items) ? body.items : [body.text];
-  const items = await addItems(env, userId, taskId, texts);
+  const items = await addItems(env, who, taskId, texts);
   return json({ items }, { status: 201 });
 }
 
@@ -71,10 +72,10 @@ export async function createItems(
 export async function updateItem(
   req: Request,
   itemId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertChecklistItemOwner(env, userId, itemId);
+  await assertChecklistItemOwner(env, who, itemId);
   const body = await readJson<{ text?: unknown; done?: unknown }>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -101,10 +102,10 @@ export async function updateItem(
 /** DELETE /api/checklist/:id */
 export async function deleteItem(
   itemId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertChecklistItemOwner(env, userId, itemId);
+  await assertChecklistItemOwner(env, who, itemId);
   await env.DB.prepare("DELETE FROM task_checklist_items WHERE id = ?").bind(itemId).run();
   return json({ ok: true });
 }
@@ -116,10 +117,10 @@ export async function deleteItem(
 export async function reorderItems(
   req: Request,
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, who, taskId);
   const body = await readJson<{ item_ids?: unknown }>(req);
   if (
     !Array.isArray(body.item_ids) ||

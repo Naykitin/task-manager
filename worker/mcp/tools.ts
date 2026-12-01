@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertColumnOwner, assertTaskOwner } from "../db.ts";
+import type { Identity } from "../auth.ts";
 import { HttpError, newId, requireString } from "../util.ts";
 import * as boards from "../routes/boards.ts";
 import * as checklist from "../routes/checklist.ts";
@@ -21,6 +22,8 @@ type Args = Record<string, unknown>;
 
 export interface ToolContext {
   env: Env;
+  /** Who is calling (role, visibility); guards and route handlers take this. */
+  who: Identity;
   /** The ACCOUNT id: whose boards, tasks and clients the tool works on. */
   userId: string;
   /** The person behind the credential: owns timers, Pomodoro and time entries. */
@@ -107,7 +110,7 @@ async function resolveColumn(
 /** Moves a task by column name/id; shared by move_task and bulk_move_tasks. */
 async function moveTaskByRef(a: Args, ctx: ToolContext): Promise<unknown> {
   const taskId = requireString(a.task_id, "task_id");
-  await assertTaskOwner(ctx.env, ctx.userId, taskId);
+  await assertTaskOwner(ctx.env, ctx.who, taskId);
   const board = await ctx.env.DB.prepare(
     `SELECT c.board_id FROM tasks t JOIN columns c ON c.id = t.column_id WHERE t.id = ?`,
   )
@@ -118,7 +121,7 @@ async function moveTaskByRef(a: Args, ctx: ToolContext): Promise<unknown> {
     await tasks.moveTask(
       syntheticReq("PATCH", { column_id: columnId, position: a.position }),
       taskId,
-      ctx.userId,
+      ctx.who,
       ctx.env,
       ctx.actorId,
     ),
@@ -150,9 +153,9 @@ export const TOOLS: Tool[] = [
         client: str("Optional client id or name; 'none' = boards without a client"),
       },
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env, userId }) {
       const ref = optString(a.client);
-      const clientId = ref ? await clients.resolveClientRef(env, userId, ref) : undefined;
+      const clientId = ref ? await clients.resolveClientRef(env, who, ref) : undefined;
       const filter =
         ref === undefined
           ? ""
@@ -180,8 +183,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { env, userId }) {
-      return unwrap(await clients.listClients(userId, env));
+    async handler(_a, { who, env }) {
+      return unwrap(await clients.listClients(who, env));
     },
   },
   {
@@ -203,9 +206,9 @@ export const TOOLS: Tool[] = [
       },
       required: ["board_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env, actorId }) {
       const data = await unwrap(
-        await boards.getBoard(requireString(a.board_id, "board_id"), userId, env, actorId),
+        await boards.getBoard(requireString(a.board_id, "board_id"), who, env, actorId),
       );
       const filter = optString(a.column)?.toLowerCase();
       let columns = data.board.columns as any[];
@@ -254,13 +257,13 @@ export const TOOLS: Tool[] = [
       },
       required: ["query"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       const url = new URL("https://internal.invalid/api/tasks/search");
       url.searchParams.set("q", requireString(a.query, "query"));
       const board = optString(a.board_id);
       if (board) url.searchParams.set("board_id", board);
       if (typeof a.limit === "number") url.searchParams.set("limit", String(a.limit));
-      return unwrap(await tasks.searchTasks(url, userId, env));
+      return unwrap(await tasks.searchTasks(url, who, env));
     },
   },
   {
@@ -274,9 +277,9 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env, actorId }) {
       const id = requireString(a.task_id, "task_id");
-      await assertTaskOwner(env, userId, id);
+      await assertTaskOwner(env, who, id);
       const task = await tasks.loadTask(env, id, actorId);
       const where = await env.DB.prepare(
         `SELECT c.name AS column_name, b.id AS board_id, b.name AS board_name
@@ -285,7 +288,7 @@ export const TOOLS: Tool[] = [
       )
         .bind(id)
         .first();
-      const entries = await unwrap(await timer.listTimeEntries(id, userId, env));
+      const entries = await unwrap(await timer.listTimeEntries(id, who, env));
       return { task, ...where, time_entries: entries.entries };
     },
   },
@@ -295,8 +298,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { env, userId, actorId }) {
-      return { active: await timer.findActiveTimer(env, { actorId, accountId: userId }) };
+    async handler(_a, { who, env }) {
+      return { active: await timer.findActiveTimer(env, who) };
     },
   },
   {
@@ -306,8 +309,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { userId, actorId, env }) {
-      return unwrap(await pomodoro.getPomodoro({ actorId, accountId: userId }, env));
+    async handler(_a, { who, env }) {
+      return unwrap(await pomodoro.getPomodoro(who, env));
     },
   },
   {
@@ -330,7 +333,7 @@ export const TOOLS: Tool[] = [
         ),
       },
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       const tz = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
       const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
       const start = optString(a.start) ?? today;
@@ -343,10 +346,10 @@ export const TOOLS: Tool[] = [
       if (ref) {
         url.searchParams.set(
           "client_id",
-          (await clients.resolveClientRef(env, userId, ref)) ?? "none",
+          (await clients.resolveClientRef(env, who, ref)) ?? "none",
         );
       }
-      return unwrap(await timesheet.getTimesheet(url, { actorId, accountId: userId }, env));
+      return unwrap(await timesheet.getTimesheet(url, who, env));
     },
   },
 
@@ -361,17 +364,17 @@ export const TOOLS: Tool[] = [
       properties: { name: str("Board name"), client: str("Optional client id or name") },
       required: ["name"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env, actorId }) {
       const ref = optString(a.client);
-      const clientId = ref ? await clients.resolveClientRef(env, userId, ref) : null;
+      const clientId = ref ? await clients.resolveClientRef(env, who, ref) : null;
       const created = await unwrap(
         await boards.createBoard(
           syntheticReq("POST", { name: a.name, client_id: clientId }),
-          userId,
+          who,
           env,
         ),
       );
-      return unwrap(await boards.getBoard(created.board.id, userId, env, actorId));
+      return unwrap(await boards.getBoard(created.board.id, who, env, actorId));
     },
   },
   {
@@ -390,12 +393,12 @@ export const TOOLS: Tool[] = [
       },
       required: ["name"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       const body: Record<string, unknown> = { name: a.name };
       for (const k of ["rate_minor", "currency", "is_personal", "color"]) {
         if (a[k] !== undefined) body[k] = a[k];
       }
-      return unwrap(await clients.createClient(syntheticReq("POST", body), userId, env));
+      return unwrap(await clients.createClient(syntheticReq("POST", body), who, env));
     },
   },
   {
@@ -420,14 +423,14 @@ export const TOOLS: Tool[] = [
       },
       required: ["client"],
     },
-    async handler(a, { env, userId }) {
-      const id = await clients.resolveClientRef(env, userId, requireString(a.client, "client"));
+    async handler(a, { who, env }) {
+      const id = await clients.resolveClientRef(env, who, requireString(a.client, "client"));
       if (!id) throw new HttpError(400, "client is required");
       const body: Record<string, unknown> = {};
       for (const k of ["name", "rate_minor", "currency", "is_personal", "color", "archived"]) {
         if (a[k] !== undefined) body[k] = a[k];
       }
-      return unwrap(await clients.updateClient(syntheticReq("PATCH", body), id, userId, env));
+      return unwrap(await clients.updateClient(syntheticReq("PATCH", body), id, who, env));
     },
   },
   {
@@ -439,11 +442,11 @@ export const TOOLS: Tool[] = [
       properties: { board_id: str("Board id"), name: str("Column name") },
       required: ["board_id", "name"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, who }) {
       return unwrap(
         await boards.createColumn(
           syntheticReq("POST", { board_id: a.board_id, name: a.name }),
-          userId,
+          who,
           env,
         ),
       );
@@ -473,7 +476,7 @@ export const TOOLS: Tool[] = [
             title: a.title,
             description: a.description,
           }),
-          ctx.userId,
+          ctx.who,
           ctx.env,
           ctx.actorId,
         ),
@@ -508,7 +511,7 @@ export const TOOLS: Tool[] = [
       }
       if (a.tasks.length > 50) throw new HttpError(400, "Too many tasks (max 50)");
       const columnId = await resolveColumn(ctx, optString(a.column), optString(a.board_id));
-      await assertColumnOwner(ctx.env, ctx.userId, columnId);
+      await assertColumnOwner(ctx.env, ctx.who, columnId);
 
       const posRow = await ctx.env.DB.prepare(
         "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM tasks WHERE column_id = ?",
@@ -576,7 +579,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["task_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { env, actorId, who }) {
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
@@ -584,7 +587,7 @@ export const TOOLS: Tool[] = [
         await tasks.updateTask(
           syntheticReq("PATCH", body),
           requireString(a.task_id, "task_id"),
-          userId,
+          who,
           env,
           actorId,
         ),
@@ -672,17 +675,17 @@ export const TOOLS: Tool[] = [
       },
       required: ["board_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       const patch: Record<string, unknown> = {};
       if (optString(a.name)) patch.name = a.name;
       const ref = optString(a.client);
-      if (ref) patch.client_id = await clients.resolveClientRef(env, userId, ref);
+      if (ref) patch.client_id = await clients.resolveClientRef(env, who, ref);
       if (typeof a.pomodoro_enabled === "boolean") patch.pomodoro_enabled = a.pomodoro_enabled;
       return unwrap(
         await boards.updateBoard(
           syntheticReq("PATCH", patch),
           requireString(a.board_id, "board_id"),
-          userId,
+          who,
           env,
         ),
       );
@@ -713,7 +716,7 @@ export const TOOLS: Tool[] = [
         await boards.updateColumn(
           syntheticReq("PATCH", { name: a.name }),
           columnId,
-          ctx.userId,
+          ctx.who,
           ctx.env,
         ),
       );
@@ -756,7 +759,7 @@ export const TOOLS: Tool[] = [
         await boards.reorderColumns(
           syntheticReq("PUT", { column_ids: ids }),
           boardId,
-          ctx.userId,
+          ctx.who,
           ctx.env,
         ),
       );
@@ -777,11 +780,11 @@ export const TOOLS: Tool[] = [
       },
       required: ["from_task_id", "to_task_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      await assertTaskOwner(env, userId, from);
-      await assertTaskOwner(env, userId, to);
+      await assertTaskOwner(env, who, from);
+      await assertTaskOwner(env, who, to);
       const rel = optString(a.relation_type);
       if (rel && rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
         throw new HttpError(400, "relation_type must be blocks, related or duplicate");
@@ -811,12 +814,12 @@ export const TOOLS: Tool[] = [
       },
       required: ["task_id", "started_at", "ended_at"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       return unwrap(
         await timer.createManualEntry(
           syntheticReq("POST", { started_at: a.started_at, ended_at: a.ended_at }),
           requireString(a.task_id, "task_id"),
-          { actorId, accountId: userId },
+          who,
           env,
         ),
       );
@@ -837,7 +840,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["entry_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       const body: Args = {};
       if (a.started_at !== undefined) body.started_at = a.started_at;
       if (a.ended_at !== undefined) body.ended_at = a.ended_at;
@@ -845,7 +848,7 @@ export const TOOLS: Tool[] = [
         await timer.updateTimeEntry(
           syntheticReq("PATCH", body),
           requireString(a.entry_id, "entry_id"),
-          { actorId, accountId: userId },
+          who,
           env,
         ),
       );
@@ -864,13 +867,13 @@ export const TOOLS: Tool[] = [
       },
       required: ["task_id", "items"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, who }) {
       if (!Array.isArray(a.items) || a.items.length > 50) {
         throw new HttpError(400, "items must be an array of 1-50 strings");
       }
       const items = await checklist.addItems(
         env,
-        userId,
+        who,
         requireString(a.task_id, "task_id"),
         a.items,
       );
@@ -893,7 +896,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["item_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { env, who }) {
       const body: Args = {};
       if (a.done !== undefined) body.done = a.done;
       if (a.text !== undefined) body.text = a.text;
@@ -901,7 +904,7 @@ export const TOOLS: Tool[] = [
         await checklist.updateItem(
           syntheticReq("PATCH", body),
           requireString(a.item_id, "item_id"),
-          userId,
+          who,
           env,
         ),
       );
@@ -921,7 +924,7 @@ export const TOOLS: Tool[] = [
       },
       required: ["from_task_id", "to_task_id", "relation_type"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
       const rel = a.relation_type;
@@ -929,8 +932,8 @@ export const TOOLS: Tool[] = [
         throw new HttpError(400, "relation_type must be blocks, related or duplicate");
       }
       if (from === to) throw new HttpError(400, "A task cannot link to itself");
-      await assertTaskOwner(env, userId, from);
-      await assertTaskOwner(env, userId, to);
+      await assertTaskOwner(env, who, from);
+      await assertTaskOwner(env, who, to);
       await env.DB.prepare(
         "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
       )
@@ -949,12 +952,12 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       return unwrap(
         await pomodoro.pomodoroAction(
           syntheticReq("POST", { task_id: requireString(a.task_id, "task_id") }),
           "start",
-          { actorId, accountId: userId },
+          who,
           env,
         ),
       );
@@ -970,12 +973,12 @@ export const TOOLS: Tool[] = [
       properties: { action: { type: "string", enum: ["next", "pause", "resume", "skip", "stop"] } },
       required: ["action"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       const action = requireString(a.action, "action");
       if (!["next", "pause", "resume", "skip", "stop"].includes(action)) {
         throw new HttpError(400, "action must be next, pause, resume, skip or stop");
       }
-      return unwrap(await pomodoro.pomodoroAction(syntheticReq("POST", {}), action, { actorId, accountId: userId }, env));
+      return unwrap(await pomodoro.pomodoroAction(syntheticReq("POST", {}), action, who, env));
     },
   },
   {
@@ -987,9 +990,9 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       return unwrap(
-        await timer.startTimer(requireString(a.task_id, "task_id"), { actorId, accountId: userId }, env),
+        await timer.startTimer(requireString(a.task_id, "task_id"), who, env),
       );
     },
   },
@@ -1002,9 +1005,9 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id of the running timer") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       return unwrap(
-        await timer.stopTimer(requireString(a.task_id, "task_id"), { actorId, accountId: userId }, env),
+        await timer.stopTimer(requireString(a.task_id, "task_id"), who, env),
       );
     },
   },
@@ -1020,11 +1023,11 @@ export const TOOLS: Tool[] = [
       properties: { entry_id: str("Time entry id") },
       required: ["entry_id"],
     },
-    async handler(a, { env, userId, actorId }) {
+    async handler(a, { who, env }) {
       return unwrap(
         await timer.deleteTimeEntry(
           requireString(a.entry_id, "entry_id"),
-          { actorId, accountId: userId },
+          who,
           env,
         ),
       );
@@ -1040,9 +1043,9 @@ export const TOOLS: Tool[] = [
       properties: { item_id: str("Checklist item id") },
       required: ["item_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       return unwrap(
-        await checklist.deleteItem(requireString(a.item_id, "item_id"), userId, env),
+        await checklist.deleteItem(requireString(a.item_id, "item_id"), who, env),
       );
     },
   },
@@ -1056,8 +1059,8 @@ export const TOOLS: Tool[] = [
       properties: { task_id: str("Task id") },
       required: ["task_id"],
     },
-    async handler(a, { env, userId }) {
-      return unwrap(await tasks.deleteTask(requireString(a.task_id, "task_id"), userId, env));
+    async handler(a, { who, env }) {
+      return unwrap(await tasks.deleteTask(requireString(a.task_id, "task_id"), who, env));
     },
   },
   {
@@ -1070,9 +1073,9 @@ export const TOOLS: Tool[] = [
       properties: { column_id: str("Column id") },
       required: ["column_id"],
     },
-    async handler(a, { env, userId }) {
+    async handler(a, { who, env }) {
       return unwrap(
-        await boards.deleteColumn(requireString(a.column_id, "column_id"), userId, env),
+        await boards.deleteColumn(requireString(a.column_id, "column_id"), who, env),
       );
     },
   },
@@ -1086,8 +1089,8 @@ export const TOOLS: Tool[] = [
       properties: { board_id: str("Board id") },
       required: ["board_id"],
     },
-    async handler(a, { env, userId }) {
-      return unwrap(await boards.deleteBoard(requireString(a.board_id, "board_id"), userId, env));
+    async handler(a, { who, env }) {
+      return unwrap(await boards.deleteBoard(requireString(a.board_id, "board_id"), who, env));
     },
   },
 ];

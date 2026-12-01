@@ -7,31 +7,31 @@ import type { Identity } from "./auth.ts";
 
 export async function assertClientOwner(
   env: Env,
-  userId: string,
+  who: Identity,
   clientId: string,
 ): Promise<void> {
   const row = await env.DB.prepare("SELECT 1 FROM clients WHERE id = ? AND user_id = ?")
-    .bind(clientId, userId)
+    .bind(clientId, who.accountId)
     .first();
   if (!row) throw new HttpError(404, "Client not found");
 }
 
 export async function assertBoardOwner(
   env: Env,
-  userId: string,
+  who: Identity,
   boardId: string,
 ): Promise<void> {
   const row = await env.DB.prepare(
     "SELECT 1 FROM boards WHERE id = ? AND user_id = ?",
   )
-    .bind(boardId, userId)
+    .bind(boardId, who.accountId)
     .first();
   if (!row) throw new HttpError(404, "Board not found");
 }
 
 export async function assertColumnOwner(
   env: Env,
-  userId: string,
+  who: Identity,
   columnId: string,
 ): Promise<void> {
   const row = await env.DB.prepare(
@@ -39,14 +39,14 @@ export async function assertColumnOwner(
        JOIN boards b ON b.id = c.board_id
       WHERE c.id = ? AND b.user_id = ?`,
   )
-    .bind(columnId, userId)
+    .bind(columnId, who.accountId)
     .first();
   if (!row) throw new HttpError(404, "Column not found");
 }
 
 export async function assertTaskOwner(
   env: Env,
-  userId: string,
+  who: Identity,
   taskId: string,
 ): Promise<void> {
   const row = await env.DB.prepare(
@@ -55,7 +55,7 @@ export async function assertTaskOwner(
        JOIN boards b ON b.id = c.board_id
       WHERE t.id = ? AND b.user_id = ?`,
   )
-    .bind(taskId, userId)
+    .bind(taskId, who.accountId)
     .first();
   if (!row) throw new HttpError(404, "Task not found");
 }
@@ -88,7 +88,7 @@ export async function assertTimeEntryAccess(
 
 export async function assertChecklistItemOwner(
   env: Env,
-  userId: string,
+  who: Identity,
   itemId: string,
 ): Promise<void> {
   const row = await env.DB.prepare(
@@ -98,7 +98,7 @@ export async function assertChecklistItemOwner(
        JOIN boards b ON b.id = c.board_id
       WHERE i.id = ? AND b.user_id = ?`,
   )
-    .bind(itemId, userId)
+    .bind(itemId, who.accountId)
     .first();
   if (!row) throw new HttpError(404, "Checklist item not found");
 }
