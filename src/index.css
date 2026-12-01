@@ -366,6 +366,10 @@ input[type="datetime-local"]:focus {
 .board-select select {
   width: auto;
   min-width: 160px;
+  /* A select sizes to its longest option; cap it so long board/client
+     names can't push the toolbar off-screen. */
+  max-width: 280px;
+  text-overflow: ellipsis;
 }
 /* Desktop: the two rows are transparent, children flow in one line. */
 .board-select-row {
@@ -1104,6 +1108,7 @@ input[type="datetime-local"]:focus {
     flex: 1 1 0;
     width: auto;
     min-width: 0;
+    max-width: none;
     text-overflow: ellipsis;
   }
   .board-select .board-client {
