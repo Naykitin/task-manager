@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "../auth.tsx";
 import { ApiError } from "../api.ts";
+import { PasswordInput } from "./PasswordInput.tsx";
 
 export function AuthPage() {
   const { login, register } = useAuth();
@@ -58,8 +59,7 @@ export function AuthPage() {
 
         <label className="field">
           <span>Password</span>
-          <input
-            type="password"
+          <PasswordInput
             value={password}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             required

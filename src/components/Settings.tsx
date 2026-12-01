@@ -7,6 +7,7 @@ import { CsvImport } from "./CsvImport.tsx";
 import { Clients } from "./Clients.tsx";
 import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
+import { PasswordInput } from "./PasswordInput.tsx";
 
 type Section = "account" | "ai" | "time" | "pomodoro" | "clients" | "appearance" | "data" | "integrations";
 
@@ -80,15 +81,15 @@ function AccountSection() {
         <h4>Change password</h4>
         <label className="field">
           <span>Current password</span>
-          <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
         </label>
         <label className="field">
           <span>New password (min. 8 characters)</span>
-          <input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
         </label>
         <label className="field">
           <span>Repeat new password</span>
-          <input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+          <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         </label>
         <button className="btn primary" disabled={busy || !current || next.length < 8}>
           {busy ? "Saving…" : "Change password"}
@@ -186,8 +187,7 @@ function AiSection() {
             }}
             className="key-row"
           >
-            <input
-              type="password"
+            <PasswordInput
               autoComplete="off"
               spellCheck={false}
               placeholder="sk-ant-..."
