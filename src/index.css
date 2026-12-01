@@ -414,7 +414,7 @@ input[type="datetime-local"]:focus {
   min-width: 300px;
   display: flex;
   flex-direction: column;
-  height: 100%;
+  max-height: 100%;
 }
 .column-head {
   display: flex;
