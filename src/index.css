@@ -1981,3 +1981,192 @@ input[type="datetime-local"]:focus {
   .member-row { flex-wrap: wrap; }
   .member-row .muted { flex-basis: 100%; order: 3; }
 }
+
+/* ---------- Side rail (low landscape screens) ----------
+   Switched on by App (RAIL_QUERY in useMedia.ts) through .shell-rail. */
+.app.shell-rail {
+  flex-direction: row;
+}
+.rail {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(64px + env(safe-area-inset-left));
+  padding: 6px 4px 6px calc(4px + env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+.rail-nav {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.rail-item {
+  flex: none;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 0;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rail-item:hover {
+  background: var(--bg-elev);
+  color: var(--text);
+}
+.rail-item.active {
+  color: var(--accent);
+  background: var(--bg-elev-2);
+}
+.rail-item.active span {
+  font-weight: 700;
+}
+.rail-item:focus-visible,
+.rail-btn:focus-visible,
+.rail-timer-main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rail-status {
+  margin-top: auto;
+  width: 100%;
+  flex: none;
+}
+.rail-status:empty {
+  display: none;
+}
+.rail-timer,
+.rail-pomo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+.rail-pomo {
+  padding-bottom: 3px;
+}
+.rail-pomo.focus {
+  box-shadow: inset 2px 0 0 #ef4444;
+}
+.rail-pomo.break {
+  box-shadow: inset 2px 0 0 #10b981;
+}
+.rail-timer-main {
+  min-height: 40px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+.rail-timer-main .time-value,
+.rail-pomo-time {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+:root[data-theme="light"] .rail-timer-main .time-value {
+  color: #0b6b4d;
+}
+.rail-pomo-phase {
+  font-size: 14px;
+  line-height: 1;
+}
+.rail-btn {
+  width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.rail-btn:hover {
+  background: var(--bg-elev);
+}
+.rail-btn.stop {
+  color: var(--rose);
+}
+:root[data-theme="light"] .rail-btn.stop {
+  color: #b3202d;
+}
+.rail-btn:disabled {
+  opacity: 0.5;
+}
+.rail-pomo-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+}
+.rail-pomo-progress span {
+  display: block;
+  height: 100%;
+  background: #ef4444;
+  transition: width 0.5s linear;
+}
+.rail-pomo.break .rail-pomo-progress span {
+  background: #10b981;
+}
+
+/* Content next to the rail: same column widths on every low screen (the
+   phone 85vw columns would be huge in landscape), and the trailing safe area
+   (the notch can be on either side). */
+.shell-rail .main {
+  min-width: 0;
+  padding: 12px max(12px, env(safe-area-inset-right)) 12px 12px;
+}
+.shell-rail .column {
+  width: 280px;
+  min-width: 280px;
+}
+.shell-rail .board-head {
+  margin-bottom: 10px;
+}
+.shell-rail .columns {
+  min-height: 160px;
+}
+/* Very short screens: icons only, tighter targets (still 40px+). */
+@media (max-height: 360px) {
+  .rail-item span {
+    display: none;
+  }
+  .rail-item {
+    min-height: 44px;
+  }
+  .rail {
+    gap: 4px;
+  }
+}

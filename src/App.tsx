@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
 import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
-import { useIsPhone } from "./useMedia.ts";
+import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Timesheet } from "./components/Timesheet.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
+import { StatusProvider } from "./status.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
+import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
 
 export function App() {
   const { user, loading, logout } = useAuth();
   const [view, setView] = useState<View>("board");
-  const isPhone = useIsPhone();
+  const shell = useShell();
+  const isPhone = shell === "phone";
 
   // "Show this board" request from the phone timer pill. A mounted Board tab
   // switches boards on it; otherwise the tab mounts and reads LAST_BOARD_KEY.
@@ -43,8 +46,11 @@ export function App() {
   if (!user) return <AuthPage />;
 
   return (
-    <div className="app">
-      {isPhone ? (
+    <StatusProvider>
+    <div className={shell === "rail" ? "app shell-rail" : "app"}>
+      {shell === "rail" ? (
+        <SideRail view={view} onView={setView} onOpenBoard={openBoard} />
+      ) : isPhone ? (
         <header className="topbar topbar-phone">
           <div className="brand">
             <span className="brand-mark" aria-hidden="true">
@@ -113,5 +119,6 @@ export function App() {
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
     </div>
+    </StatusProvider>
   );
 }
