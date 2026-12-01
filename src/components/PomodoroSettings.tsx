@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Board, Client, PomodoroSettings as Cfg } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useLive } from "../live.ts";
+import { clientGroupLabel } from "../format.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 
 interface Group {
@@ -15,7 +16,7 @@ function groupBoards(boards: Board[], clients: Client[]): Group[] {
   for (const c of clients) {
     const own = boards.filter((b) => b.client_id === c.id);
     if (own.length > 0) {
-      groups.push({ key: c.id, label: c.is_personal ? `${c.name} · personal` : c.name, boards: own });
+      groups.push({ key: c.id, label: clientGroupLabel(c), boards: own });
     }
   }
   const known = new Set(clients.map((c) => c.id));

@@ -24,7 +24,7 @@ import { usePerms } from "../permissions.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
-import { formatDuration } from "../format.ts";
+import { clientGroupLabel, formatDuration } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { InputModal } from "./InputModal.tsx";
@@ -639,7 +639,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     if (own.length === 0) continue;
     boardGroups.push({
       key: c.id,
-      label: c.is_personal ? `${c.name} · personal` : c.name,
+      label: clientGroupLabel(c),
       boards: own,
     });
   }
