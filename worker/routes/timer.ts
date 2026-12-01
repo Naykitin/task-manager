@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { TimeEntry } from "../../shared/types.ts";
 import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
+import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
@@ -143,6 +144,7 @@ export async function startTimer(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   await assertTaskVisible(env, who, taskId);
   // Starting a timer by hand ends the caller's Pomodoro session.
   await clearPomodoroSession(env, who.actorId);
@@ -156,6 +158,7 @@ export async function stopTimer(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   const userId = who.actorId;
   await assertTaskVisible(env, who, taskId);
   await clearPomodoroSession(env, userId);
@@ -210,6 +213,7 @@ export async function createManualEntry(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   const userId = who.actorId;
   await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);

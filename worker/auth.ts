@@ -225,10 +225,3 @@ export async function requireAuth(req: Request, env: Env): Promise<Identity> {
   if (!who) throw new HttpError(401, "Not authenticated");
   return who;
 }
-
-/** Throws 403 unless the caller is the account owner. */
-export function requireOwner(who: Identity): void {
-  if (who.role !== "owner") {
-    throw new HttpError(403, "Only the account owner can do this");
-  }
-}

@@ -8,6 +8,7 @@ import type {
   TaskLinkView,
 } from "../../shared/types.ts";
 import { assertColumnVisible, assertTaskVisible } from "../db.ts";
+import { requireCan, visibleBoards } from "../permissions.ts";
 import {
   HttpError,
   json,
@@ -49,7 +50,7 @@ export function buildInsertTaskStmt(
 }
 
 /**
- * `userId` is the ACCOUNT id (whose data this is). `actorId` is the person
+ * `who` is the caller and decides whose data this is. `actorId` is the person
  * calling; it only decides whose running timer is attached to the result.
  */
 export async function createTask(
@@ -58,6 +59,7 @@ export async function createTask(
   env: Env,
   actorId: string,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   const body = await readJson<{
     column_id?: string;
     title?: string;
@@ -98,6 +100,7 @@ export async function updateTask(
   env: Env,
   actorId: string,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ title?: string; description?: string }>(req);
 
@@ -147,7 +150,8 @@ export async function searchTasks(
   );
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-  const binds: unknown[] = [who.accountId, like, like];
+  const vis = visibleBoards(who, "b");
+  const binds: unknown[] = [...vis.binds, like, like];
   let boardFilter = "";
   if (boardId) {
     boardFilter = "AND b.id = ?";
@@ -162,7 +166,7 @@ export async function searchTasks(
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?
+      WHERE ${vis.sql}
         AND (t.title LIKE ? ESCAPE '\\' OR COALESCE(t.description, '') LIKE ? ESCAPE '\\')
         ${boardFilter}
       ORDER BY t.updated_at DESC
@@ -178,6 +182,7 @@ export async function deleteTask(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:delete");
   await assertTaskVisible(env, who, taskId);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM task_links WHERE from_task_id = ? OR to_task_id = ?").bind(
@@ -201,6 +206,7 @@ export async function moveTask(
   env: Env,
   actorId: string,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ column_id?: string; position?: number }>(req);
   const targetColumnId = requireString(body.column_id, "column_id");
@@ -349,7 +355,15 @@ export async function getProjectSnapshot(
 }
 
 /** This task's relations to other tasks, from its own point of view. */
-async function loadTaskLinks(env: Env, taskId: string): Promise<TaskLinkView[]> {
+async function loadTaskLinks(
+  env: Env,
+  taskId: string,
+  who: Identity | null,
+): Promise<TaskLinkView[]> {
+  // With a caller, both ends of a link must be on boards they can see: a
+  // viewer must not learn the title of a task on a hidden board.
+  const vf = who ? visibleBoards(who, "bf") : null;
+  const vt = who ? visibleBoards(who, "bt") : null;
   const { results } = await env.DB.prepare(
     `SELECT tl.relation_type,
             CASE WHEN tl.from_task_id = ? THEN 'outgoing' ELSE 'incoming' END AS direction,
@@ -358,9 +372,11 @@ async function loadTaskLinks(env: Env, taskId: string): Promise<TaskLinkView[]> 
        FROM task_links tl
        JOIN tasks tf ON tf.id = tl.from_task_id
        JOIN tasks tt ON tt.id = tl.to_task_id
-      WHERE tl.from_task_id = ? OR tl.to_task_id = ?`,
+       ${who ? "JOIN columns cf ON cf.id = tf.column_id JOIN boards bf ON bf.id = cf.board_id JOIN columns ct ON ct.id = tt.column_id JOIN boards bt ON bt.id = ct.board_id" : ""}
+      WHERE (tl.from_task_id = ? OR tl.to_task_id = ?)
+        ${who ? `AND ${vf!.sql} AND ${vt!.sql}` : ""}`,
   )
-    .bind(taskId, taskId, taskId, taskId, taskId)
+    .bind(taskId, taskId, taskId, taskId, taskId, ...(vf?.binds ?? []), ...(vt?.binds ?? []))
     .all<TaskLinkView>();
   return results;
 }
@@ -369,7 +385,12 @@ async function loadTaskLinks(env: Env, taskId: string): Promise<TaskLinkView[]> 
  * Load a single task with its completed-time total (everyone's time), the
  * ACTOR's own running entry (null for `actorId` null), and links.
  */
-export async function loadTask(env: Env, taskId: string, actorId: string | null): Promise<Task> {
+export async function loadTask(
+  env: Env,
+  taskId: string,
+  actorId: string | null,
+  who: Identity | null = null,
+): Promise<Task> {
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
             t.created_at, t.updated_at, t.source, t.origin_voice_note_id,
@@ -393,7 +414,7 @@ export async function loadTask(env: Env, taskId: string, actorId: string | null)
         .first<Task["running_entry"]>()
     : null;
 
-  const links = await loadTaskLinks(env, taskId);
+  const links = await loadTaskLinks(env, taskId, who);
 
   const checklist = await listItems(env, taskId);
 

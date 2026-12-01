@@ -14,13 +14,16 @@ import type {
 import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "../db.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
+import { requireCan, visibleBoards } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 export async function listBoards(who: Identity, env: Env): Promise<Response> {
+  const f = visibleBoards(who, "b");
   const { results } = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE user_id = ? ORDER BY created_at ASC",
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.created_at
+       FROM boards b WHERE ${f.sql} ORDER BY b.created_at ASC`,
   )
-    .bind(who.accountId)
+    .bind(...f.binds)
     .all<Board>();
   return json({ boards: results });
 }
@@ -30,6 +33,7 @@ export async function createBoard(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   const body = await readJson<{ name?: string; client_id?: string | null }>(req);
   const name = requireString(body.name, "name", { max: 100 });
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
@@ -60,6 +64,7 @@ export async function updateBoard(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertBoardVisible(env, who, boardId);
   const body = await readJson<{
     name?: string;
@@ -108,6 +113,7 @@ export async function deleteBoard(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "board:delete");
   await assertBoardVisible(env, who, boardId);
   // Explicit cascade: D1 does not reliably enforce ON DELETE CASCADE, so we
   // remove time entries, tasks, and columns for this board ourselves.
@@ -151,7 +157,7 @@ export async function deleteBoard(
 
 /**
  * GET /api/boards/:id — board with columns and nested tasks + time totals.
- * `userId` is the ACCOUNT id (board ownership); `actorId` is the caller, whose
+ * `who` decides which boards are visible; `actorId` is the caller, whose
  * own running timer is attached. Task totals include every member's time.
  */
 export async function getBoard(
@@ -161,10 +167,12 @@ export async function getBoard(
   actorId: string,
 ): Promise<Response> {
   await autoStopExpired(env, actorId);
+  const f = visibleBoards(who, "b");
   const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ? AND user_id = ?",
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.created_at
+       FROM boards b WHERE b.id = ? AND ${f.sql}`,
   )
-    .bind(boardId, who.accountId)
+    .bind(boardId, ...f.binds)
     .first<Board>();
   if (!board) throw new HttpError(404, "Board not found");
 
@@ -288,6 +296,7 @@ export async function createColumn(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   const body = await readJson<{ board_id?: string; name?: string }>(req);
   const boardId = requireString(body.board_id, "board_id");
   const name = requireString(body.name, "name", { max: 100 });
@@ -319,6 +328,7 @@ export async function updateColumn(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertColumnVisible(env, who, columnId);
   const body = await readJson<{ name?: string; position?: number }>(req);
 
@@ -361,6 +371,7 @@ export async function reorderColumns(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertBoardVisible(env, who, boardId);
   const body = await readJson<{ column_ids?: unknown }>(req);
   if (
@@ -410,6 +421,7 @@ export async function deleteColumn(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:delete");
   await assertColumnVisible(env, who, columnId);
   await env.DB.batch([
     env.DB.prepare(

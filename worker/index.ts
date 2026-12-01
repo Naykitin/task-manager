@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import { requireAuth, type Identity } from "./auth.ts";
+import { can, requireCan } from "./permissions.ts";
 import { error, HttpError, json } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
@@ -228,13 +229,14 @@ async function authedRoute(
   if (a === "account" && b === "members" && !c) {
     if (method === "GET") return members.listMembers(who, env);
     if (method === "POST") {
-      if (who.actorId !== who.accountId) return error(403, "Only the account owner can do this");
+      requireCan(who, "account:manage");
       if (!(await allow(env.AUTH_LIMITER, `members:${actorId}`))) return tooManyRequests();
       return members.createMember(req, who, env);
     }
   }
-  if (a === "account" && b === "members" && c && !d && method === "DELETE") {
-    return members.deleteMember(c, who, env);
+  if (a === "account" && b === "members" && c && !d) {
+    if (method === "PATCH") return members.updateMember(req, c, who, env);
+    if (method === "DELETE") return members.deleteMember(c, who, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
@@ -254,8 +256,11 @@ async function authedRoute(
 
   // ---- Voice notes ----
   if (a === "voice-notes" && b === "availability" && !c && method === "GET") {
+    // Viewers never get the Voice Inbox: report it as unavailable rather than failing.
+    if (!can(who, "voice")) return json({ available: false });
     return voice.getVoiceAvailability(env, who.accountId);
   }
+  if (a === "voice-notes") requireCan(who, "voice");
   if (a === "voice-notes" && !(await settings.isVoiceEnabled(env, who.accountId))) {
     return json({ error: "Voice Inbox is turned off (Settings > AI & Voice)" }, { status: 404 });
   }
@@ -275,10 +280,10 @@ async function authedRoute(
 
   // ---- Time entry backup (CSV) ----
   if (a === "time-entries" && b === "export" && !c && method === "GET") {
-    return backup.exportTimeEntriesCsv(who.accountId, env);
+    return backup.exportTimeEntriesCsv(who, env);
   }
   if (a === "time-entries" && b === "import" && !c && method === "POST") {
-    return backup.importTimeEntriesCsv(req, who.accountId, env, actorId);
+    return backup.importTimeEntriesCsv(req, who, env, actorId);
   }
 
   // ---- Time entries (direct edit/delete by id) ----

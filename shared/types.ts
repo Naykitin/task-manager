@@ -6,10 +6,19 @@ export interface User {
   id: string;
   email: string;
   created_at: string;
-  /** owner = owns the account's data; member = a login inside an owner's account. */
-  role: "owner" | "member";
-  /** The owner's email, for a member; null for an owner. */
+  /**
+   * owner = owns the account's data; member = a working login inside an
+   * owner's account; viewer = read-only login (limited to some clients).
+   */
+  role: "owner" | "member" | "viewer";
+  /** The owner's email, for a member or viewer; null for an owner. */
   account_email: string | null;
+  /** False when rates and amounts are hidden from this person (members_see_money). */
+  can_see_money: boolean;
+  /** Viewers only: all boards or just the selected clients'. */
+  viewer_scope?: "all" | "selected";
+  /** Viewers with scope "selected": the client ids they may see. */
+  client_ids?: string[];
 }
 
 /** A login added by the account owner (GET /api/account/members). */
@@ -17,6 +26,11 @@ export interface AccountMember {
   id: string;
   email: string;
   created_at: string;
+  role: "member" | "viewer";
+  /** Viewers only (null for members). */
+  viewer_scope: "all" | "selected" | null;
+  /** Viewers with scope "selected": the clients they may see. */
+  client_ids: string[];
 }
 
 export interface Board {
@@ -34,7 +48,10 @@ export interface Client {
   name: string;
   color: string | null;
   is_personal: boolean;
-  /** Hourly rate in minor units (cents); null = not billed. */
+  /**
+   * Hourly rate in minor units (cents); null = not billed. Both money fields are
+   * left out of the response when the caller may not see money (can_see_money).
+   */
   rate_minor: number | null;
   currency: string;
   archived_at: string | null;
@@ -133,7 +150,10 @@ export interface TimesheetResponse {
   by_board: TimesheetBoardTotal[];
   by_task: TimesheetTaskTotal[];
   by_client: TimesheetClientTotal[];
-  /** Money for the period, one row per currency (no conversion). */
+  /**
+   * Money for the period, one row per currency (no conversion). Left out of the
+   * response (here and in by_client) when the caller may not see money.
+   */
   amounts: MoneyAmount[];
 }
 

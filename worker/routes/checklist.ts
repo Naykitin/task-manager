@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import type { ChecklistItem } from "../../shared/types.ts";
 import { assertChecklistItemVisible, assertTaskVisible } from "../db.ts";
+import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 export const MAX_ITEMS_PER_TASK = 100;
@@ -29,6 +30,7 @@ export async function addItems(
   taskId: string,
   texts: unknown[],
 ): Promise<ChecklistItem[]> {
+  requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   if (texts.length === 0) throw new HttpError(400, "Provide at least one item");
   const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT }));
@@ -75,6 +77,7 @@ export async function updateItem(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertChecklistItemVisible(env, who, itemId);
   const body = await readJson<{ text?: unknown; done?: unknown }>(req);
   const sets: string[] = [];
@@ -105,6 +108,7 @@ export async function deleteItem(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:delete");
   await assertChecklistItemVisible(env, who, itemId);
   await env.DB.prepare("DELETE FROM task_checklist_items WHERE id = ?").bind(itemId).run();
   return json({ ok: true });
@@ -120,6 +124,7 @@ export async function reorderItems(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   const body = await readJson<{ item_ids?: unknown }>(req);
   if (

@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { PomodoroPhase, PomodoroSession, PomodoroSettings } from "../../shared/types.ts";
 import { assertTaskVisible } from "../db.ts";
+import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
@@ -206,6 +207,7 @@ export async function pomodoroAction(
   who: Identity,
   env: Env,
 ): Promise<Response> {
+  requireCan(who, "time:track");
   const userId = who.actorId; // sessions, timers and settings are the actor's own
   const cfg = await getPomodoroSettings(env, userId);
   let row = await loadRow(env, userId);
