@@ -572,58 +572,66 @@ export function BoardView() {
     <div className="board-wrap">
       <div className="board-toolbar">
         <div className="board-select">
-          <select
-            value={currentBoardId ?? ""}
-            onChange={(e) => switchBoard(e.target.value)}
-          >
-            {boardGroups.map((g) => (
-              <optgroup key={g.key} label={g.label}>
-                {g.boards.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <button className="btn ghost sm" onClick={onAddBoard}>
-            + Board
-          </button>
-          {currentBoard && (
-            <label className="board-client" title="Client this board's time is tracked for">
-              <span className="muted">Client</span>
-              <select
-                value={currentBoard.client_id ?? ""}
-                onChange={(e) => void onChangeClient(e.target.value)}
-              >
-                <option value="">— none —</option>
-                {clients
-                  .filter((c) => !c.archived_at || c.id === currentBoard.client_id)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
+          <div className="board-select-row">
+            <select
+              value={currentBoardId ?? ""}
+              onChange={(e) => switchBoard(e.target.value)}
+              aria-label="Board"
+            >
+              {boardGroups.map((g) => (
+                <optgroup key={g.key} label={g.label}>
+                  {g.boards.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
                     </option>
                   ))}
-              </select>
-            </label>
-          )}
-          {currentBoard && (
+                </optgroup>
+              ))}
+            </select>
             <button
               className="btn ghost sm"
-              onClick={onRenameBoard}
-              title="Rename this board"
+              onClick={onAddBoard}
+              aria-label="Add board"
+              title="Add board"
             >
-              ✎ Rename
+              +<span className="btn-label">&nbsp;Board</span>
             </button>
-          )}
+          </div>
           {currentBoard && (
-            <button
-              className="btn danger sm"
-              onClick={onDeleteBoard}
-              title="Delete this board"
-            >
-              🗑 Board
-            </button>
+            <div className="board-select-row">
+              <label className="board-client" title="Client this board's time is tracked for">
+                <span className="muted">Client</span>
+                <select
+                  value={currentBoard.client_id ?? ""}
+                  onChange={(e) => void onChangeClient(e.target.value)}
+                >
+                  <option value="">— none —</option>
+                  {clients
+                    .filter((c) => !c.archived_at || c.id === currentBoard.client_id)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button
+                className="btn ghost sm"
+                onClick={onRenameBoard}
+                aria-label="Rename this board"
+                title="Rename this board"
+              >
+                ✎<span className="btn-label">&nbsp;Rename</span>
+              </button>
+              <button
+                className="btn danger sm btn-delete"
+                onClick={onDeleteBoard}
+                aria-label="Delete this board"
+                title="Delete this board"
+              >
+                🗑<span className="btn-label">&nbsp;Board</span>
+              </button>
+            </div>
           )}
         </div>
         <div className="board-total">
