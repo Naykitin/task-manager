@@ -77,12 +77,19 @@ export function Popover({
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);
-    window.addEventListener("resize", onClose);
+    // A resize (rotation, fold, window drag) closes the menu; if the focus was
+    // inside it, hand the focus back to the button instead of dropping it.
+    const onResize = () => {
+      const a = document.activeElement;
+      if (!a || a === document.body || ref.current?.contains(a)) anchorRef.current?.focus();
+      onClose();
+    };
+    window.addEventListener("resize", onResize);
     window.addEventListener("scroll", onMove, true);
     return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("resize", onClose);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onMove, true);
     };
   }, [anchorRef, onClose]);

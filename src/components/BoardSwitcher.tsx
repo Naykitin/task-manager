@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { Board } from "../../shared/types.ts";
 import { useIsPhone } from "../useMedia.ts";
 import { BottomSheet } from "./BottomSheet.tsx";
@@ -24,6 +24,15 @@ export function BoardSwitcher({ groups, current, onSelect }: Props) {
   const listId = useId();
   const isPhone = useIsPhone();
   const close = () => setOpen(false);
+  // Sheet and popover are different surfaces: when the layout flips between
+  // them, close the list cleanly (the sheet returns focus to the button).
+  const wasPhone = useRef(isPhone);
+  useEffect(() => {
+    if (wasPhone.current === isPhone) return;
+    wasPhone.current = isPhone;
+    ref.current?.focus();
+    setOpen(false);
+  }, [isPhone]);
 
   const list = (
     <>

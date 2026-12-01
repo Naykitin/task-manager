@@ -7,6 +7,7 @@ import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/B
 import { Timesheet } from "./components/Timesheet.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
+import { StatusProvider } from "./status.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
 
@@ -43,6 +44,7 @@ export function App() {
   if (!user) return <AuthPage />;
 
   return (
+    <StatusProvider>
     <div className="app">
       {isPhone ? (
         <header className="topbar topbar-phone">
@@ -113,5 +115,6 @@ export function App() {
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
     </div>
+    </StatusProvider>
   );
 }

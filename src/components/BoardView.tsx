@@ -30,6 +30,7 @@ import { InputModal } from "./InputModal.tsx";
 import { TaskModal } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
+import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
 import { Modal } from "./Modal.tsx";
@@ -69,6 +70,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
   const [columns, setColumnsState] = useState<ColumnWithTasks[]>([]);
   const columnsRef = useRef<ColumnWithTasks[]>([]);
+  const columnsScrollRef = useColumnScroll();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -690,7 +692,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
             items={columns.map((c) => columnSortId(c.id))}
             strategy={horizontalListSortingStrategy}
           >
-          <div className="columns">
+          <div className="columns" ref={columnsScrollRef}>
             {columns.map((column) => (
               <ColumnView
                 key={column.id}
