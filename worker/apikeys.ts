@@ -12,7 +12,10 @@ export type Scope = "read" | "write" | "delete";
 export const ALL_SCOPES: Scope[] = ["read", "write", "delete"];
 
 export interface ApiPrincipal {
-  userId: string;
+  /** The person the credential belongs to (rate limit, audit log, timers). */
+  actorId: string;
+  /** Whose data the credential reads and writes (the owner's id). */
+  accountId: string;
   scopes: Set<Scope>;
   /** How the caller authenticated, and a human label (key name / client name). */
   source: "api_key" | "oauth";
@@ -60,12 +63,21 @@ async function authenticateOAuthToken(
   ctx?: ExecutionContext,
 ): Promise<ApiPrincipal | null> {
   const row = await env.DB.prepare(
-    `SELECT t.id, t.user_id, t.scopes, t.last_used_at, c.client_name
-       FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id
+    `SELECT t.id, t.user_id, u.account_id, t.scopes, t.last_used_at, c.client_name
+       FROM oauth_tokens t
+       JOIN oauth_clients c ON c.client_id = t.client_id
+       JOIN users u ON u.id = t.user_id
       WHERE t.access_hash = ? AND t.revoked_at IS NULL AND t.access_expires_at > ?`,
   )
     .bind(await sha256Hex(token), new Date().toISOString())
-    .first<{ id: string; user_id: string; scopes: string; last_used_at: string | null; client_name: string }>();
+    .first<{
+      id: string;
+      user_id: string;
+      account_id: string | null;
+      scopes: string;
+      last_used_at: string | null;
+      client_name: string;
+    }>();
   if (!row) return null;
 
   // Throttle updates: only touch DB if not updated in the last 5 minutes
@@ -81,7 +93,8 @@ async function authenticateOAuthToken(
   }
 
   return {
-    userId: row.user_id,
+    actorId: row.user_id,
+    accountId: row.account_id ?? row.user_id,
     scopes: parseScopes(row.scopes),
     source: "oauth",
     credential: row.client_name,
@@ -103,10 +116,19 @@ export async function authenticateApiKey(
   if (!key.startsWith("tm_")) return null;
   const hash = await sha256Hex(key);
   const row = await env.DB.prepare(
-    "SELECT id, user_id, scopes, name, last_used_at FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+    `SELECT k.id, k.user_id, u.account_id, k.scopes, k.name, k.last_used_at
+       FROM api_keys k JOIN users u ON u.id = k.user_id
+      WHERE k.key_hash = ? AND k.revoked_at IS NULL`,
   )
     .bind(hash)
-    .first<{ id: string; user_id: string; scopes: string; name: string; last_used_at: string | null }>();
+    .first<{
+      id: string;
+      user_id: string;
+      account_id: string | null;
+      scopes: string;
+      name: string;
+      last_used_at: string | null;
+    }>();
   if (!row) return null;
 
   // Throttle updates: only touch DB if not updated in the last 5 minutes
@@ -122,7 +144,8 @@ export async function authenticateApiKey(
   }
 
   return {
-    userId: row.user_id,
+    actorId: row.user_id,
+    accountId: row.account_id ?? row.user_id,
     scopes: parseScopes(row.scopes),
     source: "api_key",
     credential: row.name,

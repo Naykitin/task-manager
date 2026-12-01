@@ -47,10 +47,15 @@ export function buildInsertTaskStmt(
   );
 }
 
+/**
+ * `userId` is the ACCOUNT id (whose data this is). `actorId` is the person
+ * calling; it only decides whose running timer is attached to the result.
+ */
 export async function createTask(
   req: Request,
   userId: string,
   env: Env,
+  actorId: string,
 ): Promise<Response> {
   const body = await readJson<{
     column_id?: string;
@@ -81,7 +86,7 @@ export async function createTask(
     originVoiceNoteId: null,
   }).run();
 
-  const task = await loadTask(env, id);
+  const task = await loadTask(env, id, actorId);
   return json({ task }, { status: 201 });
 }
 
@@ -90,6 +95,7 @@ export async function updateTask(
   taskId: string,
   userId: string,
   env: Env,
+  actorId: string,
 ): Promise<Response> {
   await assertTaskOwner(env, userId, taskId);
   const body = await readJson<{ title?: string; description?: string }>(req);
@@ -117,7 +123,7 @@ export async function updateTask(
     .bind(...binds)
     .run();
 
-  const task = await loadTask(env, taskId);
+  const task = await loadTask(env, taskId, actorId);
   return json({ task });
 }
 
@@ -192,6 +198,7 @@ export async function moveTask(
   taskId: string,
   userId: string,
   env: Env,
+  actorId: string,
 ): Promise<Response> {
   await assertTaskOwner(env, userId, taskId);
   const body = await readJson<{ column_id?: string; position?: number }>(req);
@@ -248,7 +255,7 @@ export async function moveTask(
   }
 
   await env.DB.batch(stmts);
-  const task = await loadTask(env, taskId);
+  const task = await loadTask(env, taskId, actorId);
   return json({ task });
 }
 
@@ -357,8 +364,11 @@ async function loadTaskLinks(env: Env, taskId: string): Promise<TaskLinkView[]> 
   return results;
 }
 
-/** Load a single task with its completed-time total, running entry, and links. */
-export async function loadTask(env: Env, taskId: string): Promise<Task> {
+/**
+ * Load a single task with its completed-time total (everyone's time), the
+ * ACTOR's own running entry (null for `actorId` null), and links.
+ */
+export async function loadTask(env: Env, taskId: string, actorId: string | null): Promise<Task> {
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
             t.created_at, t.updated_at, t.source, t.origin_voice_note_id,
@@ -373,12 +383,14 @@ export async function loadTask(env: Env, taskId: string): Promise<Task> {
     .first<Omit<Task, "running_entry" | "links" | "checklist">>();
   if (!row) throw new HttpError(404, "Task not found");
 
-  const running = await env.DB.prepare(
-    `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
-       FROM time_entries WHERE task_id = ? AND ended_at IS NULL LIMIT 1`,
-  )
-    .bind(taskId)
-    .first<Task["running_entry"]>();
+  const running = actorId
+    ? await env.DB.prepare(
+        `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
+           FROM time_entries WHERE task_id = ? AND user_id = ? AND ended_at IS NULL LIMIT 1`,
+      )
+        .bind(taskId, actorId)
+        .first<Task["running_entry"]>()
+    : null;
 
   const links = await loadTaskLinks(env, taskId);
 

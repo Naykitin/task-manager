@@ -2,6 +2,18 @@
 // The API returns exactly these shapes as JSON.
 
 export interface User {
+  /** The signed-in person (the actor). Time entries carry this id as user_id. */
+  id: string;
+  email: string;
+  created_at: string;
+  /** owner = owns the account's data; member = a login inside an owner's account. */
+  role: "owner" | "member";
+  /** The owner's email, for a member; null for an owner. */
+  account_email: string | null;
+}
+
+/** A login added by the account owner (GET /api/account/members). */
+export interface AccountMember {
   id: string;
   email: string;
   created_at: string;
@@ -114,13 +126,21 @@ export interface TimesheetResponse {
   start: string; // YYYY-MM-DD inclusive
   end: string; // YYYY-MM-DD inclusive
   total_seconds: number;
-  in_progress_seconds: number; // running timer, shown separately, NOT in total
+  in_progress_seconds: number; // running timers, shown separately, NOT in total
+  /** Everyone on the account with their time in the period; [] when the account has one person. */
+  people: TimesheetPerson[];
   days: TimesheetDay[];
   by_board: TimesheetBoardTotal[];
   by_task: TimesheetTaskTotal[];
   by_client: TimesheetClientTotal[];
   /** Money for the period, one row per currency (no conversion). */
   amounts: MoneyAmount[];
+}
+
+export interface TimesheetPerson {
+  user_id: string;
+  email: string;
+  duration_seconds: number;
 }
 
 export interface MoneyAmount {

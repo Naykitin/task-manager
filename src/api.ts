@@ -1,4 +1,5 @@
 import type {
+  AccountMember,
   ApplyNewTaskInput,
   Board,
   BoardDetail,
@@ -47,6 +48,8 @@ export interface ClientInput {
 
 /** "" = all clients, "none" = boards without a client, else a client id. */
 const clientQuery = (id: string) => (id ? `&client_id=${encodeURIComponent(id)}` : "");
+/** "" = everyone, else a user id of the account. */
+const personQuery = (id: string) => (id ? `&user_id=${encodeURIComponent(id)}` : "");
 
 export interface PomodoroState {
   session: PomodoroSession | null;
@@ -276,6 +279,16 @@ export const api = {
   signOutEverywhere: () =>
     request<{ ok: true }>("/api/account/sign-out-everywhere", { method: "POST" }),
 
+  // ---- Account members (owner only) ----
+  listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  createMember: (email: string, password: string) =>
+    request<{ member: AccountMember }>("/api/account/members", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  deleteMember: (id: string) =>
+    request<{ ok: true }>(`/api/account/members/${id}`, { method: "DELETE" }),
+
   // ---- Time entry backup ----
   timeEntriesExportUrl: "/api/time-entries/export",
   importTimeEntries: (csv: string, dry_run: boolean) =>
@@ -289,15 +302,15 @@ export const api = {
     }),
 
   // ---- Timesheet ----
-  timesheet: (start: string, end: string, clientId = "") => {
+  timesheet: (start: string, end: string, clientId = "", userId = "") => {
     const tzOffset = -new Date().getTimezoneOffset();
     return request<TimesheetResponse>(
-      `/api/timesheet?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}`,
+      `/api/timesheet?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}${personQuery(userId)}`,
     );
   },
-  timesheetExportUrl: (start: string, end: string, clientId = "") => {
+  timesheetExportUrl: (start: string, end: string, clientId = "", userId = "") => {
     const tzOffset = -new Date().getTimezoneOffset();
-    return `/api/timesheet/export?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}`;
+    return `/api/timesheet/export?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}${personQuery(userId)}`;
   },
 
   // ---- Integrations (MCP) ----

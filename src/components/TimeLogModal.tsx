@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Task, TimeEntry } from "../../shared/types.ts";
 import { api } from "../api.ts";
+import { useAuth } from "../auth.tsx";
 import {
   formatDateTime,
   formatDuration,
@@ -26,8 +27,14 @@ export function TimeLogModal({
   onClose: () => void;
   onChange?: () => void;
 }) {
+  const { user } = useAuth();
   const [entries, setEntries] = useState<TimeEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Everyone's entries are listed; a member can only change their own, the
+  // owner any (the server enforces the same rule with a 403).
+  const canChange = (entry: TimeEntry) => user?.role === "owner" || entry.user_id === user?.id;
+  const isOthers = (entry: TimeEntry) => entry.user_id !== user?.id;
 
   const [adding, setAdding] = useState(false);
   const [addRange, setAddRange] = useState(defaultAddRange);
@@ -187,7 +194,10 @@ export function TimeLogModal({
                     </tr>
                   ) : (
                     <tr key={entry.id}>
-                      <td>{formatDateTime(entry.started_at)}</td>
+                      <td>
+                        {formatDateTime(entry.started_at)}
+                        {isOthers(entry) && <span className="person-tag">teammate</span>}
+                      </td>
                       <td>
                         {entry.ended_at ? (
                           formatDateTime(entry.ended_at)
@@ -203,15 +213,16 @@ export function TimeLogModal({
                       <td className="log-row-actions">
                         <button
                           className="icon-btn"
-                          title="Edit"
+                          title={canChange(entry) ? "Edit" : "Only the owner or the person who tracked this can change it"}
+                          disabled={!canChange(entry)}
                           onClick={() => startEdit(entry)}
                         >
                           ✎
                         </button>
                         <button
                           className="icon-btn"
-                          title="Delete"
-                          disabled={deletingId === entry.id}
+                          title={canChange(entry) ? "Delete" : "Only the owner or the person who tracked this can change it"}
+                          disabled={deletingId === entry.id || !canChange(entry)}
                           onClick={() => setConfirmEntry(entry)}
                         >
                           🗑

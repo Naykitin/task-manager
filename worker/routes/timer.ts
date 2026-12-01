@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { TimeEntry } from "../../shared/types.ts";
-import { assertTaskOwner, assertTimeEntryOwner } from "../db.ts";
+import { assertTaskOwner, assertTimeEntryAccess } from "../db.ts";
+import type { Identity } from "../auth.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
@@ -98,23 +99,24 @@ export async function openEntry(
 /** POST /api/tasks/:id/timer/start */
 export async function startTimer(
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
-  // Starting a timer by hand ends any Pomodoro session.
-  await clearPomodoroSession(env, userId);
-  const { entry, stopped } = await openEntry(env, userId, taskId, nowIso());
+  await assertTaskOwner(env, who.accountId, taskId);
+  // Starting a timer by hand ends the caller's Pomodoro session.
+  await clearPomodoroSession(env, who.actorId);
+  const { entry, stopped } = await openEntry(env, who.actorId, taskId, nowIso());
   return json({ entry, stopped }, { status: 201 });
 }
 
 /** POST /api/tasks/:id/timer/stop */
 export async function stopTimer(
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  const userId = who.actorId;
+  await assertTaskOwner(env, who.accountId, taskId);
   await clearPomodoroSession(env, userId);
   const now = nowIso();
 
@@ -143,13 +145,13 @@ export async function stopTimer(
   return json({ entry });
 }
 
-/** GET /api/tasks/:id/time-entries */
+/** GET /api/tasks/:id/time-entries — every member's entries (each carries user_id). */
 export async function listTimeEntries(
   taskId: string,
-  userId: string,
+  accountId: string,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  await assertTaskOwner(env, accountId, taskId);
   const { results } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries WHERE task_id = ?
@@ -164,10 +166,11 @@ export async function listTimeEntries(
 export async function createManualEntry(
   req: Request,
   taskId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTaskOwner(env, userId, taskId);
+  const userId = who.actorId;
+  await assertTaskOwner(env, who.accountId, taskId);
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);
   const startedAt = parseIsoDate(body.started_at, "started_at");
   const endedAt = parseIsoDate(body.ended_at, "ended_at");
@@ -202,10 +205,10 @@ export async function createManualEntry(
 export async function updateTimeEntry(
   req: Request,
   entryId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTimeEntryOwner(env, userId, entryId);
+  await assertTimeEntryAccess(env, who, entryId);
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);
   if (body.started_at === undefined && body.ended_at === undefined) {
     throw new HttpError(400, "Nothing to update");
@@ -250,10 +253,10 @@ export async function updateTimeEntry(
 /** DELETE /api/time-entries/:id */
 export async function deleteTimeEntry(
   entryId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  await assertTimeEntryOwner(env, userId, entryId);
+  await assertTimeEntryAccess(env, who, entryId);
   await env.DB.prepare("DELETE FROM time_entries WHERE id = ?")
     .bind(entryId)
     .run();

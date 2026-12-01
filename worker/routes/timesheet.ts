@@ -3,11 +3,13 @@ import type {
   MoneyAmount,
   TimesheetClientTotal,
   TimesheetDay,
+  TimesheetPerson,
   TimesheetResponse,
   TimesheetTaskRow,
 } from "../../shared/types.ts";
 import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
+import type { Identity } from "../auth.ts";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -45,12 +47,13 @@ function localDate(iso: string, tzOffsetMin: number): string {
   return shifted.toISOString().slice(0, 10);
 }
 
+/** Time of EVERY member of the account: filtered by the board's owner, not by who tracked it. */
 async function computeTimesheet(
   url: URL,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<TimesheetResponse> {
-  await autoStopExpired(env, userId);
+  await autoStopExpired(env, who.actorId);
   const start = url.searchParams.get("start") ?? "";
   const end = url.searchParams.get("end") ?? "";
   if (!DATE_RE.test(start) || !DATE_RE.test(end)) {
@@ -75,12 +78,22 @@ async function computeTimesheet(
   // Optional client filter: a client id, or "none" for boards without a client.
   const clientFilter = url.searchParams.get("client_id");
   let clientSql = "";
-  const binds: unknown[] = [userId, startBoundary, endBoundary];
+  const binds: unknown[] = [who.accountId, startBoundary, endBoundary];
   if (clientFilter === "none") {
     clientSql = "AND b.client_id IS NULL";
   } else if (clientFilter) {
     clientSql = "AND b.client_id = ?";
     binds.push(clientFilter);
+  }
+
+  // Optional person filter (a user id of this account). The account join below
+  // (b.user_id = accountId) already keeps it from reaching anyone else's data.
+  const baseBinds = [...binds]; // all but the person filter, for the per-person totals
+  const personFilter = url.searchParams.get("user_id");
+  let personSql = "";
+  if (personFilter) {
+    personSql = "AND te.user_id = ?";
+    binds.push(personFilter);
   }
 
   const { results } = await env.DB.prepare(
@@ -101,11 +114,12 @@ async function computeTimesheet(
        JOIN columns c ON c.id = t.column_id
        JOIN boards b  ON b.id = c.board_id
        LEFT JOIN clients cl ON cl.id = b.client_id
-      WHERE te.user_id = ?
+      WHERE b.user_id = ?
         AND te.ended_at IS NOT NULL
         AND te.started_at >= ?
         AND te.started_at <  ?
         ${clientSql}
+        ${personSql}
       ORDER BY te.started_at ASC`,
   )
     .bind(...binds)
@@ -192,24 +206,62 @@ async function computeTimesheet(
       };
     });
 
-  // Running timer (excluded from total, reported separately).
-  const running = await env.DB.prepare(
-    "SELECT started_at FROM time_entries WHERE user_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1",
+  // Per-person totals for the same period and client filter (not narrowed by the
+  // person filter, so the list stays complete). Empty when the account has one
+  // person: the UI then shows no Person controls at all.
+  const accountUsers = await env.DB.prepare(
+    `SELECT id, email FROM users WHERE id = ?1 OR account_id = ?1
+      ORDER BY (id = ?1) DESC, created_at ASC`,
   )
-    .bind(userId)
-    .first<{ started_at: string }>();
-  const inProgress = running
-    ? Math.max(
-        0,
-        Math.round((Date.now() - new Date(running.started_at).getTime()) / 1000),
-      )
-    : 0;
+    .bind(who.accountId)
+    .all<{ id: string; email: string }>();
+  let people: TimesheetPerson[] = [];
+  if (accountUsers.results.length > 1) {
+    const perPerson = await env.DB.prepare(
+      `SELECT te.user_id AS user_id, COALESCE(SUM(te.duration_seconds), 0) AS secs
+         FROM time_entries te
+         JOIN tasks t   ON t.id = te.task_id
+         JOIN columns c ON c.id = t.column_id
+         JOIN boards b  ON b.id = c.board_id
+        WHERE b.user_id = ?
+          AND te.ended_at IS NOT NULL
+          AND te.started_at >= ?
+          AND te.started_at <  ?
+          ${clientSql}
+        GROUP BY te.user_id`,
+    )
+      .bind(...baseBinds)
+      .all<{ user_id: string; secs: number }>();
+    const secsBy = new Map(perPerson.results.map((row) => [row.user_id, row.secs]));
+    people = accountUsers.results.map((u) => ({
+      user_id: u.id,
+      email: u.email,
+      duration_seconds: secsBy.get(u.id) ?? 0,
+    }));
+  }
+
+  // Running timers of everyone on the account (excluded from total, reported separately).
+  const running = await env.DB.prepare(
+    `SELECT te.started_at FROM time_entries te
+       JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b ON b.id = c.board_id
+      WHERE b.user_id = ? AND te.ended_at IS NULL`,
+  )
+    .bind(who.accountId)
+    .all<{ started_at: string }>();
+  const inProgress = running.results.reduce(
+    (sum, r) =>
+      sum + Math.max(0, Math.round((Date.now() - new Date(r.started_at).getTime()) / 1000)),
+    0,
+  );
 
   return {
     start,
     end,
     total_seconds: total,
     in_progress_seconds: inProgress,
+    people,
     days,
     by_board: [...boardTotals.entries()]
       .map(([board_id, v]) => ({
@@ -244,10 +296,10 @@ async function computeTimesheet(
 
 export async function getTimesheet(
   url: URL,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  const data = await computeTimesheet(url, userId, env);
+  const data = await computeTimesheet(url, who, env);
   return json(data);
 }
 
@@ -265,10 +317,10 @@ function csvEscape(value: string): string {
 
 export async function exportTimesheetCsv(
   url: URL,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
-  const data = await computeTimesheet(url, userId, env);
+  const data = await computeTimesheet(url, who, env);
   const lines: string[] = [
     "date,client,board,task,duration_hms,duration_hours,duration_seconds",
   ];

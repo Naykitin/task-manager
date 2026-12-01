@@ -98,17 +98,29 @@ export async function createSessionToken(
     .sign(secretKey(env));
 }
 
-export async function verifySessionToken(
-  token: string,
-  env: Env,
-): Promise<string | null> {
+/**
+ * Who is making a request.
+ *  - actorId:   the person who signed in (credentials, timers, Pomodoro, sessions)
+ *  - accountId: whose data is being worked on (= the owner's id; for an owner
+ *               it equals actorId)
+ * Both are read from the database on every request (never from the JWT), so
+ * removing a member takes effect immediately.
+ */
+export interface Identity {
+  actorId: string;
+  accountId: string;
+}
+
+export async function resolveSession(token: string, env: Env): Promise<Identity | null> {
   try {
     const { payload } = await jwtVerify(token, secretKey(env));
     if (typeof payload.sub !== "string") return null;
     // Reject sessions issued before "sign out everywhere" / a password change.
-    const row = await env.DB.prepare("SELECT sessions_valid_after FROM users WHERE id = ?")
+    const row = await env.DB.prepare(
+      "SELECT sessions_valid_after, account_id FROM users WHERE id = ?",
+    )
       .bind(payload.sub)
-      .first<{ sessions_valid_after: string | null }>();
+      .first<{ sessions_valid_after: string | null; account_id: string | null }>();
     if (!row) return null;
     if (
       row.sessions_valid_after &&
@@ -116,10 +128,15 @@ export async function verifySessionToken(
     ) {
       return null;
     }
-    return payload.sub;
+    return { actorId: payload.sub, accountId: row.account_id ?? payload.sub };
   } catch {
     return null;
   }
+}
+
+/** The signed-in person's id, or null (kept for callers that only need the actor). */
+export async function verifySessionToken(token: string, env: Env): Promise<string | null> {
+  return (await resolveSession(token, env))?.actorId ?? null;
 }
 
 export function sessionCookie(token: string): string {
@@ -154,11 +171,18 @@ export function readSessionCookie(req: Request): string | null {
   return null;
 }
 
-/** Returns the authenticated user id or throws HttpError(401). */
-export async function requireUser(req: Request, env: Env): Promise<string> {
+/** Returns who is calling ({ actorId, accountId }) or throws HttpError(401). */
+export async function requireAuth(req: Request, env: Env): Promise<Identity> {
   const token = readSessionCookie(req);
   if (!token) throw new HttpError(401, "Not authenticated");
-  const userId = await verifySessionToken(token, env);
-  if (!userId) throw new HttpError(401, "Not authenticated");
-  return userId;
+  const who = await resolveSession(token, env);
+  if (!who) throw new HttpError(401, "Not authenticated");
+  return who;
+}
+
+/** Throws 403 unless the caller is the account owner. */
+export function requireOwner(who: Identity): void {
+  if (who.actorId !== who.accountId) {
+    throw new HttpError(403, "Only the account owner can do this");
+  }
 }

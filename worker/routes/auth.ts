@@ -9,7 +9,7 @@ import {
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Fixed dummy hash used to run a real PBKDF2 derivation for unknown emails
 // too, so login response time doesn't leak whether an account exists.
@@ -33,6 +33,37 @@ async function createDefaultBoard(env: Env, userId: string): Promise<void> {
     );
   });
   await env.DB.batch(stmts);
+}
+
+interface UserRow {
+  id: string;
+  email: string;
+  created_at: string;
+  account_id: string | null;
+  owner_email: string | null;
+}
+
+export function toUser(row: UserRow): User {
+  return {
+    id: row.id,
+    email: row.email,
+    created_at: row.created_at,
+    role: row.account_id ? "member" : "owner",
+    account_email: row.account_id ? row.owner_email : null,
+  };
+}
+
+/** The user plus their role, read from the database (never from the JWT). */
+async function loadUser(env: Env, id: string): Promise<User> {
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.email, u.created_at, u.account_id, o.email AS owner_email
+       FROM users u LEFT JOIN users o ON o.id = u.account_id
+      WHERE u.id = ?`,
+  )
+    .bind(id)
+    .first<UserRow>();
+  if (!row) throw new HttpError(401, "Not authenticated");
+  return toUser(row);
 }
 
 export async function register(req: Request, env: Env): Promise<Response> {
@@ -65,11 +96,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
 
   await createDefaultBoard(env, id);
 
-  const user = await env.DB.prepare(
-    "SELECT id, email, created_at FROM users WHERE id = ?",
-  )
-    .bind(id)
-    .first<User>();
+  const user: User = { ...(await loadUser(env, id)) };
 
   const token = await createSessionToken(id, env);
   return json(
@@ -84,10 +111,12 @@ export async function login(req: Request, env: Env): Promise<Response> {
   const password = requireString(body.password, "password", { max: 200 });
 
   const row = await env.DB.prepare(
-    "SELECT id, email, password_hash, created_at FROM users WHERE email = ?",
+    `SELECT u.id, u.email, u.password_hash, u.created_at, u.account_id, o.email AS owner_email
+       FROM users u LEFT JOIN users o ON o.id = u.account_id
+      WHERE u.email = ?`,
   )
     .bind(email)
-    .first<User & { password_hash: string }>();
+    .first<UserRow & { password_hash: string }>();
 
   // Always run a verify — including for unknown emails, against a dummy
   // hash — so response time doesn't reveal whether the account exists.
@@ -100,11 +129,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
   }
 
   const token = await createSessionToken(row.id, env);
-  const user: User = {
-    id: row.id,
-    email: row.email,
-    created_at: row.created_at,
-  };
+  const user = toUser(row);
   return json(
     { user },
     { headers: { "Set-Cookie": sessionCookie(token) } },
@@ -119,11 +144,5 @@ export function logout(): Response {
 }
 
 export async function me(userId: string, env: Env): Promise<Response> {
-  const user = await env.DB.prepare(
-    "SELECT id, email, created_at FROM users WHERE id = ?",
-  )
-    .bind(userId)
-    .first<User>();
-  if (!user) throw new HttpError(401, "Not authenticated");
-  return json({ user });
+  return json({ user: await loadUser(env, userId) });
 }
