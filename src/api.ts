@@ -93,10 +93,10 @@ async function request<T>(
 
 export const api = {
   // ---- Auth ----
-  register: (email: string, password: string, inviteCode: string) =>
+  register: (email: string, password: string) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password, inviteCode }),
+      body: JSON.stringify({ email, password }),
     }),
   login: (email: string, password: string) =>
     request<{ user: User }>("/api/auth/login", {

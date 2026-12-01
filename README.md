@@ -11,7 +11,7 @@ that Claude turns into structured, reviewable tasks (**Voice Inbox**).
   (Workers + static assets — no Cloudflare Pages).
 - **Database:** **Cloudflare D1** (SQLite) via a Worker binding.
 - **Auth:** email + password (PBKDF2 via Web Crypto), signed JWT (`jose`) in an
-  HttpOnly, Secure cookie. Registration is gated by an invite code.
+  HttpOnly, Secure cookie. Registration is open: anyone who can reach the URL can create an account (the auth endpoints are rate-limited per IP).
 - **Settings (gear icon):** Account (change password, sign out other devices), AI & Voice
   (on/off switch for dictation + AI task generation, your own Anthropic API key stored
   encrypted), Time tracking (auto-stop a forgotten timer after N hours), Appearance
@@ -72,7 +72,7 @@ the session cookie and is scoped to the logged-in user.
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password, inviteCode }` |
+| POST | `/api/auth/register` | `{ email, password }` |
 | POST | `/api/auth/login` | `{ email, password }` |
 | POST | `/api/auth/logout` | clears cookie |
 | GET  | `/api/auth/me` | current user |
@@ -192,7 +192,6 @@ example and fill in your own values:
 cp .dev.vars.example .dev.vars
 ```
 
-The example ships with `INVITE_CODE=letmein`; change it to whatever you like.
 `ANTHROPIC_API_KEY` is optional — see [Voice Inbox](#voice-inbox-optional) below.
 
 Create the local D1 database and apply the schema:
@@ -207,7 +206,7 @@ Start the dev server (Vite + the Worker running in workerd):
 npm run dev               # http://localhost:5173
 ```
 
-Register with the invite code from `.dev.vars`, then use the board.
+Register a new account (no code needed), then use the board.
 
 ## 3. Deploy to Cloudflare (free tier)
 
@@ -227,7 +226,6 @@ npm run db:remote         # wrangler d1 execute task-manager-db --remote --file=
 
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
-npx wrangler secret put INVITE_CODE     # the code you'll use to register
 npx wrangler secret put ANTHROPIC_API_KEY  # optional, enables Voice Inbox — skip to leave it disabled
 
 # e) Build + deploy
@@ -235,7 +233,7 @@ npm run deploy            # vite build && wrangler deploy
 ```
 
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
-Open it, register once with your `INVITE_CODE`, and you're in.
+Open it, register an account, and you're in. Registration is open to anyone with the URL.
 
 ### Generating a strong JWT secret
 
@@ -280,8 +278,9 @@ apply.
 - **Free tier:** Workers Free + D1 Free only. No Durable Objects, R2, KV, or
   other paid add-ons. (Voice Inbox calls the Claude API directly over `fetch`,
   which is a paid, external API — everything else stays on the free tier.)
-- **Registration** is gated by `INVITE_CODE`, so even though the Worker URL is
-  public, nobody can create an account without the code.
+- **Registration is open:** anyone who can reach the Worker URL can create an
+  account (each account only sees its own data). `/api/auth/register` stays behind
+  the per-IP `AUTH_LIMITER` rate limit.
 
 ## License
 

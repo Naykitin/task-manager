@@ -13,11 +13,7 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (
-    email: string,
-    password: string,
-    inviteCode: string,
-  ) => Promise<void>;
+  register: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -46,8 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, inviteCode: string) => {
-      const { user } = await api.register(email, password, inviteCode);
+    async (email: string, password: string) => {
+      const { user } = await api.register(email, password);
       setUser(user);
     },
     [],
