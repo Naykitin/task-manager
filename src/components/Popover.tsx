@@ -149,10 +149,14 @@ interface KebabProps {
   label: string;
   items: MenuEntry[];
   className?: string;
+  /** Quiet note above the items (not focusable). */
+  header?: ReactNode;
+  /** Extra class for the popover itself. */
+  popoverClassName?: string;
 }
 
 /** A "⋯" button that opens a menu of actions. */
-export function KebabMenu({ label, items, className }: KebabProps) {
+export function KebabMenu({ label, items, className, header, popoverClassName }: KebabProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -173,7 +177,8 @@ export function KebabMenu({ label, items, className }: KebabProps) {
         <IconKebab />
       </button>
       {open && (
-        <Popover anchorRef={ref} onClose={close} id={menuId} label={label}>
+        <Popover anchorRef={ref} onClose={close} id={menuId} label={label} className={popoverClassName}>
+          {header}
           {items.map((it) => (
             <button
               key={it.label}
@@ -186,7 +191,7 @@ export function KebabMenu({ label, items, className }: KebabProps) {
                 it.onSelect();
               }}
             >
-              {it.label}
+              <span className="ellipsis" title={it.label}>{it.label}</span>
             </button>
           ))}
         </Popover>

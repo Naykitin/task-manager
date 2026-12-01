@@ -29,6 +29,9 @@ import { InputModal } from "./InputModal.tsx";
 import { TaskModal } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
+import { BoardSwitcher } from "./BoardSwitcher.tsx";
+import { KebabMenu } from "./Popover.tsx";
+import { Modal } from "./Modal.tsx";
 
 const LAST_BOARD_KEY = "tm_last_board_id";
 
@@ -71,6 +74,7 @@ export function BoardView() {
   >(null);
   const [historyTask, setHistoryTask] = useState<Task | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [clientPicker, setClientPicker] = useState(false);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
@@ -563,6 +567,8 @@ export function BoardView() {
     });
   }
 
+  const currentClient = clients.find((c) => c.id === currentBoard?.client_id);
+
   const boardTotal = columns.reduce(
     (s, c) => s + c.tasks.reduce((ss, t) => ss + t.total_seconds, 0),
     0,
@@ -570,74 +576,44 @@ export function BoardView() {
 
   return (
     <div className="board-wrap">
-      <div className="board-toolbar">
-        <div className="board-select">
-          <div className="board-select-row">
-            <select
-              value={currentBoardId ?? ""}
-              onChange={(e) => switchBoard(e.target.value)}
-              aria-label="Board"
-            >
-              {boardGroups.map((g) => (
-                <optgroup key={g.key} label={g.label}>
-                  {g.boards.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-            <button
-              className="btn ghost sm"
-              onClick={onAddBoard}
-              aria-label="Add board"
-              title="Add board"
-            >
-              +<span className="btn-label">&nbsp;Board</span>
-            </button>
-          </div>
-          {currentBoard && (
-            <div className="board-select-row">
-              <label className="board-client" title="Client this board's time is tracked for">
-                <span className="muted">Client</span>
-                <select
-                  value={currentBoard.client_id ?? ""}
-                  onChange={(e) => void onChangeClient(e.target.value)}
-                >
-                  <option value="">— none —</option>
-                  {clients
-                    .filter((c) => !c.archived_at || c.id === currentBoard.client_id)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <button
-                className="btn ghost sm"
-                onClick={onRenameBoard}
-                aria-label="Rename this board"
-                title="Rename this board"
-              >
-                ✎<span className="btn-label">&nbsp;Rename</span>
-              </button>
-              <button
-                className="btn danger sm btn-delete"
-                onClick={onDeleteBoard}
-                aria-label="Delete this board"
-                title="Delete this board"
-              >
-                🗑<span className="btn-label">&nbsp;Board</span>
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="board-total">
-          Total tracked on this board:{" "}
-          <strong>{formatDuration(boardTotal)}</strong>
-        </div>
+      <div className="board-head">
+        <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
+        {currentBoard && (
+          <>
+            {currentClient && (
+              <span className="board-client-tag" title={`Client: ${currentClient.name}`}>
+                {currentClient.name}
+              </span>
+            )}
+            <span className="board-head-total" title="Total tracked on this board">
+              {formatDuration(boardTotal)}
+            </span>
+            <KebabMenu
+              className="board-kebab"
+              label="Board actions"
+              popoverClassName="board-menu"
+              header={
+                <div className="menu-note">
+                  Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
+                </div>
+              }
+              items={[
+                { label: "New board", onSelect: onAddBoard },
+                { label: "Rename board", onSelect: onRenameBoard },
+                {
+                  label: `Client: ${currentClient?.name ?? "none"}`,
+                  onSelect: () => setClientPicker(true),
+                },
+                { label: "Delete board", onSelect: onDeleteBoard, danger: true },
+              ]}
+            />
+          </>
+        )}
+        {!currentBoard && (
+          <button className="btn ghost sm" onClick={onAddBoard}>
+            + New board
+          </button>
+        )}
       </div>
 
       {error && <div className="banner-error">{error}</div>}
@@ -739,6 +715,31 @@ export function BoardView() {
           onCancel={() => setInputModal(null)}
           onSubmit={inputModal.onSubmit}
         />
+      )}
+      {clientPicker && currentBoard && (
+        <Modal title="Client" onClose={() => setClientPicker(false)}>
+          <p className="muted client-picker-hint">Client this board's time is tracked for.</p>
+          <div className="client-picker" role="radiogroup" aria-label="Client">
+            {[{ id: "", name: "— none —" }, ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
+              const selected = (currentBoard.client_id ?? "") === c.id;
+              return (
+                <button
+                  key={c.id || "none"}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={selected ? "menu-item client-option current" : "menu-item client-option"}
+                  onClick={() => {
+                    setClientPicker(false);
+                    if (!selected) void onChangeClient(c.id);
+                  }}
+                >
+                  {c.name}
+                </button>
+              );
+            })}
+          </div>
+        </Modal>
       )}
       {confirmModal && (
         <ConfirmModal
