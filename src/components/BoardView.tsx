@@ -22,6 +22,7 @@ import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts
 import { api } from "../api.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
+import { TimerSync } from "./ActiveTimerPill.tsx";
 import { formatDuration } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
@@ -33,7 +34,7 @@ import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
 import { Modal } from "./Modal.tsx";
 
-const LAST_BOARD_KEY = "tm_last_board_id";
+export const LAST_BOARD_KEY = "tm_last_board_id";
 
 function findContainerId(
   columns: ColumnWithTasks[],
@@ -56,7 +57,13 @@ const collisionDetection: CollisionDetection = (args) => {
   });
 };
 
-export function BoardView() {
+/** A request from outside (the phone timer pill) to show a particular board. */
+export interface OpenBoardRequest {
+  id: string;
+  seq: number;
+}
+
+export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
@@ -178,9 +185,12 @@ export function BoardView() {
         if (cancelled) return;
         setBoards(boards);
         setClients(initialClients);
+        // The key is read only after the fetch, so a board the timer pill asked
+        // for while we were loading is picked up here (no second load needed).
         const savedId = localStorage.getItem(LAST_BOARD_KEY);
         const target = boards.find((b) => b.id === savedId) ?? boards[0];
         if (target) {
+          loadedInitialRef.current = target.id;
           setCurrentBoardId(target.id);
           await loadBoard(target.id);
         }
@@ -188,13 +198,37 @@ export function BoardView() {
         if (!cancelled)
           setError(e instanceof Error ? e.message : "Failed to load boards");
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          initialDoneRef.current = true;
+          setLoading(false);
+          // A request that arrived after the key was read but before we finished.
+          const pending = pendingOpenRef.current;
+          pendingOpenRef.current = null;
+          if (pending && pending !== loadedInitialRef.current) void switchBoard(pending);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
   }, [loadBoard]);
+
+  // Open-board requests from outside. One that is already present when we mount
+  // is covered by LAST_BOARD_KEY (read by the initial load), so it is skipped here.
+  const handledSeqRef = useRef(openBoard?.seq ?? 0);
+  const initialDoneRef = useRef(false);
+  const loadedInitialRef = useRef<string | null>(null);
+  const pendingOpenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openBoard || openBoard.seq === handledSeqRef.current) return;
+    handledSeqRef.current = openBoard.seq;
+    if (!initialDoneRef.current) {
+      pendingOpenRef.current = openBoard.id;
+      return;
+    }
+    if (openBoard.id !== boardIdRef.current) void switchBoard(openBoard.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openBoard]);
 
   async function switchBoard(boardId: string) {
     setCurrentBoardId(boardId);
@@ -225,12 +259,14 @@ export function BoardView() {
     withBusy(async () => {
       await api.startTimer(task.id);
       PomodoroSync.changed(); // starting by hand ends a Pomodoro session
+      TimerSync.changed();
       await reload();
     });
   const onStop = (task: Task) =>
     withBusy(async () => {
       await api.stopTimer(task.id);
       PomodoroSync.changed();
+      TimerSync.changed();
       await reload();
     });
   const onPomodoro = (task: Task) =>
@@ -238,6 +274,7 @@ export function BoardView() {
       requestPomodoroNotifications();
       await api.pomodoroStart(task.id);
       PomodoroSync.changed();
+      TimerSync.changed();
       await reload();
     });
 

@@ -2,7 +2,6 @@ import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertColumnOwner, assertTaskOwner } from "../db.ts";
 import { HttpError, newId, requireString } from "../util.ts";
-import { autoStopExpired } from "../lib/autostop.ts";
 import * as boards from "../routes/boards.ts";
 import * as checklist from "../routes/checklist.ts";
 import * as clients from "../routes/clients.ts";
@@ -296,21 +295,8 @@ export const TOOLS: Tool[] = [
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
-    async handler(_a, { env, actorId }) {
-      await autoStopExpired(env, actorId);
-      const row = await env.DB.prepare(
-        `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
-                b.id AS board_id, b.name AS board_name
-           FROM time_entries te JOIN tasks t ON t.id = te.task_id
-           JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
-          WHERE te.user_id = ? AND te.ended_at IS NULL
-          ORDER BY te.started_at DESC LIMIT 1`,
-      )
-        .bind(actorId)
-        .first<{ started_at: string }>();
-      if (!row) return { active: null };
-      const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);
-      return { active: { ...row, elapsed_seconds: elapsed } };
+    async handler(_a, { env, userId, actorId }) {
+      return { active: await timer.findActiveTimer(env, { actorId, accountId: userId }) };
     },
   },
   {

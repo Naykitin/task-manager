@@ -3,7 +3,7 @@ import type { TimeEntry } from "../../shared/types.ts";
 import { assertTaskOwner, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
-import { cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
+import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
@@ -94,6 +94,47 @@ export async function openEntry(
     duration_seconds: null,
   };
   return { entry, stopped };
+}
+
+export interface ActiveTimer {
+  entry_id: string;
+  started_at: string;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  elapsed_seconds: number;
+}
+
+/**
+ * The actor's running timer, if any. The entry is found by actor; the task and
+ * board are joined with b.user_id = accountId so a stray entry on a board of
+ * another account can never leak. Shared by GET /api/timer/active and the MCP
+ * get_active_timer tool.
+ */
+export async function findActiveTimer(
+  env: Env,
+  who: Pick<Identity, "actorId" | "accountId">,
+): Promise<ActiveTimer | null> {
+  await autoStopExpired(env, who.actorId);
+  const row = await env.DB.prepare(
+    `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
+            b.id AS board_id, b.name AS board_name
+       FROM time_entries te JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
+      WHERE te.user_id = ? AND te.ended_at IS NULL AND b.user_id = ?
+      ORDER BY te.started_at DESC LIMIT 1`,
+  )
+    .bind(who.actorId, who.accountId)
+    .first<Omit<ActiveTimer, "elapsed_seconds">>();
+  if (!row) return null;
+  const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);
+  return { ...row, elapsed_seconds: elapsed };
+}
+
+/** GET /api/timer/active */
+export async function getActiveTimer(who: Identity, env: Env): Promise<Response> {
+  return json({ active: await findActiveTimer(env, who) });
 }
 
 /** POST /api/tasks/:id/timer/start */

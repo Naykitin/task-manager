@@ -92,6 +92,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | PATCH | `/api/tasks/:id/move` | `{ column_id, position }` |
 | POST | `/api/tasks/:id/timer/start` | stops any running timer first |
 | POST | `/api/tasks/:id/timer/stop` | computes `duration_seconds` |
+| GET | `/api/timer/active` | the caller's running timer with its task and board, or `{"active": null}` |
 | GET  | `/api/tasks/:id/time-entries` | history for a task |
 | POST | `/api/tasks/:id/time-entries` | `{ started_at, ended_at }` — add a manual entry |
 | PATCH / DELETE | `/api/time-entries/:id` | edit / delete a time entry directly |
