@@ -338,6 +338,8 @@ input[type="datetime-local"] {
   .app {
     position: fixed;
     inset: 0;
+    /* --pwa-gap: measured shortfall of the iOS PWA viewport (src/pwaViewport.ts), 0 elsewhere. */
+    bottom: calc(-1 * var(--pwa-gap, 0px));
     height: auto;
   }
 }
@@ -1824,7 +1826,9 @@ input[type="datetime-local"] {
 }
 .topbar-phone {
   justify-content: space-between;
-  padding: calc(6px + env(safe-area-inset-top)) 14px 6px;
+  /* 12px under the status bar: iOS 26 softens the area just below it. */
+  padding: calc(12px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 6px
+    max(14px, env(safe-area-inset-left));
   gap: 12px;
 }
 .dock {
@@ -2346,3 +2350,19 @@ input[type="datetime-local"] {
 .client-check-list label { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; overflow-wrap: anywhere; }
 .member-row.editing { display: block; }
 .member-edit { margin: 0; width: 100%; }
+
+/* ---------- Display info (Settings → Appearance) ---------- */
+.display-info {
+  margin-top: 14px;
+}
+.display-info summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.display-info-text {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  word-break: break-word;
+}
