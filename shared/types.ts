@@ -126,13 +126,21 @@ export interface TimesheetResponse {
   start: string; // YYYY-MM-DD inclusive
   end: string; // YYYY-MM-DD inclusive
   total_seconds: number;
-  in_progress_seconds: number; // running timer, shown separately, NOT in total
+  in_progress_seconds: number; // running timers, shown separately, NOT in total
+  /** Everyone on the account with their time in the period; [] when the account has one person. */
+  people: TimesheetPerson[];
   days: TimesheetDay[];
   by_board: TimesheetBoardTotal[];
   by_task: TimesheetTaskTotal[];
   by_client: TimesheetClientTotal[];
   /** Money for the period, one row per currency (no conversion). */
   amounts: MoneyAmount[];
+}
+
+export interface TimesheetPerson {
+  user_id: string;
+  email: string;
+  duration_seconds: number;
 }
 
 export interface MoneyAmount {
