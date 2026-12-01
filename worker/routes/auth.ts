@@ -9,7 +9,7 @@ import {
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Fixed dummy hash used to run a real PBKDF2 derivation for unknown emails
 // too, so login response time doesn't leak whether an account exists.

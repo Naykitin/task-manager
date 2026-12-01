@@ -12,6 +12,13 @@ export interface User {
   account_email: string | null;
 }
 
+/** A login added by the account owner (GET /api/account/members). */
+export interface AccountMember {
+  id: string;
+  email: string;
+  created_at: string;
+}
+
 export interface Board {
   id: string;
   user_id: string;

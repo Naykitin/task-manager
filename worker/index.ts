@@ -13,6 +13,7 @@ import * as backup from "./routes/backup.ts";
 import * as checklist from "./routes/checklist.ts";
 import * as settings from "./routes/settings.ts";
 import * as account from "./routes/account.ts";
+import * as members from "./routes/members.ts";
 import * as apikeys from "./apikeys.ts";
 import * as integrations from "./routes/integrations.ts";
 import { allow, clientIp, tooManyRequests } from "./ratelimit.ts";
@@ -219,6 +220,17 @@ async function authedRoute(
   if (a === "account" && b === "password" && !c && method === "POST") {
     if (!(await allow(env.AUTH_LIMITER, `pw:${actorId}`))) return tooManyRequests();
     return account.changePassword(req, actorId, env);
+  }
+  if (a === "account" && b === "members" && !c) {
+    if (method === "GET") return members.listMembers(who, env);
+    if (method === "POST") {
+      if (who.actorId !== who.accountId) return error(403, "Only the account owner can do this");
+      if (!(await allow(env.AUTH_LIMITER, `members:${actorId}`))) return tooManyRequests();
+      return members.createMember(req, who, env);
+    }
+  }
+  if (a === "account" && b === "members" && c && !d && method === "DELETE") {
+    return members.deleteMember(c, who, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
