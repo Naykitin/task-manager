@@ -7,6 +7,14 @@ import { initTheme } from "./theme.ts";
 
 initTheme();
 
+// PWA service worker. Registered here, not inline in index.html: the CSP
+// (public/_headers) allows no inline scripts.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>

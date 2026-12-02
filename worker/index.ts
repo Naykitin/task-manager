@@ -21,43 +21,51 @@ import { allow, clientIp, tooManyRequests } from "./ratelimit.ts";
 import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
+import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 
 export { UserHub } from "./hub.ts";
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-
-    // OAuth discovery + authorization server for remote MCP clients.
-    if (url.pathname.startsWith("/oauth/") || url.pathname.startsWith("/.well-known/")) {
-      return handleOAuth(req, env, url, ctx);
-    }
-
-    // MCP endpoint (Streamable HTTP). Has its own API-key auth + CORS rules.
-    if (url.pathname === "/mcp") {
-      try {
-        return await handleMcp(req, env, ctx);
-      } catch (e) {
-        console.error("MCP error:", e);
-        return error(500, "Internal server error");
-      }
-    }
-
-    // Only /api/* reaches the Worker (run_worker_first). Anything else is a
-    // static asset; delegate defensively just in case.
-    if (!url.pathname.startsWith("/api/")) {
-      return env.ASSETS.fetch(req);
-    }
-
-    try {
-      return await route(req, env, url, ctx);
-    } catch (e) {
-      if (e instanceof HttpError) return error(e.status, e.message);
-      console.error("Unhandled error:", e);
-      return error(500, "Internal server error");
-    }
+    // Only /api/*, /mcp, /oauth/* and /.well-known/* reach the Worker
+    // (run_worker_first). Anything else is a static asset, whose headers come
+    // from public/_headers; delegate defensively just in case.
+    if (!isWorkerPath(url.pathname)) return env.ASSETS.fetch(req);
+    return withSecurityHeaders(await handle(req, env, url, ctx));
   },
 } satisfies ExportedHandler<Env>;
+
+function isWorkerPath(path: string): boolean {
+  return (
+    path.startsWith("/api/") || path === "/mcp" || path.startsWith("/oauth/") || path.startsWith("/.well-known/")
+  );
+}
+
+async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): Promise<Response> {
+  // OAuth discovery + authorization server for remote MCP clients.
+  if (url.pathname.startsWith("/oauth/") || url.pathname.startsWith("/.well-known/")) {
+    return handleOAuth(req, env, url, ctx);
+  }
+
+  // MCP endpoint (Streamable HTTP). Has its own API-key auth + CORS rules.
+  if (url.pathname === "/mcp") {
+    try {
+      return await handleMcp(req, env, ctx);
+    } catch (e) {
+      console.error("MCP error:", e);
+      return error(500, "Internal server error");
+    }
+  }
+
+  try {
+    return await route(req, env, url, ctx);
+  } catch (e) {
+    if (e instanceof HttpError) return error(e.status, e.message);
+    console.error("Unhandled error:", e);
+    return error(500, "Internal server error");
+  }
+}
 
 async function route(
   req: Request,
@@ -69,6 +77,10 @@ async function route(
   // Path segments after "/api"
   const seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
   const [a, b, c, d] = seg;
+
+  // CSRF: the session cookie is SameSite=Lax; also refuse any cross-site write,
+  // including login/register (login CSRF).
+  if (isCrossSiteWrite(req, url)) return error(403, "Cross-origin request blocked");
 
   // ---- Public auth routes ----
   if (a === "auth") {
