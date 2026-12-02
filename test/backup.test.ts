@@ -1,0 +1,171 @@
+// Daily D1 backup (worker/lib/backup.ts): the dump must restore into an empty
+// database, statement by statement with foreign keys enforced (as D1 imports),
+// and give back exactly the same rows.
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import { BACKUP_PREFIX, runBackup } from "../worker/lib/backup.ts";
+import { addMember, ok, seedAccount } from "./helpers.ts";
+
+async function tables(): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
+  ).all<{ name: string }>();
+  return results.map((r) => r.name);
+}
+
+async function dumpRows(): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  for (const t of await tables()) {
+    const { results } = await env.DB.prepare(`SELECT * FROM "${t}"`).all();
+    out[t] = results.map((r) => JSON.stringify(r)).sort();
+  }
+  return out;
+}
+
+async function indexes(): Promise<string[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+  ).all<{ name: string }>();
+  return results.map((r) => r.name);
+}
+
+/** Splits SQL text into statements on `;` outside quotes and comments. */
+function splitSql(sql: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | null = null;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (quote) {
+      cur += ch;
+      if (ch === quote) {
+        if (sql[i + 1] === quote) cur += sql[++i];
+        else quote = null;
+      }
+      continue;
+    }
+    if (ch === "-" && sql[i + 1] === "-") {
+      while (i < sql.length && sql[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') quote = ch;
+    if (ch === ";") {
+      if (cur.trim()) out.push(cur.trim());
+      cur = "";
+      continue;
+    }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+
+async function gunzip(buf: ArrayBuffer): Promise<string> {
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+
+beforeAll(async () => {
+  const A = await seedAccount("bk-a");
+  await seedAccount("bk-b");
+  // A member references the owner (users.account_id): the dump must order them.
+  const m = await addMember(A.owner, "member-bk@example.test", "member");
+  await ok(`/api/tasks/${A.taskId}/time-entries`, {
+    method: "POST",
+    as: m,
+    body: { started_at: "2026-11-10T09:00:00.000Z", ended_at: "2026-11-10T10:00:00.000Z" },
+  });
+  // Awkward content: quotes, a semicolon, newlines, non-ASCII and a NUL
+  // character (quote() alone would cut the text there) must survive.
+  await ok(`/api/tasks/${A.taskId}`, {
+    method: "PATCH",
+    as: A.owner,
+    body: { description: "it's \"quoted\"; with\nnew lines -- and ñ, ü, 漢字 and a\u0000NUL inside" },
+  });
+  await env.DB.prepare("INSERT INTO deleted_accounts (id) VALUES ('gone-1')").run();
+});
+
+describe("retention", () => {
+  it("removes dumps older than 30 days and nothing else", async () => {
+    const put = (k: string) => env.BACKUPS!.put(k, "x");
+    await Promise.all([
+      put(`${BACKUP_PREFIX}2026-10-01.sql.gz`),
+      put(`${BACKUP_PREFIX}2026-11-02.sql.gz`),
+      put(`${BACKUP_PREFIX}2026-11-20.sql.gz`),
+      put("elsewhere/2020-01-01.sql.gz"),
+    ]);
+    const r = await runBackup(env, new Date("2026-12-03T03:17:00.000Z"));
+    expect(r.deleted.sort()).toEqual([`${BACKUP_PREFIX}2026-10-01.sql.gz`, `${BACKUP_PREFIX}2026-11-02.sql.gz`]);
+    const keys = (await env.BACKUPS!.list()).objects.map((o) => o.key).sort();
+    expect(keys).toEqual([
+      `${BACKUP_PREFIX}2026-11-20.sql.gz`,
+      `${BACKUP_PREFIX}2026-12-03.sql.gz`,
+      "elsewhere/2020-01-01.sql.gz",
+    ]);
+  });
+});
+
+describe("scheduled handler", () => {
+  it("fails loudly when the bucket is not bound", async () => {
+    const worker = (await import("../worker/index.ts")).default;
+    const controller = { cron: "17 3 * * *", scheduledTime: Date.now(), noRetry() {} } as ScheduledController;
+    await expect(worker.scheduled(controller, { ...env, BACKUPS: undefined })).rejects.toThrow(/BACKUPS/);
+  });
+});
+
+describe("restore", () => {
+  it("restores an empty database to exactly the same rows", async () => {
+    const before = await dumpRows();
+    const indexesBefore = await indexes();
+    const r = await runBackup(env, new Date("2026-12-04T03:17:00.000Z"));
+    expect(r.key).toBe(`${BACKUP_PREFIX}2026-12-04.sql.gz`);
+    expect(r.rows).toBeGreaterThan(20);
+
+    const obj = await env.BACKUPS!.get(r.key);
+    expect(obj?.customMetadata?.rows).toBe(String(r.rows));
+    const sql = await gunzip(await obj!.arrayBuffer());
+
+    // Wipe: drop every table, children first.
+    for (let pass = 0; pass < 5 && (await tables()).length; pass++) {
+      for (const t of await tables()) {
+        await env.DB.prepare(`DROP TABLE "${t}"`).run().catch(() => undefined);
+      }
+    }
+    expect(await tables()).toEqual([]);
+
+    // Restore the way D1 imports: one statement at a time, foreign keys on.
+    for (const stmt of splitSql(sql)) await env.DB.prepare(stmt).run();
+
+    expect(await dumpRows()).toEqual(before);
+    expect(await indexes()).toEqual(indexesBefore);
+    const { results } = await env.DB.prepare("PRAGMA foreign_key_check").all();
+    expect(results).toEqual([]);
+  });
+});
+
+describe("a dump taken while the app is being written to", () => {
+  it("still restores, skipping rows whose parent was written after its table was read", async () => {
+    // Simulate it: drop the boards rows from a real dump, so columns and tasks
+    // point to boards that are not in the file.
+    const r = await runBackup(env, new Date("2026-12-05T03:17:00.000Z"));
+    const sql = await gunzip(await (await env.BACKUPS!.get(r.key))!.arrayBuffer());
+    const torn = splitSql(sql).filter((s) => !/^INSERT INTO "boards"/.test(s));
+    const tablesBefore = await tables();
+
+    // Runs last in this file: it wipes the database and restores the torn dump.
+    const counts = async () =>
+      env.DB.prepare(
+        "SELECT (SELECT COUNT(*) FROM boards) b, (SELECT COUNT(*) FROM columns) c, (SELECT COUNT(*) FROM tasks) t, (SELECT COUNT(*) FROM users) u",
+      ).first<{ b: number; c: number; t: number; u: number }>();
+    const before = await counts();
+    for (let pass = 0; pass < 5 && (await tables()).length; pass++) {
+      for (const t of await tables()) await env.DB.prepare(`DROP TABLE "${t}"`).run().catch(() => undefined);
+    }
+    for (const stmt of torn) await env.DB.prepare(stmt).run(); // must not throw
+
+    expect(await tables()).toEqual(tablesBefore);
+    const after = await counts();
+    expect(after).toEqual({ b: 0, c: 0, t: 0, u: before!.u });
+    const { results } = await env.DB.prepare("PRAGMA foreign_key_check").all();
+    expect(results).toEqual([]);
+  });
+});

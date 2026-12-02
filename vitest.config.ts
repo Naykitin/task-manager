@@ -9,6 +9,8 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {
+        // Test-only bucket for the backup tests (production binds a real EU bucket).
+        r2Buckets: ["BACKUPS"],
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations(path.join(__dirname, "migrations")),
           // Test-only secrets; never the values from .dev.vars or production.

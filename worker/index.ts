@@ -23,6 +23,7 @@ import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
+import { runBackup } from "./lib/backup.ts";
 
 export { UserHub } from "./hub.ts";
 
@@ -34,6 +35,16 @@ export default {
     // from public/_headers; delegate defensively just in case.
     if (!isWorkerPath(url.pathname)) return env.ASSETS.fetch(req);
     return withSecurityHeaders(await handle(req, env, url, ctx));
+  },
+
+  /**
+   * Cron trigger (wrangler.jsonc "triggers"): daily D1 backup to R2. Awaited
+   * and not caught, so a failed backup shows as a failed cron run (and can
+   * alert) instead of a silent success.
+   */
+  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    const r = await runBackup(env);
+    console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
   },
 } satisfies ExportedHandler<Env>;
 

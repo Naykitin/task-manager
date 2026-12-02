@@ -18,6 +18,8 @@ export interface Env {
    * clients) are always allowed once authenticated.
    */
   MCP_ALLOWED_ORIGINS?: string;
+  /** Private EU R2 bucket for the daily D1 backup (worker/lib/backup.ts); optional. */
+  BACKUPS?: R2Bucket;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;
