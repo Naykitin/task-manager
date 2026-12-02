@@ -11,6 +11,11 @@
   "observability": {
     "enabled": true
   },
+  // Served on <name>.<subdomain>.workers.dev until the custom domain exists.
+  "workers_dev": true,
+  // No per-version preview URLs: old versions would stay reachable (with any
+  // bug they had) and use the same database.
+  "preview_urls": false,
   "d1_databases": [
     {
       "binding": "DB",
@@ -52,6 +57,8 @@
   "env": {
     "staging": {
       "name": "task-manager-staging",
+      "workers_dev": true,
+      "preview_urls": false,
       "d1_databases": [
         {
           "binding": "DB",
