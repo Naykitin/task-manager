@@ -11,6 +11,7 @@ import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, s
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { HttpError, newId } from "./util.ts";
 import { pendingTerms } from "./lib/terms.ts";
+import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, clientIp } from "./ratelimit.ts";
 
 // ---------------------------------------------------------------------------
@@ -231,7 +232,7 @@ h1{font-size:1.3rem}.box{border:1px solid #8884;border-radius:10px;padding:1rem 
 label{display:block;margin:.6rem 0 .2rem}input[type=email],input[type=password]{width:100%;padding:.55rem;box-sizing:border-box}
 .scope{display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0}.muted{opacity:.7;font-size:.9rem}
 .err{color:#c0392b}.row{display:flex;gap:.6rem;margin-top:1rem}button{padding:.6rem 1.1rem;font-size:1rem;cursor:pointer}
-button.primary{font-weight:600}code{word-break:break-all}
+button.primary{font-weight:600}code{word-break:break-all}.cf-turnstile{margin-top:.8rem}
 </style></head><body>${body}</body></html>`;
   return new Response(page, {
     status,
@@ -326,9 +327,13 @@ function consentPage(opts: {
   requestToken: string;
   requested: Scope[];
   user: { email: string } | null;
+  /** Turnstile site key: shows the bot check with the password form. */
+  turnstileKey: string | null;
   error?: string;
 }): Response {
-  const { client, redirectUri, requestToken, requested, user, error } = opts;
+  const { client, redirectUri, requestToken, requested, user, turnstileKey, error } = opts;
+  // The widget only goes with the password form (a signed-in user skips it).
+  const turnstile = !user && turnstileKey;
   let host = redirectUri;
   try {
     host = new URL(redirectUri).host || redirectUri;
@@ -344,7 +349,11 @@ function consentPage(opts: {
   const login = user
     ? `<p class="muted">Signed in as <strong>${esc(user.email)}</strong></p>`
     : `<label for="email">Email</label><input id="email" type="email" name="email" autocomplete="username" required>
-<label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>`;
+<label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>${
+        turnstile
+          ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login"></div>`
+          : ""
+      }`;
   return html(
     200,
     "Authorize access",
@@ -357,7 +366,14 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <div class="box">${login}</div>
 <div class="box"><strong>Permissions</strong>${scopes}</div>
 <div class="row"><button class="primary" type="submit" name="decision" value="approve">Approve</button>
-<button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>`,
+<button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>${
+      turnstile ? `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>` : ""
+    }`,
+    turnstile
+      ? {
+          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}; frame-ancestors 'none'`,
+        }
+      : {},
   );
 }
 
@@ -402,7 +418,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     st: state,
     uid: user?.id,
   });
-  return consentPage({ client, redirectUri, requestToken, requested, user });
+  return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env) });
 }
 
 async function authorizePost(req: Request, env: Env): Promise<Response> {
@@ -427,7 +443,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
   let requested = requestedScopes(authz.sc);
   const rerender = async (error: string) =>
-    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), error });
+    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), turnstileKey: turnstileSiteKey(env), error });
 
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
@@ -441,6 +457,11 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   } else {
     const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
     const password = String(form.get("password") ?? "").slice(0, 200);
+    try {
+      await requireTurnstile(env, req, form.get("cf-turnstile-response"), "login");
+    } catch (e) {
+      return rerender(e instanceof HttpError ? e.message : "Verification failed. Please try again.");
+    }
     const row = email
       ? await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?")
           .bind(email)

@@ -17,8 +17,13 @@ interface AuthState {
   /** Short message shown after the role or visibility changed under the user. */
   notice: string | null;
   dismissNotice: () => void;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string, termsVersion: string | null) => Promise<void>;
+  login: (email: string, password: string, turnstileToken: string | null) => Promise<void>;
+  register: (
+    email: string,
+    password: string,
+    termsVersion: string | null,
+    turnstileToken: string | null,
+  ) => Promise<void>;
   acceptTerms: (version: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -94,14 +99,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(id);
   }, [notice]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user } = await api.login(email, password);
+  const login = useCallback(async (email: string, password: string, turnstileToken: string | null) => {
+    const { user } = await api.login(email, password, turnstileToken);
     setUser(user);
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, termsVersion: string | null) => {
-      const { user } = await api.register(email, password, termsVersion);
+    async (email: string, password: string, termsVersion: string | null, turnstileToken: string | null) => {
+      const { user } = await api.register(email, password, termsVersion, turnstileToken);
       setUser(user);
     },
     [],

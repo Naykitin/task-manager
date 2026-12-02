@@ -331,6 +331,10 @@ input[type="datetime-local"] {
   margin-top: 2px;
   flex: none;
 }
+.turnstile {
+  margin-bottom: 14px;
+  min-height: 65px;
+}
 .auth-switch {
   margin-top: 16px;
   text-align: center;

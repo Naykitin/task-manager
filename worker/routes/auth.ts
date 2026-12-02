@@ -12,6 +12,7 @@ import {
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
+import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -89,6 +90,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
     password?: string;
     /** The version of the Terms the person saw and ticked (see lib/terms.ts). */
     terms_version?: string;
+    turnstile_token?: string;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
@@ -98,6 +100,8 @@ export async function register(req: Request, env: Env): Promise<Response> {
     throw new HttpError(400, "Please enter a valid email address");
   }
   const termsVersion = requireTermsConsent(env, body.terms_version);
+  // Before the email lookup: bots learn nothing about which emails exist.
+  await requireTurnstile(env, req, body.turnstile_token, "register");
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
     .bind(email)
@@ -126,9 +130,11 @@ export async function register(req: Request, env: Env): Promise<Response> {
 }
 
 export async function login(req: Request, env: Env): Promise<Response> {
-  const body = await readJson<{ email?: string; password?: string }>(req);
+  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { max: 200 });
+  // Before the password hash: no PBKDF2 work for bots.
+  await requireTurnstile(env, req, body.turnstile_token, "login");
 
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.password_hash, u.created_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
@@ -167,9 +173,12 @@ export async function me(userId: string, env: Env): Promise<Response> {
   return json({ user: await loadUser(env, userId) });
 }
 
-/** Public: which version of the Terms registration asks for (null: consent is off). */
-export function terms(env: Env): Response {
-  return json({ version: currentTermsVersion(env) });
+/**
+ * Public settings the sign-in and sign-up forms need: the Terms version to
+ * accept and the Turnstile site key (each null when that feature is off).
+ */
+export function authConfig(env: Env): Response {
+  return json({ terms_version: currentTermsVersion(env), turnstile_site_key: turnstileSiteKey(env) });
 }
 
 /** The signed-in login accepts the current Terms (any role, including viewers). */

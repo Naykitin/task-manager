@@ -74,9 +74,9 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password, terms_version }`; `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
-| GET  | `/api/auth/terms` | `{ version }`: the Terms version registration asks for, `null` while consent is off |
-| POST | `/api/auth/login` | `{ email, password }` |
+| POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
+| GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key }` for the sign-in forms; each `null` when that feature is off |
+| POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
 | GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
@@ -431,6 +431,22 @@ apply.
   account (each account only sees its own data; registration only creates
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
+
+## Bot check (optional)
+
+Cloudflare Turnstile guards registration and password sign-in (the app and the
+OAuth sign-in form for MCP clients). Off unless both are set:
+
+1. Cloudflare dashboard → Turnstile → Add widget, mode **Managed**, hostnames:
+   the Worker's (and staging's) hostname.
+2. `"TURNSTILE_SITE_KEY": "<site key>"` in `vars` in `wrangler.jsonc` (public;
+   under `env.staging.vars` for staging).
+3. `npx wrangler secret put TURNSTILE_SECRET` (and `--env staging`).
+
+Tokens are verified server-side for the hostname and the form (`register` /
+`login`); if Turnstile is unreachable, sign-ins wait rather than open up. For
+local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
+`1x0000000000000000000000000000000AA`) always pass.
 
 ## Error reporting (optional)
 

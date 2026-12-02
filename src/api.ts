@@ -128,22 +128,28 @@ async function request<T>(
 export const api = {
   // ---- Auth ----
   /** terms_version: the version the person ticked (null while consent is off). */
-  register: (email: string, password: string, terms_version: string | null) =>
+  register: (email: string, password: string, terms_version: string | null, turnstile_token: string | null) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password, ...(terms_version ? { terms_version } : {}) }),
+      body: JSON.stringify({
+        email,
+        password,
+        ...(terms_version ? { terms_version } : {}),
+        ...(turnstile_token ? { turnstile_token } : {}),
+      }),
     }),
-  /** Which Terms version registration asks for; null while consent is off. */
-  termsVersion: () => request<{ version: string | null }>("/api/auth/terms"),
+  /** What the sign-in forms need; each null when that feature is off. */
+  authConfig: () =>
+    request<{ terms_version: string | null; turnstile_site_key: string | null }>("/api/auth/config"),
   acceptTerms: (version: string) =>
     request<{ user: User }>("/api/account/terms", {
       method: "POST",
       body: JSON.stringify({ version }),
     }),
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, turnstile_token: string | null) =>
     request<{ user: User }>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...(turnstile_token ? { turnstile_token } : {}) }),
     }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: User }>("/api/auth/me"),

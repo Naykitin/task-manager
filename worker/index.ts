@@ -135,7 +135,7 @@ async function route(
     if (b === "register" && method === "POST") return authRoutes.register(req, env);
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
     if (b === "logout" && method === "POST") return authRoutes.logout();
-    if (b === "terms" && !c && method === "GET") return authRoutes.terms(env);
+    if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
       return authRoutes.me(actorId, env);
