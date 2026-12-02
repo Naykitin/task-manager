@@ -25,6 +25,10 @@ export interface Env {
    * "2027-01-15"). Unset: consent is off. See worker/lib/terms.ts.
    */
   TERMS_VERSION?: string;
+  /** Turnstile widget key (wrangler.jsonc vars, public). Needs TURNSTILE_SECRET too. */
+  TURNSTILE_SITE_KEY?: string;
+  /** Turnstile secret (wrangler secret). Unset: the bot check is off. See lib/turnstile.ts. */
+  TURNSTILE_SECRET?: string;
   /** "production" or "staging" (wrangler.jsonc vars). */
   SENTRY_ENVIRONMENT?: string;
   /** Private EU R2 bucket for the daily D1 backup (worker/lib/backup.ts); optional. */

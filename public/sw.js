@@ -23,9 +23,15 @@ self.addEventListener("activate", (event) => {
 });
 
 // A fetch listener is required by browsers to trigger the PWA install prompt.
-// Dynamic API requests and non-GET requests bypass the worker completely.
+// Dynamic API requests, non-GET requests and other sites (Turnstile, Sentry)
+// bypass the worker completely: its fetch() would fall under the worker's own
+// CSP connect-src and fail for third-party scripts.
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || event.request.url.includes("/api/")) {
+  if (
+    event.request.method !== "GET" ||
+    event.request.url.includes("/api/") ||
+    new URL(event.request.url).origin !== self.location.origin
+  ) {
     return;
   }
 

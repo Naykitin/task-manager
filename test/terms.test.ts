@@ -23,9 +23,9 @@ async function userCount(email: string): Promise<number> {
 
 describe("terms version", () => {
   it("is public, so the sign-up form knows what to ask", async () => {
-    const r = await api("/api/auth/terms");
+    const r = await api("/api/auth/config");
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ version: TERMS });
+    expect(r.body.terms_version).toBe(TERMS);
   });
 
   it("consent is off while TERMS_VERSION is unset (until the texts are published)", () => {

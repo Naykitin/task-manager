@@ -3,6 +3,7 @@ import { useAuth } from "../auth.tsx";
 import { api, ApiError } from "../api.ts";
 import { PRIVACY_URL, TERMS_URL } from "../legal.ts";
 import { PasswordInput } from "./PasswordInput.tsx";
+import { TurnstileWidget } from "./TurnstileWidget.tsx";
 
 export function AuthPage() {
   const { login, register } = useAuth();
@@ -11,25 +12,31 @@ export function AuthPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The Terms version the server asks for (null: consent is off).
+  // From the server: the Terms version to accept and the Turnstile site key
+  // (null when that feature is off).
   const [termsVersion, setTermsVersion] = useState<string | null>(null);
+  const [siteKey, setSiteKey] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  // Bumped after every attempt: a Turnstile token works only once.
+  const [resetKey, setResetKey] = useState(0);
 
   useEffect(() => {
-    if (mode !== "register") return;
     let live = true;
     api
-      .termsVersion()
-      .then(({ version }) => {
-        if (live) setTermsVersion(version);
+      .authConfig()
+      .then((c) => {
+        if (!live) return;
+        setTermsVersion(c.terms_version);
+        setSiteKey(c.turnstile_site_key);
       })
       .catch(() => {
-        /* the server still checks; a missing version shows its error on submit */
+        /* the server still checks; a missing value shows its error on submit */
       });
     return () => {
       live = false;
     };
-  }, [mode]);
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,11 +44,12 @@ export function AuthPage() {
     setBusy(true);
     try {
       if (mode === "login") {
-        await login(email, password);
+        await login(email, password, token);
       } else {
-        await register(email, password, termsVersion && accepted ? termsVersion : null);
+        await register(email, password, termsVersion && accepted ? termsVersion : null, token);
       }
     } catch (err) {
+      setResetKey((k) => k + 1);
       setError(
         err instanceof ApiError ? err.message : "Something went wrong",
       );
@@ -109,9 +117,13 @@ export function AuthPage() {
           </label>
         )}
 
+        {siteKey && (
+          <TurnstileWidget siteKey={siteKey} action={mode} resetKey={resetKey} onToken={setToken} />
+        )}
+
         {error && <div className="auth-error">{error}</div>}
 
-        <button className="btn primary block" type="submit" disabled={busy}>
+        <button className="btn primary block" type="submit" disabled={busy || (Boolean(siteKey) && !token)}>
           {busy
             ? "Please wait…"
             : mode === "login"
