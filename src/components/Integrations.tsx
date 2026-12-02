@@ -158,7 +158,7 @@ export function Integrations() {
     <div className="integrations">
       {error && <div className="banner-error">{error}</div>}
 
-      <ConnectAI origin={origin} newKey={newKey} isViewer={isViewer} />
+      <ConnectAI origin={origin} newKey={newKey} isViewer={isViewer} onConnected={() => void load()} />
 
       <section className="int-card">
         <h2>API keys</h2>

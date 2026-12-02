@@ -501,12 +501,19 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
 // ---- Token endpoint --------------------------------------------------------
 
-async function issueTokens(env: Env, userId: string, clientId: string, scopes: string): Promise<Response> {
+/** `grantedAt`: when the person signed in for this grant (kept across refreshes). */
+async function issueTokens(
+  env: Env,
+  userId: string,
+  clientId: string,
+  scopes: string,
+  grantedAt: string,
+): Promise<Response> {
   const access = randomToken("tmo_");
   const refresh = randomToken("tmr_");
   await env.DB.prepare(
-    `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       newId(),
@@ -517,6 +524,7 @@ async function issueTokens(env: Env, userId: string, clientId: string, scopes: s
       scopes,
       new Date(Date.now() + ACCESS_TTL_S * 1000).toISOString(),
       new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
+      grantedAt,
     )
     .run();
   return oauthJson({
@@ -580,18 +588,26 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
-    return issueTokens(env, row.user_id, row.client_id, row.scopes);
+    return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }
 
   if (grant === "refresh_token") {
     const refresh = params.get("refresh_token") ?? "";
     if (!refresh.startsWith("tmr_")) return oauthError("invalid_grant", "Invalid refresh token");
     const row = await env.DB.prepare(
-      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at
+      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at, COALESCE(granted_at, created_at) AS granted_at
          FROM oauth_tokens WHERE refresh_hash = ?`,
     )
       .bind(await sha256Hex(refresh))
-      .first<{ id: string; client_id: string; user_id: string; scopes: string; refresh_expires_at: string; revoked_at: string | null }>();
+      .first<{
+        id: string;
+        client_id: string;
+        user_id: string;
+        scopes: string;
+        refresh_expires_at: string;
+        revoked_at: string | null;
+        granted_at: string;
+      }>();
     if (!row) return oauthError("invalid_grant", "Invalid refresh token");
     if (row.revoked_at) {
       // Reuse of a rotated token: assume theft, kill the whole grant.
@@ -611,7 +627,7 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
       .bind(now, row.id)
       .run();
     if (!res.meta.changes) return oauthError("invalid_grant", "Refresh token was already used");
-    return issueTokens(env, row.user_id, row.client_id, row.scopes);
+    return issueTokens(env, row.user_id, row.client_id, row.scopes, row.granted_at);
   }
 
   return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");

@@ -9,13 +9,15 @@ export async function listGrants(userId: string, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     `WITH active_tokens AS (
        SELECT t.client_id, t.scopes, t.created_at, t.last_used_at,
+              -- Sign-in time of the grant; refreshes keep it (migrations/0016).
               ROW_NUMBER() OVER (PARTITION BY t.client_id ORDER BY t.created_at DESC) AS rn,
-              MIN(t.created_at) OVER (PARTITION BY t.client_id) AS connected_at,
+              MIN(COALESCE(t.granted_at, t.created_at)) OVER (PARTITION BY t.client_id) AS connected_at,
+              MAX(COALESCE(t.granted_at, t.created_at)) OVER (PARTITION BY t.client_id) AS signed_in_at,
               MAX(t.last_used_at) OVER (PARTITION BY t.client_id) AS max_last_used
          FROM oauth_tokens t
         WHERE t.user_id = ?2 AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1
      )
-     SELECT c.client_id, c.client_name, a.scopes, a.connected_at, a.max_last_used AS last_used_at
+     SELECT c.client_id, c.client_name, a.scopes, a.connected_at, a.signed_in_at, a.max_last_used AS last_used_at
        FROM active_tokens a
        JOIN oauth_clients c ON c.client_id = a.client_id
       WHERE a.rn = 1
