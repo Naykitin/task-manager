@@ -25,7 +25,7 @@ that Claude turns into structured, reviewable tasks (**Voice Inbox**).
 - **Task steps (checklist):** every task can have an ordered list of steps. Add, rename,
   reorder (drag) and delete them in the task dialog; tick them off right on the card, which
   shows a `done/total` badge and progress bar. Requires migration `0007_task_checklist.sql`
-  on existing databases (`wrangler d1 migrations apply task-manager-db --remote`).
+  on existing databases (`wrangler d1 migrations apply task-manager-db-eu --remote`).
 - **Backup & restore of tracked time:** Timesheet page -> "Backup all time entries (CSV)"
   downloads every entry (board, column, task, start/end). "Restore from CSV" shows a
   dry-run preview first, then imports; existing entries are skipped, so it is safe to
@@ -239,10 +239,10 @@ boards, tasks and timers.
 
 1. Apply migrations:
    ```bash
-   wrangler d1 execute task-manager-db --remote --file=migrations/0003_api_keys.sql
-   wrangler d1 execute task-manager-db --remote --file=migrations/0004_oauth.sql
-   wrangler d1 execute task-manager-db --remote --file=migrations/0005_mcp_audit.sql
-   wrangler d1 execute task-manager-db --remote --file=migrations/0006_perf_and_security.sql
+   wrangler d1 execute task-manager-db-eu --remote --file=migrations/0003_api_keys.sql
+   wrangler d1 execute task-manager-db-eu --remote --file=migrations/0004_oauth.sql
+   wrangler d1 execute task-manager-db-eu --remote --file=migrations/0005_mcp_audit.sql
+   wrangler d1 execute task-manager-db-eu --remote --file=migrations/0006_perf_and_security.sql
    ```
    (For local dev: pass `--local` instead of `--remote`).
 2. Manage keys in the UI:
@@ -289,7 +289,7 @@ unaffected.
 Web connectors can't send a static header, so the Worker is also an **OAuth 2.1
 authorization server** (authorization code + PKCE S256, dynamic client
 registration, refresh-token rotation with reuse detection). Apply
-`migrations/0004_oauth.sql` (remote: `wrangler d1 execute task-manager-db --remote --file=migrations/0004_oauth.sql`)
+`migrations/0004_oauth.sql` (remote: `wrangler d1 execute task-manager-db-eu --remote --file=migrations/0004_oauth.sql`)
 and redeploy, then in the client add a custom connector with just the URL
 `https://<your-worker>/mcp`. It discovers everything via
 `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`,
@@ -317,7 +317,7 @@ cp .dev.vars.example .dev.vars
 Create the local D1 database and apply the schema:
 
 ```bash
-npm run db:local          # wrangler d1 execute task-manager-db --local --file=./schema.sql
+npm run db:local          # wrangler d1 execute task-manager-db-eu --local --file=./schema.sql
 ```
 
 Start the dev server (Vite + the Worker running in workerd):
@@ -337,12 +337,14 @@ browser).
 # a) Authenticate
 npx wrangler login
 
-# b) Create the D1 database (free tier)
-npx wrangler d1 create task-manager-db
+# b) Create the D1 database (free tier). --jurisdiction=eu keeps the data in
+#    the EU; it can only be set when the database is created.
+npx wrangler d1 create task-manager-db-eu --jurisdiction=eu
 #    -> copy the printed "database_id" into wrangler.jsonc (d1_databases[0].database_id)
+#    -> answer "no" when asked to add it to the config or to use it for local dev
 
 # c) Apply the schema to the REMOTE database
-npm run db:remote         # wrangler d1 execute task-manager-db --remote --file=./schema.sql
+npm run db:remote         # wrangler d1 execute task-manager-db-eu --remote --file=./schema.sql
 
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
@@ -407,4 +409,14 @@ apply.
 
 ## License
 
-[MIT](LICENSE) — fork it, deploy your own instance, do what you want with it.
+[GNU AGPL-3.0](LICENSE) (`AGPL-3.0-only`), starting with v1.9.0.
+
+- **v1.8.0 and earlier** were released under the MIT License, and those
+  releases stay MIT.
+- **v1.9.0 and later** are AGPL-3.0: you can use, modify and self-host it, but if
+  you run a modified version as a network service, you must offer its users the
+  complete source code of your version under the same license.
+
+Contributions: please open an issue before a pull request. Outside code can
+only be merged under a short contributor agreement (CLA), so the author keeps
+the right to relicense the project.

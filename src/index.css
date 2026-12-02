@@ -1697,6 +1697,10 @@ input[type="datetime-local"] {
   color: var(--text);
   font-weight: 600;
 }
+.settings-foot {
+  margin: 4px 2px 0;
+  font-size: .8rem;
+}
 .settings-card {
   background: var(--panel);
   border: 1px solid var(--border-soft);
