@@ -20,6 +20,7 @@ export default defineConfig({
       },
     })),
   ],
+  define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
   test: {
     include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],

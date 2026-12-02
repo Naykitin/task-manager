@@ -24,10 +24,12 @@ import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
+import * as Sentry from "@sentry/cloudflare";
+import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
 export { UserHub } from "./hub.ts";
 
-export default {
+const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     // Only /api/*, /mcp, /oauth/* and /.well-known/* reach the Worker
@@ -42,11 +44,14 @@ export default {
    * and not caught, so a failed backup shows as a failed cron run (and can
    * alert) instead of a silent success.
    */
-  async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
     const r = await runBackup(env);
     console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
   },
 } satisfies ExportedHandler<Env>;
+
+// Sentry wraps every handler; without SENTRY_DSN it does nothing.
+export default Sentry.withSentry((env: Env) => sentryOptions(env), handler);
 
 function isWorkerPath(path: string): boolean {
   return (
@@ -66,6 +71,7 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
       return await handleMcp(req, env, ctx);
     } catch (e) {
       console.error("MCP error:", e);
+      reportError(e, "mcp");
       return error(500, "Internal server error");
     }
   }
@@ -75,6 +81,7 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
   } catch (e) {
     if (e instanceof HttpError) return error(e.status, e.message);
     console.error("Unhandled error:", e);
+    reportError(e, "api");
     return error(500, "Internal server error");
   }
 }
@@ -87,6 +94,7 @@ async function health(env: Env): Promise<Response> {
     return json({ ok: true, db: "ok" }, { headers });
   } catch (e) {
     console.error("health: D1 check failed", e);
+    reportError(e, "health");
     return json({ ok: false, db: "error" }, { status: 503, headers });
   }
 }

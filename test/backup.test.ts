@@ -1,6 +1,7 @@
 // Daily D1 backup (worker/lib/backup.ts): the dump must restore into an empty
 // database, statement by statement with foreign keys enforced (as D1 imports),
 // and give back exactly the same rows.
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BACKUP_PREFIX, runBackup } from "../worker/lib/backup.ts";
@@ -108,7 +109,9 @@ describe("scheduled handler", () => {
   it("fails loudly when the bucket is not bound", async () => {
     const worker = (await import("../worker/index.ts")).default;
     const controller = { cron: "17 3 * * *", scheduledTime: Date.now(), noRetry() {} } as ScheduledController;
-    await expect(worker.scheduled(controller, { ...env, BACKUPS: undefined })).rejects.toThrow(/BACKUPS/);
+    const ctx = createExecutionContext();
+    await expect(worker.scheduled!(controller, { ...env, BACKUPS: undefined }, ctx)).rejects.toThrow(/BACKUPS/);
+    await waitOnExecutionContext(ctx);
   });
 });
 

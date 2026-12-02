@@ -1,3 +1,4 @@
+import { reportError } from "../lib/monitoring.ts";
 import type { Env } from "../env.ts";
 import { authenticateApiKey, type ApiPrincipal } from "../apikeys.ts";
 import { HttpError, newId } from "../util.ts";
@@ -216,6 +217,7 @@ async function runTool(
       return { isError: true, content: [{ type: "text", text: `Error: ${e.message}` }] };
     }
     console.error("MCP tool failure:", tool.name, e);
+    reportError(e, `mcp-tool:${tool.name}`);
     audit(env, p, tool.name, false, "internal error", ctx);
     return { isError: true, content: [{ type: "text", text: "Error: internal server error" }] };
   }
@@ -324,6 +326,7 @@ async function handleMessage(
       return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: e.message } };
     }
     console.error("MCP error:", e);
+    reportError(e, "mcp-rpc");
     return { jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: "Internal error" } };
   }
 }
