@@ -2423,3 +2423,11 @@ input[type="datetime-local"] {
 .int-status { display: flex; gap: .5rem; align-items: center; padding: .5rem .7rem; border-radius: 8px; background: var(--bg-elev); border: 1px solid var(--border); }
 .int-status.ok { border-color: var(--emerald); }
 .spinner.sm { width: 14px; height: 14px; border-width: 2px; flex: none; }
+
+/* First-run welcome (Welcome.tsx) */
+.welcome { max-width: 560px; }
+.welcome h2 { margin: 0 0 .5rem; }
+.welcome-sub { margin: 1rem 0 .3rem; font-size: .95rem; }
+.welcome-progress { margin: 0 0 .4rem; }
+.welcome-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+.welcome .int-code { max-height: 220px; overflow: auto; }

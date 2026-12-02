@@ -136,7 +136,7 @@ function seen(grants: OAuthGrant[]): Map<string, string> {
  * After the prompt is copied, polls the connected apps until a client signs
  * in (a new app, or a new sign-in of a known one) or the time runs out.
  */
-function useConnectionWatch(onConnected: () => void) {
+export function useConnectionWatch(onConnected: () => void) {
   const [watch, setWatch] = useState<Watch>({ state: "idle" });
   const baseline = useRef<Map<string, string> | null>(null);
   const done = useRef(onConnected);
@@ -197,7 +197,7 @@ function useConnectionWatch(onConnected: () => void) {
 }
 
 /** The setup prompt: one big copy button, the text behind a disclosure. */
-function SetupPrompt({ text, onCopied }: { text: string; onCopied: () => void }) {
+export function SetupPrompt({ text, onCopied }: { text: string; onCopied: () => void }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   const [open, setOpen] = useState(false);
@@ -253,7 +253,7 @@ function SetupPrompt({ text, onCopied }: { text: string; onCopied: () => void })
   );
 }
 
-function WatchStatus({ watch, onRetry }: { watch: Watch; onRetry: () => void }) {
+export function WatchStatus({ watch, onRetry }: { watch: Watch; onRetry: () => void }) {
   if (watch.state === "idle") return null;
   if (watch.state === "connected") {
     return (
