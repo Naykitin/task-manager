@@ -74,16 +74,18 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password }` |
-| POST | `/api/auth/login` | `{ email, password }` |
+| POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
+| GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key }` for the sign-in forms; each `null` when that feature is off |
+| POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids` |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
 | DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
 | GET  | `/api/account/export` | JSON download of the caller's data: the whole account for the owner, own profile/settings/time/keys for a member or viewer. Never includes password hashes, key hashes, tokens or the encrypted Anthropic key |
 | GET  | `/api/account/deletion-summary` | what deletion removes: owner `{ scope: "account", boards, tasks, time_entries, clients, members }`, others `{ scope: "login", time_entries }` |
+| POST | `/api/account/terms` | `{ version }`: the caller accepts the current Terms (any role); recorded with the time |
 | POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
 | GET  | `/api/boards` | list boards |
@@ -429,6 +431,39 @@ apply.
   account (each account only sees its own data; registration only creates
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
+
+## Operator CLI
+
+`scripts/admin` runs `wrangler d1 execute` with your own Cloudflare login; there
+is no admin endpoint on the internet. Pick the database explicitly:
+
+```sh
+npm run admin -- find someone@example.com --prod    # ids, dates, counts; never content
+npm run admin -- stats --prod                        # accounts, new/active, deletions, weekly sign-ups
+npm run admin -- delete someone@example.com --prod   # deletion on request (asks to type the email)
+npm run admin -- log --prod                          # last operator actions
+```
+
+`--local` and `--staging` work the same. `delete` runs the app's own deletion
+code (an owner's whole account, or one member/viewer login), recorded as SQL;
+`test/admin.test.ts` checks it does exactly what the app does. Each `find` and
+`delete` is written to `admin_audit` (ids only). Needs Node 24+.
+
+## Bot check (optional)
+
+Cloudflare Turnstile guards registration and password sign-in (the app and the
+OAuth sign-in form for MCP clients). Off unless both are set:
+
+1. Cloudflare dashboard → Turnstile → Add widget, mode **Managed**, hostnames:
+   the Worker's (and staging's) hostname.
+2. `"TURNSTILE_SITE_KEY": "<site key>"` in `vars` in `wrangler.jsonc` (public;
+   under `env.staging.vars` for staging).
+3. `npx wrangler secret put TURNSTILE_SECRET` (and `--env staging`).
+
+Tokens are verified server-side for the hostname and the form (`register` /
+`login`); if Turnstile is unreachable, sign-ins wait rather than open up. For
+local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
+`1x0000000000000000000000000000000AA`) always pass.
 
 ## Error reporting (optional)
 

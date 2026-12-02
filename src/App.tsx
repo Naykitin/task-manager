@@ -3,6 +3,8 @@ import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
+import { TermsGate } from "./components/TermsGate.tsx";
+import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Timesheet } from "./components/Timesheet.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
@@ -45,6 +47,7 @@ export function App() {
   }
 
   if (!user) return <AuthPage />;
+  if (user.terms_pending) return <TermsGate version={user.terms_pending} />;
 
   return (
     <StatusProvider>
@@ -124,6 +127,7 @@ export function App() {
       </main>
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
+      {user.onboarding_pending && <Welcome />}
     </div>
     </StatusProvider>
   );

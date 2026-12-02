@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- Role inside the account; NULL for an owner (migrations/0012_member_roles.sql).
   role          TEXT CHECK (role IN ('member', 'viewer')),
   -- Viewers only: 'all' boards or 'selected' clients (see viewer_clients).
-  viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected'))
+  viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected')),
+  -- Welcome steps finished or skipped; NULL = show them (migrations/0017_onboarding.sql).
+  onboarded_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -172,7 +174,9 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   refresh_expires_at TEXT NOT NULL,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   last_used_at       TEXT,
-  revoked_at         TEXT
+  revoked_at         TEXT,
+  -- Sign-in time of the grant, kept across refreshes (migrations/0016).
+  granted_at         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id);
 
@@ -286,4 +290,22 @@ CREATE INDEX IF NOT EXISTS idx_pomodoro_done_user ON pomodoro_done(user_id, comp
 CREATE TABLE IF NOT EXISTS deleted_accounts (
   id         TEXT PRIMARY KEY,
   deleted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+-- Accepted versions of the Terms and Privacy Policy, per login
+-- (migrations/0014_terms_acceptances.sql).
+CREATE TABLE IF NOT EXISTS terms_acceptances (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version     TEXT NOT NULL,
+  accepted_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, version)
+);
+
+-- Operator actions from scripts/admin (migrations/0015_admin_audit.sql). Ids only.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  action    TEXT NOT NULL,
+  target_id TEXT,
+  detail    TEXT
 );

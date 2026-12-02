@@ -10,6 +10,8 @@ import {
 import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { HttpError, newId } from "./util.ts";
+import { pendingTerms } from "./lib/terms.ts";
+import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, clientIp } from "./ratelimit.ts";
 
 // ---------------------------------------------------------------------------
@@ -230,7 +232,7 @@ h1{font-size:1.3rem}.box{border:1px solid #8884;border-radius:10px;padding:1rem 
 label{display:block;margin:.6rem 0 .2rem}input[type=email],input[type=password]{width:100%;padding:.55rem;box-sizing:border-box}
 .scope{display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0}.muted{opacity:.7;font-size:.9rem}
 .err{color:#c0392b}.row{display:flex;gap:.6rem;margin-top:1rem}button{padding:.6rem 1.1rem;font-size:1rem;cursor:pointer}
-button.primary{font-weight:600}code{word-break:break-all}
+button.primary{font-weight:600}code{word-break:break-all}.cf-turnstile{margin-top:.8rem}
 </style></head><body>${body}</body></html>`;
   return new Response(page, {
     status,
@@ -325,9 +327,13 @@ function consentPage(opts: {
   requestToken: string;
   requested: Scope[];
   user: { email: string } | null;
+  /** Turnstile site key: shows the bot check with the password form. */
+  turnstileKey: string | null;
   error?: string;
 }): Response {
-  const { client, redirectUri, requestToken, requested, user, error } = opts;
+  const { client, redirectUri, requestToken, requested, user, turnstileKey, error } = opts;
+  // The widget only goes with the password form (a signed-in user skips it).
+  const turnstile = !user && turnstileKey;
   let host = redirectUri;
   try {
     host = new URL(redirectUri).host || redirectUri;
@@ -343,7 +349,11 @@ function consentPage(opts: {
   const login = user
     ? `<p class="muted">Signed in as <strong>${esc(user.email)}</strong></p>`
     : `<label for="email">Email</label><input id="email" type="email" name="email" autocomplete="username" required>
-<label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>`;
+<label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>${
+        turnstile
+          ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login"></div>`
+          : ""
+      }`;
   return html(
     200,
     "Authorize access",
@@ -356,7 +366,14 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <div class="box">${login}</div>
 <div class="box"><strong>Permissions</strong>${scopes}</div>
 <div class="row"><button class="primary" type="submit" name="decision" value="approve">Approve</button>
-<button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>`,
+<button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>${
+      turnstile ? `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>` : ""
+    }`,
+    turnstile
+      ? {
+          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}; frame-ancestors 'none'`,
+        }
+      : {},
   );
 }
 
@@ -401,7 +418,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     st: state,
     uid: user?.id,
   });
-  return consentPage({ client, redirectUri, requestToken, requested, user });
+  return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env) });
 }
 
 async function authorizePost(req: Request, env: Env): Promise<Response> {
@@ -426,7 +443,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
   let requested = requestedScopes(authz.sc);
   const rerender = async (error: string) =>
-    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), error });
+    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), turnstileKey: turnstileSiteKey(env), error });
 
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
@@ -440,6 +457,11 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   } else {
     const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
     const password = String(form.get("password") ?? "").slice(0, 200);
+    try {
+      await requireTurnstile(env, req, form.get("cf-turnstile-response"), "login");
+    } catch (e) {
+      return rerender(e instanceof HttpError ? e.message : "Verification failed. Please try again.");
+    }
     const row = email
       ? await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?")
           .bind(email)
@@ -449,6 +471,11 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     if (!row || !ok) return rerender("Invalid email or password.");
     userId = row.id;
     cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env)) };
+  }
+
+  // No new MCP access before the login has accepted the current Terms.
+  if (await pendingTerms(env, userId)) {
+    return rerender("Open the app and accept the Terms of Service first, then try again.");
   }
 
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");
@@ -474,12 +501,19 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
 // ---- Token endpoint --------------------------------------------------------
 
-async function issueTokens(env: Env, userId: string, clientId: string, scopes: string): Promise<Response> {
+/** `grantedAt`: when the person signed in for this grant (kept across refreshes). */
+async function issueTokens(
+  env: Env,
+  userId: string,
+  clientId: string,
+  scopes: string,
+  grantedAt: string,
+): Promise<Response> {
   const access = randomToken("tmo_");
   const refresh = randomToken("tmr_");
   await env.DB.prepare(
-    `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       newId(),
@@ -490,6 +524,7 @@ async function issueTokens(env: Env, userId: string, clientId: string, scopes: s
       scopes,
       new Date(Date.now() + ACCESS_TTL_S * 1000).toISOString(),
       new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
+      grantedAt,
     )
     .run();
   return oauthJson({
@@ -553,18 +588,26 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
-    return issueTokens(env, row.user_id, row.client_id, row.scopes);
+    return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }
 
   if (grant === "refresh_token") {
     const refresh = params.get("refresh_token") ?? "";
     if (!refresh.startsWith("tmr_")) return oauthError("invalid_grant", "Invalid refresh token");
     const row = await env.DB.prepare(
-      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at
+      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at, COALESCE(granted_at, created_at) AS granted_at
          FROM oauth_tokens WHERE refresh_hash = ?`,
     )
       .bind(await sha256Hex(refresh))
-      .first<{ id: string; client_id: string; user_id: string; scopes: string; refresh_expires_at: string; revoked_at: string | null }>();
+      .first<{
+        id: string;
+        client_id: string;
+        user_id: string;
+        scopes: string;
+        refresh_expires_at: string;
+        revoked_at: string | null;
+        granted_at: string;
+      }>();
     if (!row) return oauthError("invalid_grant", "Invalid refresh token");
     if (row.revoked_at) {
       // Reuse of a rotated token: assume theft, kill the whole grant.
@@ -584,7 +627,7 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
       .bind(now, row.id)
       .run();
     if (!res.meta.changes) return oauthError("invalid_grant", "Refresh token was already used");
-    return issueTokens(env, row.user_id, row.client_id, row.scopes);
+    return issueTokens(env, row.user_id, row.client_id, row.scopes, row.granted_at);
   }
 
   return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");

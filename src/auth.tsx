@@ -17,8 +17,16 @@ interface AuthState {
   /** Short message shown after the role or visibility changed under the user. */
   notice: string | null;
   dismissNotice: () => void;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, turnstileToken: string | null) => Promise<void>;
+  register: (
+    email: string,
+    password: string,
+    termsVersion: string | null,
+    turnstileToken: string | null,
+  ) => Promise<void>;
+  acceptTerms: (version: string) => Promise<void>;
+  /** Marks the welcome steps done (finished or skipped). */
+  finishOnboarding: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -31,6 +39,7 @@ function permissionKey(u: User): string {
     u.can_see_money,
     u.viewer_scope ?? null,
     [...(u.client_ids ?? [])].sort(),
+    u.terms_pending ?? null,
   ]);
 }
 
@@ -92,18 +101,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(id);
   }, [notice]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { user } = await api.login(email, password);
+  const login = useCallback(async (email: string, password: string, turnstileToken: string | null) => {
+    const { user } = await api.login(email, password, turnstileToken);
     setUser(user);
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string) => {
-      const { user } = await api.register(email, password);
+    async (email: string, password: string, termsVersion: string | null, turnstileToken: string | null) => {
+      const { user } = await api.register(email, password, termsVersion, turnstileToken);
       setUser(user);
     },
     [],
   );
+
+  const finishOnboarding = useCallback(async () => {
+    const { user } = await api.finishOnboarding();
+    setUser(user);
+  }, []);
+
+  const acceptTerms = useCallback(async (version: string) => {
+    const { user } = await api.acceptTerms(version);
+    setUser(user);
+  }, []);
 
   const logout = useCallback(async () => {
     await api.logout();
@@ -113,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, logout }}
+      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout }}
     >
       {children}
     </AuthContext.Provider>

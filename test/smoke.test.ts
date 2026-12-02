@@ -9,7 +9,7 @@ describe("smoke", () => {
       new Request(`${BASE}/api/auth/register`, {
         method: "POST",
         headers: { "content-type": "application/json", Origin: BASE, "cf-connecting-ip": "10.0.0.1" },
-        body: JSON.stringify({ email: "smoke@example.test", password: "correct horse battery" }),
+        body: JSON.stringify({ email: "smoke@example.test", password: "correct horse battery", terms_version: "test-terms-1" }),
       }),
     );
     expect(res.status).toBe(201);

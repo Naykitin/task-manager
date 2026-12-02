@@ -1,6 +1,6 @@
 {
   "name": "task-manager",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -17,7 +17,8 @@
     "cf-typegen": "wrangler types",
     "db:local": "wrangler d1 execute task-manager-db-eu --local --file=./schema.sql",
     "db:remote": "wrangler d1 execute task-manager-db-eu --remote --file=./schema.sql",
-    "mcp:bridge": "node scripts/mcp-stdio-bridge.mjs"
+    "mcp:bridge": "node scripts/mcp-stdio-bridge.mjs",
+    "admin": "node --experimental-transform-types --no-warnings scripts/admin/cli.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

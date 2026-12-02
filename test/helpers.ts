@@ -63,6 +63,9 @@ export interface Session {
 
 const PASSWORD = "correct horse battery staple";
 
+/** TERMS_VERSION in vitest.config.ts: consent is on in tests, as it will be in production. */
+export const TERMS = "test-terms-1";
+
 function cookieFrom(res: ApiResult): string {
   const raw = res.headers.get("set-cookie");
   if (!raw) throw new Error("no session cookie in response");
@@ -70,7 +73,7 @@ function cookieFrom(res: ApiResult): string {
 }
 
 export async function register(email: string): Promise<Session> {
-  const r = await api("/api/auth/register", { method: "POST", body: { email, password: PASSWORD } });
+  const r = await api("/api/auth/register", { method: "POST", body: { email, password: PASSWORD, terms_version: TERMS } });
   if (r.status !== 201) throw new Error(`register ${email} -> ${r.status}: ${r.text}`);
   return { id: r.body.user.id, email, cookie: cookieFrom(r) };
 }
@@ -94,7 +97,10 @@ export async function addMember(
     if (viewer.clientIds) body.client_ids = viewer.clientIds;
   }
   await ok("/api/account/members", { method: "POST", as: owner, body });
-  return login(email);
+  const session = await login(email);
+  // A new login is asked to accept the Terms first, like in the app.
+  await ok("/api/account/terms", { method: "POST", as: session, body: { version: TERMS } });
+  return session;
 }
 
 /** Everything one account owns, created through the real API where possible. */

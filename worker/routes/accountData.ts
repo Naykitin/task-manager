@@ -35,10 +35,15 @@ async function exportWholeAccount(env: Env, accountId: string) {
   return {
     users: await rows(
       env,
-      `SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    terms_acceptances: await rows(
+      env,
+      `SELECT user_id, version, accepted_at FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY accepted_at`,
+      a,
+    ),
     clients: await rows(
       env,
       "SELECT id, name, color, is_personal, rate_minor, currency, archived_at, created_at FROM clients WHERE user_id = ?1 ORDER BY created_at",
@@ -111,8 +116,13 @@ async function exportOwnLogin(env: Env, who: Identity) {
   const me = who.actorId;
   const vis = visibleBoards(who, "b");
   return redactMoney(who, {
-    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id = ?1", me),
+    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id = ?1", me),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
+    terms_acceptances: await rows(
+      env,
+      "SELECT version, accepted_at FROM terms_acceptances WHERE user_id = ?1 ORDER BY accepted_at",
+      me,
+    ),
     // The hours are the caller's own data; the task title only when the caller
     // can still see the board (a viewer may have been narrowed since).
     time_entries: await rows(
@@ -209,6 +219,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     purgeOldDeletedIds(env, now),
     env.DB.prepare(`INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) SELECT id, ?2 FROM (${ACCOUNT_USERS})`).bind(
       accountId,

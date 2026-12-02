@@ -11,6 +11,8 @@ import {
   type IdentityRow,
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
+import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -19,8 +21,26 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const DUMMY_PASSWORD_HASH =
   "pbkdf2$100000$AQIDBAUGBwgJCgsMDQ4PEA==$AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=";
 
-/** Seed a fresh account with one default board + To Do / In Progress / Done. */
-async function createDefaultBoard(env: Env, userId: string): Promise<void> {
+/** The first task of a new account: a checklist that walks through the app. */
+export const GETTING_STARTED = {
+  title: "Getting started",
+  description:
+    "A quick tour. Tick the steps as you go, then delete this task (or keep it as an example).",
+  steps: [
+    "Create a task with + Add task in any column",
+    "Start the timer on a task (the play button on its card)",
+    "Drag a task to In Progress",
+    "Connect your AI assistant: Settings → Integrations → Copy setup prompt",
+    "Add a client with an hourly rate: Settings → Clients",
+    "See your hours in Timesheet",
+  ],
+};
+
+/**
+ * Statements that seed a fresh account with one default board (To Do / In Progress / Done)
+ * and the Getting started task in To Do.
+ */
+function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[] {
   const boardId = newId();
   const stmts = [
     env.DB.prepare(
@@ -28,14 +48,34 @@ async function createDefaultBoard(env: Env, userId: string): Promise<void> {
     ).bind(boardId, userId, "My Board"),
   ];
   const cols = ["To Do", "In Progress", "Done"];
+  const colIds = cols.map(() => newId());
   cols.forEach((name, i) => {
     stmts.push(
       env.DB.prepare(
         "INSERT INTO columns (id, board_id, name, position) VALUES (?, ?, ?, ?)",
-      ).bind(newId(), boardId, name, i),
+      ).bind(colIds[i], boardId, name, i),
     );
   });
-  await env.DB.batch(stmts);
+  const taskId = newId();
+  stmts.push(
+    env.DB.prepare("INSERT INTO tasks (id, column_id, title, description, position) VALUES (?, ?, ?, ?, 0)").bind(
+      taskId,
+      colIds[0],
+      GETTING_STARTED.title,
+      GETTING_STARTED.description,
+    ),
+  );
+  GETTING_STARTED.steps.forEach((text, i) => {
+    stmts.push(
+      env.DB.prepare("INSERT INTO task_checklist_items (id, task_id, text, position) VALUES (?, ?, ?, ?)").bind(
+        newId(),
+        taskId,
+        text,
+        i,
+      ),
+    );
+  });
+  return stmts;
 }
 
 interface UserRow extends IdentityRow {
@@ -43,6 +83,7 @@ interface UserRow extends IdentityRow {
   email: string;
   created_at: string;
   owner_email: string | null;
+  onboarded_at: string | null;
 }
 
 /** The user as the client sees it: role, whether money is visible, viewer scope. */
@@ -56,6 +97,9 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
     account_email: row.account_id ? row.owner_email : null,
     can_see_money: who.seesMoney,
   };
+  if (!row.onboarded_at) user.onboarding_pending = true;
+  const pending = await pendingTerms(env, row.id);
+  if (pending) user.terms_pending = pending;
   if (who.role === "viewer") {
     user.viewer_scope = who.viewerScope ?? "selected";
     if (user.viewer_scope === "selected") {
@@ -70,7 +114,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   return user;
 }
 
-const USER_SELECT = `SELECT u.id, u.email, u.created_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
+const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id`;
 
 /** The user plus their role, read from the database (never from the JWT). */
@@ -84,6 +128,9 @@ export async function register(req: Request, env: Env): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
+    /** The version of the Terms the person saw and ticked (see lib/terms.ts). */
+    terms_version?: string;
+    turnstile_token?: string;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
@@ -92,6 +139,9 @@ export async function register(req: Request, env: Env): Promise<Response> {
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
   }
+  const termsVersion = requireTermsConsent(env, body.terms_version);
+  // Before the email lookup: bots learn nothing about which emails exist.
+  await requireTurnstile(env, req, body.turnstile_token, "register");
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
     .bind(email)
@@ -102,13 +152,14 @@ export async function register(req: Request, env: Env): Promise<Response> {
 
   const id = newId();
   const passwordHash = await hashPassword(password);
-  await env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
-  )
-    .bind(id, email, passwordHash)
-    .run();
+  // One batch: the user, the proof of consent and the starter board all exist,
+  // or none does (a retry then works instead of answering "email taken").
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
+    ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+    ...defaultBoardStatements(env, id),
+  ]);
 
-  await createDefaultBoard(env, id);
 
   const user: User = { ...(await loadUser(env, id)) };
 
@@ -120,12 +171,14 @@ export async function register(req: Request, env: Env): Promise<Response> {
 }
 
 export async function login(req: Request, env: Env): Promise<Response> {
-  const body = await readJson<{ email?: string; password?: string }>(req);
+  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { max: 200 });
+  // Before the password hash: no PBKDF2 work for bots.
+  await requireTurnstile(env, req, body.turnstile_token, "login");
 
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.password_hash, u.created_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
+    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id
       WHERE u.email = ?`,
   )
@@ -158,5 +211,30 @@ export function logout(): Response {
 }
 
 export async function me(userId: string, env: Env): Promise<Response> {
+  return json({ user: await loadUser(env, userId) });
+}
+
+/**
+ * Public settings the sign-in and sign-up forms need: the Terms version to
+ * accept and the Turnstile site key (each null when that feature is off).
+ */
+export function authConfig(env: Env): Response {
+  return json({ terms_version: currentTermsVersion(env), turnstile_site_key: turnstileSiteKey(env) });
+}
+
+/** The signed-in login accepts the current Terms (any role, including viewers). */
+export async function acceptTerms(req: Request, userId: string, env: Env): Promise<Response> {
+  const body = await readJson<{ version?: string }>(req);
+  const version = requireTermsConsent(env, body.version);
+  if (!version) throw new HttpError(409, "There are no terms to accept");
+  await recordAcceptance(env, userId, version).run();
+  return json({ user: await loadUser(env, userId) });
+}
+
+/** The signed-in login finished or skipped the welcome steps (any role). */
+export async function finishOnboarding(userId: string, env: Env): Promise<Response> {
+  await env.DB.prepare("UPDATE users SET onboarded_at = ? WHERE id = ? AND onboarded_at IS NULL")
+    .bind(new Date().toISOString(), userId)
+    .run();
   return json({ user: await loadUser(env, userId) });
 }

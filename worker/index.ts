@@ -24,6 +24,10 @@ import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
+import { pendingTerms } from "./lib/terms.ts";
+
+/** Routes a signed-in login may use before accepting the current Terms. */
+const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
 import * as Sentry from "@sentry/cloudflare";
 import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
@@ -131,6 +135,7 @@ async function route(
     if (b === "register" && method === "POST") return authRoutes.register(req, env);
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
     if (b === "logout" && method === "POST") return authRoutes.logout();
+    if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
       return authRoutes.me(actorId, env);
@@ -140,6 +145,13 @@ async function route(
   // Everything below requires authentication.
   // actorId = who is signed in; accountId = whose data it is (the owner).
   const who = await requireAuth(req, env);
+
+  // Until this login accepts the current Terms, only accepting, leaving with
+  // its data (export, deletion) and live sync are open. The app shows the
+  // Terms screen; this stops the API being used around it.
+  if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && (await pendingTerms(env, who.actorId))) {
+    return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
+  }
 
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
@@ -286,6 +298,12 @@ async function authedRoute(
   if (a === "account" && b === "members" && c && !d) {
     if (method === "PATCH") return members.updateMember(req, c, who, env);
     if (method === "DELETE") return members.deleteMember(c, who, env);
+  }
+  if (a === "account" && b === "onboarding" && !c && method === "POST") {
+    return authRoutes.finishOnboarding(actorId, env);
+  }
+  if (a === "account" && b === "terms" && !c && method === "POST") {
+    return authRoutes.acceptTerms(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
