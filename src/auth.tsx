@@ -25,6 +25,8 @@ interface AuthState {
     turnstileToken: string | null,
   ) => Promise<void>;
   acceptTerms: (version: string) => Promise<void>;
+  /** Marks the welcome steps done (finished or skipped). */
+  finishOnboarding: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -112,6 +114,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const finishOnboarding = useCallback(async () => {
+    const { user } = await api.finishOnboarding();
+    setUser(user);
+  }, []);
+
   const acceptTerms = useCallback(async (version: string) => {
     const { user } = await api.acceptTerms(version);
     setUser(user);
@@ -125,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, logout }}
+      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout }}
     >
       {children}
     </AuthContext.Provider>

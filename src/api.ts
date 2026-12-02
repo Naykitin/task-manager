@@ -141,6 +141,7 @@ export const api = {
   /** What the sign-in forms need; each null when that feature is off. */
   authConfig: () =>
     request<{ terms_version: string | null; turnstile_site_key: string | null }>("/api/auth/config"),
+  finishOnboarding: () => request<{ user: User }>("/api/account/onboarding", { method: "POST", body: "{}" }),
   acceptTerms: (version: string) =>
     request<{ user: User }>("/api/account/terms", {
       method: "POST",

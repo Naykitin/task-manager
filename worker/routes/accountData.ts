@@ -35,7 +35,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
   return {
     users: await rows(
       env,
-      `SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
@@ -116,7 +116,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
   const me = who.actorId;
   const vis = visibleBoards(who, "b");
   return redactMoney(who, {
-    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id = ?1", me),
+    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id = ?1", me),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
     terms_acceptances: await rows(
       env,

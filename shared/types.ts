@@ -24,6 +24,8 @@ export interface User {
    * the app asks before anything else (POST /api/account/terms). Absent: nothing to do.
    */
   terms_pending?: string;
+  /** True until this login finishes or skips the welcome steps (POST /api/account/onboarding). */
+  onboarding_pending?: boolean;
 }
 
 /** A login added by the account owner (GET /api/account/members). */

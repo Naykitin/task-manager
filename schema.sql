@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- Role inside the account; NULL for an owner (migrations/0012_member_roles.sql).
   role          TEXT CHECK (role IN ('member', 'viewer')),
   -- Viewers only: 'all' boards or 'selected' clients (see viewer_clients).
-  viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected'))
+  viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected')),
+  -- Welcome steps finished or skipped; NULL = show them (migrations/0017_onboarding.sql).
+  onboarded_at  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 

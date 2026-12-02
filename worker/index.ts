@@ -299,6 +299,9 @@ async function authedRoute(
     if (method === "PATCH") return members.updateMember(req, c, who, env);
     if (method === "DELETE") return members.deleteMember(c, who, env);
   }
+  if (a === "account" && b === "onboarding" && !c && method === "POST") {
+    return authRoutes.finishOnboarding(actorId, env);
+  }
   if (a === "account" && b === "terms" && !c && method === "POST") {
     return authRoutes.acceptTerms(req, actorId, env);
   }
