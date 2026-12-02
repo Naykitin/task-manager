@@ -432,6 +432,23 @@ apply.
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
 
+## Operator CLI
+
+`scripts/admin` runs `wrangler d1 execute` with your own Cloudflare login; there
+is no admin endpoint on the internet. Pick the database explicitly:
+
+```sh
+npm run admin -- find someone@example.com --prod    # ids, dates, counts; never content
+npm run admin -- stats --prod                        # accounts, new/active, deletions, weekly sign-ups
+npm run admin -- delete someone@example.com --prod   # deletion on request (asks to type the email)
+npm run admin -- log --prod                          # last operator actions
+```
+
+`--local` and `--staging` work the same. `delete` runs the app's own deletion
+code (an owner's whole account, or one member/viewer login), recorded as SQL;
+`test/admin.test.ts` checks it does exactly what the app does. Each `find` and
+`delete` is written to `admin_audit` (ids only). Needs Node 24+.
+
 ## Bot check (optional)
 
 Cloudflare Turnstile guards registration and password sign-in (the app and the

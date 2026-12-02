@@ -296,3 +296,12 @@ CREATE TABLE IF NOT EXISTS terms_acceptances (
   accepted_at TEXT NOT NULL,
   PRIMARY KEY (user_id, version)
 );
+
+-- Operator actions from scripts/admin (migrations/0015_admin_audit.sql). Ids only.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  action    TEXT NOT NULL,
+  target_id TEXT,
+  detail    TEXT
+);

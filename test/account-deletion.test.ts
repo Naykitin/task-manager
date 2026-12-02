@@ -27,6 +27,7 @@ import {
  * deleteWholeAccount() (and removeMemberLogin() if it holds per-login data),
  * to the export allowlists, and then here. */
 const KNOWN_TABLES = [
+  "admin_audit",
   "api_keys",
   "boards",
   "clients",
@@ -50,8 +51,9 @@ const KNOWN_TABLES = [
   "voice_notes",
 ];
 
-/** Not user data: app-level registrations (e.g. "Claude") and the deletion log. */
-const NOT_ACCOUNT_DATA = new Set(["deleted_accounts", "oauth_clients", "d1_migrations"]);
+/** Not user data: app-level registrations (e.g. "Claude"), the deletion log and
+ * the operator log (ids only). */
+const NOT_ACCOUNT_DATA = new Set(["admin_audit", "deleted_accounts", "oauth_clients", "d1_migrations"]);
 
 async function tables(): Promise<string[]> {
   const { results } = await env.DB.prepare(
