@@ -83,7 +83,9 @@
         { "name": "AUTH_LIMITER", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
         { "name": "MCP_LIMITER", "namespace_id": "2102", "simple": { "limit": 120, "period": 60 } }
       ],
-      "vars": { "SENTRY_ENVIRONMENT": "staging" }
+      // TERMS_VERSION on staging only, to try the consent flow before the texts
+      // exist (the /legal links do not resolve yet).
+      "vars": { "SENTRY_ENVIRONMENT": "staging", "TERMS_VERSION": "staging-test-1" }
     }
   }
 }
