@@ -1,0 +1,27 @@
+import path from "node:path";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+// Tests run inside workerd (Miniflare) against a local, per-test-file D1 that
+// is built from migrations/, exactly like production.
+export default defineConfig({
+  plugins: [
+    cloudflareTest(async () => ({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      miniflare: {
+        bindings: {
+          TEST_MIGRATIONS: await readD1Migrations(path.join(__dirname, "migrations")),
+          // Test-only secrets; never the values from .dev.vars or production.
+          JWT_SECRET: "test-jwt-secret-not-used-anywhere-else-0123456789",
+          SETTINGS_ENCRYPTION_KEY: "test-settings-key-not-used-anywhere-else",
+        },
+      },
+    })),
+  ],
+  test: {
+    include: ["test/**/*.test.ts"],
+    setupFiles: ["./test/setup.ts"],
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
+  },
+});

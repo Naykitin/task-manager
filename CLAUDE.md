@@ -26,9 +26,29 @@ npx tsc -b         # typecheck client + worker
 npm run build      # typecheck + production build (run before every commit)
 npx vite preview   # serve the production build with the Worker, port 4173
 npm run db:local   # apply schema.sql to the local D1
+npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 ```
 
-There is no test suite yet. When one exists, `npm test` runs it.
+## Tests
+
+`test/` runs the real Worker in workerd against a per-file D1 built from
+`migrations/` (`vitest.config.ts`, `test/setup.ts`). Test-only secrets live in
+`vitest.config.ts`; never use `.dev.vars` values.
+
+- `test/helpers.ts`: `api()` calls the Worker like the browser (same-origin,
+  fresh IP per request so rate limits stay out of the way), `seedAccount()`
+  builds an account with clients, boards, tasks, checklist, time and a voice
+  note, `addMember()`, `snapshot()` (proves a refused request changed nothing),
+  `createApiKey()` / `callTool()` for MCP.
+- `isolation.accounts.test.ts`: every id-taking route answers 404 for another
+  account; lists and searches never leak. `isolation.roles.test.ts`: viewer,
+  member and money rules. `isolation.mcp.test.ts`: the same over MCP, including
+  name-based column/client references and key scopes.
+- **A new route or MCP tool needs a probe in these files.** A 404 from the
+  router (`{"error":"Not found"}`) means the probe hit no route; the tests
+  reject it so a typo cannot pass silently.
+- Outbound `fetch` is mocked to throw in these tests: a missed ownership check
+  must fail, not call Anthropic.
 
 ## Rules
 
