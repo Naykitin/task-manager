@@ -407,4 +407,14 @@ apply.
 
 ## License
 
-[MIT](LICENSE) — fork it, deploy your own instance, do what you want with it.
+[GNU AGPL-3.0](LICENSE) (`AGPL-3.0-only`), starting with v1.9.0.
+
+- **v1.8.0 and earlier** were released under the MIT License, and those
+  releases stay MIT.
+- **v1.9.0 and later** are AGPL-3.0: you can use, modify and self-host it, but if
+  you run a modified version as a network service, you must offer its users the
+  complete source code of your version under the same license.
+
+Contributions: please open an issue before a pull request. Outside code can
+only be merged under a short contributor agreement (CLA), so the author keeps
+the right to relicense the project.
