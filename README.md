@@ -410,22 +410,61 @@ apply.
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
 
+## Backups
+
+Two layers:
+
+- **D1 Time Travel**: the database at any minute in the plan's window
+  (`wrangler d1 time-travel restore task-manager-db-eu --timestamp=<ISO time>`).
+- **Daily dump to R2** (`worker/lib/backup.ts`, cron at 03:17 UTC): the whole
+  database as SQL in a private EU bucket, `d1/YYYY-MM-DD.sql.gz`, kept 30 days.
+  Enable it with the commented `r2_buckets` and `triggers` block in
+  `wrangler.jsonc`. A failed run shows as a failed cron invocation.
+
+The dump restores into an **empty** database with one command: rows are in
+foreign-key order (unlike `wrangler d1 export`) and every INSERT checks that its
+parent exists. The dump is read while the app keeps writing, so a row created
+during the backup may be skipped on restore; it is in the next day's dump.
+The whole dump is built in memory: fine for tens of MB of data, revisit (stream
+it or split it) before the database grows near the Worker's 128 MB limit.
+
 ## Restoring a backup
 
-Deleted accounts must stay deleted after a restore (GDPR). Every deleted login
-(an owner with the whole account, or a member) leaves only its id and a
-timestamp in `deleted_accounts`, for 90 days (longer than any restore window;
-older ids are purged with each new deletion, see `worker/lib/deletedAccounts.ts`).
-After restoring the database from a backup or with D1 Time Travel:
+A backup brings back the database as it was, including things that were
+revoked or deleted since: old passwords and sessions, revoked API keys and
+OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
 
-1. Before restoring, export `deleted_accounts` from the current database:
-   `wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
-   The restored copy may be older than some deletions.
-2. Restore.
-3. Delete every listed id again: owners with the same statements as
-   `deleteWholeAccount()` in `worker/routes/accountData.ts`, members with
-   `removeMemberLogin()` in `worker/routes/members.ts`, and put the ids back
-   into `deleted_accounts`.
+1. **Before restoring**, save the list of deleted logins from the current
+   database (the backup may be older than some deletions):
+   `npx wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
+2. **Restore** into a new database, from R2:
+   ```sh
+   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz --jurisdiction eu --remote --file=restore.sql.gz
+   gzip -d restore.sql.gz
+   npx wrangler d1 create task-manager-db-restore --jurisdiction=eu
+   npx wrangler d1 execute task-manager-db-restore --remote --file=restore.sql
+   ```
+   or with Time Travel on the existing database.
+3. **Delete the deleted logins again**: for every id from step 1 that is back,
+   run the statements of `deleteWholeAccount()` (owners,
+   `worker/routes/accountData.ts`) or `removeMemberLogin()` (members,
+   `worker/routes/members.ts`), and put the ids back into `deleted_accounts`.
+4. **Sign everyone out and revoke OAuth**, so a password, session or token
+   that was changed or revoked after the backup cannot work again:
+   ```sql
+   UPDATE users SET sessions_valid_after = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+   UPDATE oauth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
+   DELETE FROM oauth_codes;
+   ```
+5. **Point `wrangler.jsonc` at the restored database and deploy.**
+6. **Tell the owners** the restore time and ask them to check API keys, members
+   and roles, and to change any password they changed since that time.
+7. **Delete `restore.sql`** and `restore.sql.gz` from your computer: they hold
+   personal data (both are gitignored).
+
+Practise steps 2 and 4 on a scratch database once a quarter. Deleted login ids
+are kept 90 days (longer than any restore window), see
+`worker/lib/deletedAccounts.ts`.
 
 ## License
 
