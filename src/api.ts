@@ -409,6 +409,8 @@ export interface OAuthGrant {
   client_name: string;
   scopes: string | null;
   connected_at: string;
+  /** Latest sign-in of this client; token refreshes do not change it. */
+  signed_in_at: string;
   last_used_at: string | null;
 }
 

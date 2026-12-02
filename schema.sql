@@ -172,7 +172,9 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   refresh_expires_at TEXT NOT NULL,
   created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   last_used_at       TEXT,
-  revoked_at         TEXT
+  revoked_at         TEXT,
+  -- Sign-in time of the grant, kept across refreshes (migrations/0016).
+  granted_at         TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id);
 
