@@ -1,0 +1,99 @@
+# CLAUDE.md
+
+Guidance for Claude Code (and its subagents) working in this repository.
+README.md documents the API, setup and deploy steps in full; this file holds the
+rules and traps that are easy to get wrong.
+
+## What this is
+
+A multi-tenant Kanban board with a time tracker, timesheet, client rates,
+Pomodoro and an MCP endpoint, running on **Cloudflare Workers + static assets +
+D1** (not Pages). Open registration; one account can have members.
+
+- `src/` React 18 + Vite + TS client
+- `worker/` Worker API: `index.ts` (router), `routes/*`, `mcp/` (MCP server and
+  tools), `oauth.ts` (OAuth 2.1 server for MCP clients), `auth.ts`,
+  `permissions.ts`, `security.ts`, `hub.ts` (live-sync Durable Object)
+- `shared/types.ts` types shared by client and Worker
+- `schema.sql` full schema for a fresh DB; `migrations/` incremental changes
+- `public/_headers` security headers for static assets
+
+## Commands
+
+```sh
+npm run dev        # Vite + Worker locally (local D1, secrets from .dev.vars)
+npx tsc -b         # typecheck client + worker
+npm run build      # typecheck + production build (run before every commit)
+npx vite preview   # serve the production build with the Worker, port 4173
+npm run db:local   # apply schema.sql to the local D1
+```
+
+There is no test suite yet. When one exists, `npm test` runs it.
+
+## Rules
+
+- **Deploys, migrations on the remote DB and anything touching production are
+  run by the user.** Give the exact command; do not run `wrangler deploy`,
+  `wrangler d1 ... --remote`, `wrangler secret`, `git push` yourself.
+- **Never print raw user data** (emails, password hashes, tokens, task content)
+  from DB dumps or queries. Report counts and aggregates only.
+- `private/` is local-only (excluded via `.git/info/exclude`; the repo is
+  public). Never `git add -f` anything from it. Backups `backup-*.sql` are
+  gitignored and must stay out of git.
+- License is **AGPL-3.0-only** (v1.9.0+). Outside code needs a CLA.
+
+## Security model (read before touching `worker/`)
+
+- **Identity** (`auth.ts`): `actorId` = who is signed in; `accountId` = whose
+  data it is (the owner). Roles: `owner`, `member`, `viewer`.
+- **Shared data is keyed by the account**: `boards.user_id`, `clients.user_id`,
+  `voice_notes.user_id` hold the **accountId**, despite the column name.
+  Credentials, timers, Pomodoro, API keys and OAuth tokens belong to the
+  **actor**. `time_entries.user_id` is the actor who tracked the time.
+- **`worker/permissions.ts` is the single source of truth.** Writes call
+  `requireCan(who, action)`; reads filter with `visibleBoards()` /
+  `visibleClients()`; money fields go through `redactMoney()`; API keys and
+  OAuth tokens of viewers are cut down by `effectiveScopes()`. Nothing else
+  compares roles.
+- A resource of another account must answer **404**, not 403 (do not reveal
+  that it exists). A forbidden action on a visible resource answers 403.
+- Every SQL statement on account data must be scoped by `accountId` (or go
+  through a row already loaded with that scope). Bind values, never
+  interpolate.
+- REST and MCP must enforce the same rules: a change to a route usually needs
+  the same change in `worker/mcp/tools.ts`.
+- `/api/*` writes from another site are refused in `index.ts`
+  (`isCrossSiteWrite`). Security headers: `public/_headers` for static assets,
+  `worker/security.ts` for Worker responses; keep them in sync. The CSP allows
+  no inline `<script>`/`<style>`.
+- No `dangerouslySetInnerHTML`; links in user content only `http(s):`/`mailto:`.
+- User Anthropic keys are encrypted (`lib/secretbox.ts`); there is no
+  server-wide key.
+
+## Database (D1)
+
+- Production DB: `task-manager-db-eu` (EU jurisdiction). Local D1 data is keyed
+  by `database_id`.
+- **D1 does not reliably cascade deletes.** Delete child rows explicitly in one
+  `env.DB.batch([...])`.
+- Schema changes: add a new numbered file in `migrations/` **and** update
+  `schema.sql`. Migrations are additive (expand → migrate → contract), so a code
+  rollback never breaks the DB.
+- `wrangler d1 export` writes tables in an order that violates foreign keys on
+  import; a dump must be rebuilt in FK order before `d1 execute --file`.
+
+## Git and releases
+
+Git-flow: `feature/*`, `fix/*`, `chore/*` branch from `develop` and merge back
+with `--no-ff`. A release: `release/vX.Y.Z` from `develop` →
+`npm version X.Y.Z --no-git-tag-version` → commit
+`chore(release): prepare vX.Y.Z` → merge `--no-ff` into `master` with message
+`Release vX.Y.Z: <summary>` → annotated tag with the same message → merge back
+into `develop`. Conventional commit prefixes (`feat`, `fix(security)`, `chore`).
+
+## Subagents
+
+- `security-reviewer` (Opus, read-only): run on the diff before merging any
+  change to `worker/`, auth, permissions, SQL or headers.
+- `test-runner` (Haiku): runs typecheck/build/tests and reports only failures.
+- Built-in `Explore` for wide code searches.
