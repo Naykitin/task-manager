@@ -68,6 +68,18 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
   }
 }
 
+/** GET /api/health - 200 when the Worker and D1 answer, 503 otherwise. */
+async function health(env: Env): Promise<Response> {
+  const headers = { "cache-control": "no-store" };
+  try {
+    await env.DB.prepare("SELECT 1").first();
+    return json({ ok: true, db: "ok" }, { headers });
+  } catch (e) {
+    console.error("health: D1 check failed", e);
+    return json({ ok: false, db: "error" }, { status: 503, headers });
+  }
+}
+
 async function route(
   req: Request,
   env: Env,
@@ -82,6 +94,11 @@ async function route(
   // CSRF: the session cookie is SameSite=Lax; also refuse any cross-site write,
   // including login/register (login CSRF).
   if (isCrossSiteWrite(req, url)) return error(403, "Cross-origin request blocked");
+
+  // ---- Health check for uptime monitors: no auth, no user data ----
+  if (a === "health" && !b && (method === "GET" || method === "HEAD")) {
+    return health(env);
+  }
 
   // ---- Public auth routes ----
   if (a === "auth") {
