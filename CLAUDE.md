@@ -24,7 +24,10 @@ D1** (not Pages). Open registration; one account can have members.
 npm run dev        # Vite + Worker locally (local D1, secrets from .dev.vars)
 npx tsc -b         # typecheck client + worker
 npm run build      # typecheck + production build (run before every commit)
-npx vite preview   # serve the production build with the Worker, port 4173
+node node_modules/vite/bin/vite.js preview   # production build + Worker, port 4173
+                   # (not `npx vite preview`: on Windows stopping npx leaves
+                   # node/workerd running and locking node_modules)
+npx wrangler d1 migrations apply task-manager-db-eu --local   # local DB schema
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 ```
@@ -99,6 +102,11 @@ npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 - Schema changes: add a new numbered file in `migrations/` **and** update
   `schema.sql`. Migrations are additive (expand → migrate → contract), so a code
   rollback never breaks the DB.
+- **A new table with user data** must be added to account deletion
+  (`deleteWholeAccount()` in `routes/accountData.ts`, and `removeMemberLogin()`
+  in `routes/members.ts` if it holds per-login rows), to the export allowlists
+  in `accountData.ts`, and to `KNOWN_TABLES` in `test/account-deletion.test.ts`
+  (the test fails until it is). Deleted login ids go to `deleted_accounts`.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 

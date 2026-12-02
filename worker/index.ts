@@ -14,6 +14,7 @@ import * as backup from "./routes/backup.ts";
 import * as checklist from "./routes/checklist.ts";
 import * as settings from "./routes/settings.ts";
 import * as account from "./routes/account.ts";
+import * as accountData from "./routes/accountData.ts";
 import * as members from "./routes/members.ts";
 import * as apikeys from "./apikeys.ts";
 import * as integrations from "./routes/integrations.ts";
@@ -252,6 +253,15 @@ async function authedRoute(
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
+  }
+  if (a === "account" && b === "export" && !c && method === "GET") {
+    return accountData.exportAccount(who, env);
+  }
+  if (a === "account" && b === "deletion-summary" && !c && method === "GET") {
+    return accountData.deletionSummary(who, env);
+  }
+  if (a === "account" && b === "delete" && !c && method === "POST") {
+    return accountData.deleteAccount(req, who, env);
   }
 
   // ---- Checklist ----

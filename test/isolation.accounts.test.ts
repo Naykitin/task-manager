@@ -108,6 +108,8 @@ describe("lists and searches never include another account's data", () => {
     ["MCP activity", () => "/api/mcp/activity"],
     ["API keys", () => "/api/api-keys"],
     ["me", () => "/api/auth/me"],
+    ["account export", () => "/api/account/export"],
+    ["deletion summary", () => "/api/account/deletion-summary"],
   ];
 
   it.each(reads)("%s", async (_label, path) => {

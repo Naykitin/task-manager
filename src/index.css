@@ -1697,8 +1697,14 @@ input[type="datetime-local"] {
   color: var(--text);
   font-weight: 600;
 }
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
 .settings-foot {
-  margin: 4px 2px 0;
+  margin: 0 2px;
   font-size: .8rem;
 }
 .settings-card {

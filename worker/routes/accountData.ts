@@ -1,0 +1,247 @@
+// Account data rights (GDPR art. 17 and 20): export everything as JSON, and
+// delete the account (owner) or one's own login (member/viewer).
+//
+// Exports list columns explicitly (an allowlist): a new secret column must
+// never reach an export just because someone forgot to exclude it.
+import type { Env } from "../env.ts";
+import { clearSessionCookie, type Identity, verifyPassword } from "../auth.ts";
+import { redactMoney, visibleBoards } from "../permissions.ts";
+import { allow, tooManyRequests } from "../ratelimit.ts";
+import { HttpError, json, nowIso, readJson, requireString } from "../util.ts";
+import { removeMemberLogin } from "./members.ts";
+import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
+
+export const EXPORT_VERSION = 1;
+
+/** Every login of the account: the owner and their members/viewers. */
+const ACCOUNT_USERS = "SELECT id FROM users WHERE id = ?1 OR account_id = ?1";
+const ACCOUNT_BOARDS = "SELECT id FROM boards WHERE user_id = ?1";
+const ACCOUNT_COLUMNS = `SELECT id FROM columns WHERE board_id IN (${ACCOUNT_BOARDS})`;
+const ACCOUNT_TASKS = `SELECT id FROM tasks WHERE column_id IN (${ACCOUNT_COLUMNS})`;
+const ACCOUNT_CLIENTS = "SELECT id FROM clients WHERE user_id = ?1";
+
+async function rows(env: Env, sql: string, ...binds: unknown[]): Promise<Record<string, unknown>[]> {
+  const { results } = await env.DB.prepare(sql).bind(...binds).all<Record<string, unknown>>();
+  return results;
+}
+
+const SETTINGS_COLUMNS = `user_id, voice_enabled, auto_stop_hours, anthropic_key_last4, updated_at,
+  pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money`;
+const API_KEY_COLUMNS = "id, user_id, name, key_prefix, scopes, created_at, last_used_at, revoked_at";
+
+/** Everything the account holds. Owner only. */
+async function exportWholeAccount(env: Env, accountId: string) {
+  const a = accountId;
+  return {
+    users: await rows(
+      env,
+      `SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      a,
+    ),
+    settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    clients: await rows(
+      env,
+      "SELECT id, name, color, is_personal, rate_minor, currency, archived_at, created_at FROM clients WHERE user_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    viewer_clients: await rows(env, `SELECT user_id, client_id FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    boards: await rows(
+      env,
+      "SELECT id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE user_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    columns: await rows(
+      env,
+      `SELECT id, board_id, name, position FROM columns WHERE id IN (${ACCOUNT_COLUMNS}) ORDER BY board_id, position`,
+      a,
+    ),
+    tasks: await rows(
+      env,
+      `SELECT id, column_id, title, description, position, created_at, updated_at, source, origin_voice_note_id
+         FROM tasks WHERE id IN (${ACCOUNT_TASKS}) ORDER BY column_id, position`,
+      a,
+    ),
+    checklist_items: await rows(
+      env,
+      `SELECT id, task_id, text, done, position, created_at FROM task_checklist_items
+        WHERE task_id IN (${ACCOUNT_TASKS}) ORDER BY task_id, position`,
+      a,
+    ),
+    task_links: await rows(
+      env,
+      `SELECT id, from_task_id, to_task_id, relation_type, created_at FROM task_links
+        WHERE from_task_id IN (${ACCOUNT_TASKS}) OR to_task_id IN (${ACCOUNT_TASKS})`,
+      a,
+    ),
+    time_entries: await rows(
+      env,
+      `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency
+         FROM time_entries WHERE task_id IN (${ACCOUNT_TASKS}) ORDER BY started_at`,
+      a,
+    ),
+    pomodoros: await rows(
+      env,
+      `SELECT id, user_id, task_id, completed_at FROM pomodoro_done WHERE task_id IN (${ACCOUNT_TASKS}) ORDER BY completed_at`,
+      a,
+    ),
+    voice_notes: await rows(
+      env,
+      "SELECT id, audio_url, transcript, status, created_at, reviewed_at FROM voice_notes WHERE user_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    oauth_grants: await rows(
+      env,
+      `SELECT t.id, t.user_id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+         FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id
+        WHERE t.user_id IN (${ACCOUNT_USERS})`,
+      a,
+    ),
+    mcp_activity: await rows(
+      env,
+      `SELECT user_id, source, tool, ok, error, created_at FROM mcp_audit_log
+        WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      a,
+    ),
+  };
+}
+
+/** A member's or viewer's own data. Money follows the owner's setting. */
+async function exportOwnLogin(env: Env, who: Identity) {
+  const me = who.actorId;
+  const vis = visibleBoards(who, "b");
+  return redactMoney(who, {
+    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope FROM users WHERE id = ?1", me),
+    settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
+    // The hours are the caller's own data; the task title only when the caller
+    // can still see the board (a viewer may have been narrowed since).
+    time_entries: await rows(
+      env,
+      `SELECT e.id, e.task_id, CASE WHEN b.id IS NOT NULL THEN t.title END AS task_title,
+              e.started_at, e.ended_at, e.duration_seconds, e.rate_minor, e.currency
+         FROM time_entries e
+         LEFT JOIN tasks t ON t.id = e.task_id
+         LEFT JOIN columns c ON c.id = t.column_id
+         LEFT JOIN boards b ON b.id = c.board_id AND ${vis.sql}
+        WHERE e.user_id = ? ORDER BY e.started_at`,
+      ...vis.binds,
+      me,
+    ),
+    pomodoros: await rows(env, "SELECT id, task_id, completed_at FROM pomodoro_done WHERE user_id = ?1 ORDER BY completed_at", me),
+    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id = ?1`, me),
+    oauth_grants: await rows(
+      env,
+      `SELECT t.id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+         FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.user_id = ?1`,
+      me,
+    ),
+    mcp_activity: await rows(
+      env,
+      "SELECT source, tool, ok, error, created_at FROM mcp_audit_log WHERE user_id = ?1 ORDER BY created_at",
+      me,
+    ),
+  });
+}
+
+/** GET /api/account/export - a JSON file with all of the caller's data. */
+export async function exportAccount(who: Identity, env: Env): Promise<Response> {
+  if (!(await allow(env.AUTH_LIMITER, `export:${who.actorId}`))) return tooManyRequests();
+  const scope = who.role === "owner" ? "account" : "login";
+  const data = who.role === "owner" ? await exportWholeAccount(env, who.accountId) : await exportOwnLogin(env, who);
+  const exportedAt = nowIso();
+  const body = JSON.stringify({ export_version: EXPORT_VERSION, exported_at: exportedAt, scope, ...data }, null, 2);
+  return new Response(body, {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename="account-export-${exportedAt.slice(0, 10)}.json"`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
+/** GET /api/account/deletion-summary - what "Delete account" will remove. */
+export async function deletionSummary(who: Identity, env: Env): Promise<Response> {
+  if (who.role === "owner") {
+    const row = await env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM boards WHERE user_id = ?1) AS boards,
+              (SELECT COUNT(*) FROM (${ACCOUNT_TASKS})) AS tasks,
+              (SELECT COUNT(*) FROM time_entries WHERE task_id IN (${ACCOUNT_TASKS})) AS time_entries,
+              (SELECT COUNT(*) FROM clients WHERE user_id = ?1) AS clients,
+              (SELECT COUNT(*) FROM users WHERE account_id = ?1) AS members`,
+    )
+      .bind(who.accountId)
+      .first<Record<string, number>>();
+    return json({ scope: "account", ...row });
+  }
+  const row = await env.DB.prepare("SELECT COUNT(*) AS time_entries FROM time_entries WHERE user_id = ?1")
+    .bind(who.actorId)
+    .first<{ time_entries: number }>();
+  return json({ scope: "login", time_entries: row?.time_entries ?? 0 });
+}
+
+/**
+ * Deletes the owner's whole account: every member and viewer, all content,
+ * time, clients, settings, keys, tokens and logs, in one batch (D1 does not
+ * reliably cascade, and foreign keys are enforced, so children go first).
+ * The ids of the deleted logins are kept in deleted_accounts so a restored
+ * backup can be cleaned again.
+ *
+ * When billing exists, the subscription must be cancelled with the provider
+ * BEFORE this runs.
+ */
+export async function deleteWholeAccount(env: Env, accountId: string): Promise<void> {
+  const now = nowIso();
+  const s = (sql: string) => env.DB.prepare(sql).bind(accountId);
+  await env.DB.batch([
+    s(`DELETE FROM pomodoro_sessions WHERE user_id IN (${ACCOUNT_USERS}) OR task_id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM pomodoro_done WHERE user_id IN (${ACCOUNT_USERS}) OR task_id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM time_entries WHERE user_id IN (${ACCOUNT_USERS}) OR task_id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM task_checklist_items WHERE task_id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM task_links WHERE from_task_id IN (${ACCOUNT_TASKS}) OR to_task_id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM tasks WHERE id IN (${ACCOUNT_TASKS})`),
+    s(`DELETE FROM columns WHERE board_id IN (${ACCOUNT_BOARDS})`),
+    s("DELETE FROM boards WHERE user_id = ?1"),
+    s(`DELETE FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS}) OR client_id IN (${ACCOUNT_CLIENTS})`),
+    s("DELETE FROM clients WHERE user_id = ?1"),
+    s(`DELETE FROM voice_notes WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM oauth_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
+    purgeOldDeletedIds(env, now),
+    env.DB.prepare(`INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) SELECT id, ?2 FROM (${ACCOUNT_USERS})`).bind(
+      accountId,
+      now,
+    ),
+    // Members reference the owner (users.account_id), so they go first.
+    s("DELETE FROM users WHERE account_id = ?1"),
+    s("DELETE FROM users WHERE id = ?1"),
+  ]);
+}
+
+/**
+ * POST /api/account/delete - { password, confirm: "DELETE" }
+ * Owner: deletes the whole account. Member/viewer: deletes only their own
+ * login; the hours they tracked stay in the account under the owner.
+ */
+export async function deleteAccount(req: Request, who: Identity, env: Env): Promise<Response> {
+  if (!(await allow(env.AUTH_LIMITER, `delete:${who.actorId}`))) return tooManyRequests();
+  const body = await readJson<{ password?: unknown; confirm?: unknown }>(req);
+  const password = requireString(body.password, "password", { max: 200 });
+  if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');
+
+  const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
+    .bind(who.actorId)
+    .first<{ password_hash: string }>();
+  if (!row || !(await verifyPassword(password, row.password_hash))) {
+    throw new HttpError(403, "Password is incorrect");
+  }
+
+  if (who.role === "owner") {
+    await deleteWholeAccount(env, who.accountId);
+  } else {
+    await removeMemberLogin(env, who.actorId, who.accountId);
+  }
+  return json({ ok: true }, { headers: { "Set-Cookie": clearSessionCookie() } });
+}
