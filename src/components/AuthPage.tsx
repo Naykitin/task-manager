@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth.tsx";
-import { ApiError } from "../api.ts";
+import { api, ApiError } from "../api.ts";
+import { PRIVACY_URL, TERMS_URL } from "../legal.ts";
 import { PasswordInput } from "./PasswordInput.tsx";
 
 export function AuthPage() {
@@ -10,6 +11,25 @@ export function AuthPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The Terms version the server asks for (null: consent is off).
+  const [termsVersion, setTermsVersion] = useState<string | null>(null);
+  const [accepted, setAccepted] = useState(false);
+
+  useEffect(() => {
+    if (mode !== "register") return;
+    let live = true;
+    api
+      .termsVersion()
+      .then(({ version }) => {
+        if (live) setTermsVersion(version);
+      })
+      .catch(() => {
+        /* the server still checks; a missing version shows its error on submit */
+      });
+    return () => {
+      live = false;
+    };
+  }, [mode]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -19,7 +39,7 @@ export function AuthPage() {
       if (mode === "login") {
         await login(email, password);
       } else {
-        await register(email, password);
+        await register(email, password, termsVersion && accepted ? termsVersion : null);
       }
     } catch (err) {
       setError(
@@ -67,6 +87,27 @@ export function AuthPage() {
             onChange={(e) => setPassword(e.target.value)}
           />
         </label>
+
+        {mode === "register" && termsVersion && (
+          <label className="auth-consent">
+            <input
+              type="checkbox"
+              checked={accepted}
+              required
+              onChange={(e) => setAccepted(e.target.checked)}
+            />
+            <span>
+              I accept the{" "}
+              <a href={TERMS_URL} target="_blank" rel="noopener noreferrer">
+                Terms of Service
+              </a>{" "}
+              and the{" "}
+              <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+                Privacy Policy
+              </a>
+            </span>
+          </label>
+        )}
 
         {error && <div className="auth-error">{error}</div>}
 

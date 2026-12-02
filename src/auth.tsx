@@ -18,7 +18,8 @@ interface AuthState {
   notice: string | null;
   dismissNotice: () => void;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, termsVersion: string | null) => Promise<void>;
+  acceptTerms: (version: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -31,6 +32,7 @@ function permissionKey(u: User): string {
     u.can_see_money,
     u.viewer_scope ?? null,
     [...(u.client_ids ?? [])].sort(),
+    u.terms_pending ?? null,
   ]);
 }
 
@@ -98,12 +100,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string) => {
-      const { user } = await api.register(email, password);
+    async (email: string, password: string, termsVersion: string | null) => {
+      const { user } = await api.register(email, password, termsVersion);
       setUser(user);
     },
     [],
   );
+
+  const acceptTerms = useCallback(async (version: string) => {
+    const { user } = await api.acceptTerms(version);
+    setUser(user);
+  }, []);
 
   const logout = useCallback(async () => {
     await api.logout();
@@ -113,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, logout }}
+      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, logout }}
     >
       {children}
     </AuthContext.Provider>

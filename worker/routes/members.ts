@@ -282,6 +282,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),
     env.DB.prepare("INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) VALUES (?, ?)").bind(memberId, now),
     env.DB.prepare("DELETE FROM users WHERE id = ? AND account_id = ?").bind(memberId, accountId),

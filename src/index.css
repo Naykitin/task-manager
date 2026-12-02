@@ -318,6 +318,19 @@ input[type="datetime-local"] {
   margin-bottom: 14px;
   font-size: 13px;
 }
+.auth-consent {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  font-size: 13px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.auth-consent input {
+  margin-top: 2px;
+  flex: none;
+}
 .auth-switch {
   margin-top: 16px;
   text-align: center;
