@@ -28,6 +28,8 @@ node node_modules/vite/bin/vite.js preview   # production build + Worker, port 4
                    # (not `npx vite preview`: on Windows stopping npx leaves
                    # node/workerd running and locking node_modules)
 npx wrangler d1 migrations apply task-manager-db-eu --local   # local DB schema
+npm run build:staging   # build for the staging Worker (Vite mode staging -> .env.staging)
+# Staging deploys/migrations (deploy:staging, db:staging:migrate) are run by the user.
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 ```

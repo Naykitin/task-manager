@@ -42,5 +42,33 @@
   "vars": {
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
+  },
+
+  // Staging: its own Worker (task-manager-staging.<subdomain>.workers.dev), its
+  // own EU database and secrets. Selected at BUILD time by the Vite plugin:
+  // `npm run deploy:staging` builds with --mode staging, which loads
+  // .env.staging (CLOUDFLARE_ENV=staging). Bindings are not inherited from the
+  // top level, so every binding is repeated here; never point it at production.
+  "env": {
+    "staging": {
+      "name": "task-manager-staging",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "task-manager-db-staging",
+          "database_id": "2f991998-069c-4613-b7a2-226592e176f9",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "USER_HUB", "class_name": "UserHub" }]
+      },
+      // Separate namespaces: staging traffic never counts against production limits.
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
+        { "name": "MCP_LIMITER", "namespace_id": "2102", "simple": { "limit": 120, "period": 60 } }
+      ],
+      "vars": {}
+    }
   }
 }

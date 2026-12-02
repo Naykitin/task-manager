@@ -360,6 +360,26 @@ npm run deploy            # vite build && wrangler deploy
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
 Open it, register an account, and you're in. Registration is open to anyone with the URL.
 
+### Staging
+
+A second Worker, `task-manager-staging`, with its own EU database
+(`task-manager-db-staging`), secrets and rate-limit counters. It is the
+`staging` environment in `wrangler.jsonc`; `npm run build:staging` selects it
+through Vite mode `staging` (`.env.staging`). Use test data only.
+
+```bash
+# once: secrets of its own (never reuse the production values)
+npx wrangler secret put JWT_SECRET --env staging
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY --env staging
+
+# every time: schema first, then code
+npm run db:staging:migrate
+npm run deploy:staging
+# -> https://task-manager-staging.<your-subdomain>.workers.dev/api/health
+```
+
+Migrations go to staging first and to production only after staging works.
+
 ### Generating a strong JWT secret
 
 ```bash
