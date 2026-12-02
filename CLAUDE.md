@@ -32,6 +32,8 @@ npm run build:staging   # build for the staging Worker (Vite mode staging -> .en
 # Staging deploys/migrations (deploy:staging, db:staging:migrate) are run by the user.
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
+npm run admin -- <find|stats|delete|log> --local   # operator CLI (scripts/admin);
+                   # --staging/--prod are run by the user, not by Claude
 ```
 
 ## Tests
@@ -109,6 +111,8 @@ npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
   in `routes/members.ts` if it holds per-login rows), to the export allowlists
   in `accountData.ts`, and to `KNOWN_TABLES` in `test/account-deletion.test.ts`
   (the test fails until it is). Deleted login ids go to `deleted_accounts`.
+  The operator CLI (`scripts/admin`) records and reuses these same functions,
+  so it needs no change; keep them free of reads that decide what to delete.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 
