@@ -5,6 +5,7 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
+import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 
 // Account members: extra logins that work inside the owner's account, as a
 // member (full working access) or a viewer (read-only, limited to some or all
@@ -233,6 +234,18 @@ export async function deleteMember(
     .first<{ id: string }>();
   if (!member) throw new HttpError(404, "Member not found");
 
+  await removeMemberLogin(env, memberId, who.accountId);
+  return json({ ok: true });
+}
+
+/**
+ * Removes a member or viewer login from the account `accountId`: open timers
+ * are closed and their hours move to the owner, then every row of the login
+ * is deleted in one batch and its id is recorded in deleted_accounts. Used by
+ * the owner (DELETE /api/account/members/:id) and by the member themselves
+ * (POST /api/account/delete).
+ */
+export async function removeMemberLogin(env: Env, memberId: string, accountId: string): Promise<void> {
   const now = nowIso();
   // Close their open timer(s) first so the hours are recorded, not dropped.
   for (let i = 0; i < 5; i++) {
@@ -261,24 +274,16 @@ export async function deleteMember(
           SET duration_seconds = MAX(0, CAST((julianday(ended_at) - julianday(started_at)) * 86400 + 0.5 AS INTEGER))
         WHERE user_id = ?1 AND ended_at IS NOT NULL AND duration_seconds IS NULL`,
     ).bind(memberId),
-    env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(
-      who.accountId,
-      memberId,
-    ),
-    env.DB.prepare("UPDATE pomodoro_done SET user_id = ? WHERE user_id = ?").bind(
-      who.accountId,
-      memberId,
-    ),
+    env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
+    env.DB.prepare("UPDATE pomodoro_done SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
     env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM api_keys WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
-    env.DB.prepare("DELETE FROM users WHERE id = ? AND account_id = ?").bind(
-      memberId,
-      who.accountId,
-    ),
+    purgeOldDeletedIds(env, now),
+    env.DB.prepare("INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) VALUES (?, ?)").bind(memberId, now),
+    env.DB.prepare("DELETE FROM users WHERE id = ? AND account_id = ?").bind(memberId, accountId),
   ]);
-  return json({ ok: true });
 }

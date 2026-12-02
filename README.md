@@ -82,6 +82,9 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
 | DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
+| GET  | `/api/account/export` | JSON download of the caller's data: the whole account for the owner, own profile/settings/time/keys for a member or viewer. Never includes password hashes, key hashes, tokens or the encrypted Anthropic key |
+| GET  | `/api/account/deletion-summary` | what deletion removes: owner `{ scope: "account", boards, tasks, time_entries, clients, members }`, others `{ scope: "login", time_entries }` |
+| POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
 | GET  | `/api/boards` | list boards |
 | POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
@@ -406,6 +409,23 @@ apply.
   account (each account only sees its own data; registration only creates
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
+
+## Restoring a backup
+
+Deleted accounts must stay deleted after a restore (GDPR). Every deleted login
+(an owner with the whole account, or a member) leaves only its id and a
+timestamp in `deleted_accounts`, for 90 days (longer than any restore window;
+older ids are purged with each new deletion, see `worker/lib/deletedAccounts.ts`).
+After restoring the database from a backup or with D1 Time Travel:
+
+1. Before restoring, export `deleted_accounts` from the current database:
+   `wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
+   The restored copy may be older than some deletions.
+2. Restore.
+3. Delete every listed id again: owners with the same statements as
+   `deleteWholeAccount()` in `worker/routes/accountData.ts`, members with
+   `removeMemberLogin()` in `worker/routes/members.ts`, and put the ids back
+   into `deleted_accounts`.
 
 ## License
 
