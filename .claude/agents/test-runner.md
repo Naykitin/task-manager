@@ -26,6 +26,10 @@ If the caller names specific tests or files, run only those (for example
 - Never print secrets or the contents of `.dev.vars`.
 - Stop after a step fails only if later steps depend on it (a failed typecheck
   does not stop the tests).
+- Known and expected, do not report: the build prints "Using secrets defined in
+  .dev.vars" and writes `dist/task_manager/.dev.vars`. That is the Worker build
+  output for `vite preview`; `dist/` is gitignored and the file is not in the
+  uploaded assets (`dist/client`).
 
 ## Report
 
