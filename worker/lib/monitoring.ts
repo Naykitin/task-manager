@@ -22,6 +22,10 @@ type SentryEvent = Parameters<NonNullable<Sentry.CloudflareOptions["beforeSend"]
 export function scrubEvent<E extends SentryEvent>(event: E): E {
   delete event.user;
   delete event.server_name;
+  // Non-Error throws are serialized into extra; culture.timezone comes from the
+  // visitor's IP location.
+  delete event.extra;
+  if (event.contexts) delete event.contexts.culture;
   if (event.request) {
     event.request = {
       method: event.request.method,
@@ -65,6 +69,8 @@ export function sentryOptions(env: Env): Sentry.CloudflareOptions | undefined {
     release: `task-manager@${__APP_VERSION__}`,
     dataCollection: DATA_COLLECTION,
     tracesSampleRate: 0,
+    // No sentry-trace/baggage headers on outgoing fetch (e.g. to Anthropic).
+    tracePropagationTargets: [],
     beforeSend: (event) => scrubEvent(event),
   };
 }

@@ -8,6 +8,7 @@ import {
   init,
   linkedErrorsIntegration,
 } from "@sentry/react";
+import { ApiError } from "./api.ts";
 
 /** Drops the query string and fragment (search text, OAuth codes). */
 function stripQuery(url: string | undefined): string | undefined {
@@ -55,8 +56,15 @@ export function startSentry(dsn: string): void {
       }
       return b;
     },
-    beforeSend(event) {
+    beforeSend(event, hint) {
       delete event.user;
+      // Non-Error throws (e.g. a task object) are serialized here; never send them.
+      delete event.extra;
+      // Server error texts can quote an upstream (Anthropic) error body.
+      const original = hint.originalException;
+      if (original instanceof ApiError && event.exception?.values) {
+        for (const v of event.exception.values) v.value = `ApiError ${original.status}`;
+      }
       if (event.request) event.request = { url: stripQuery(event.request.url) };
       return event;
     },

@@ -430,6 +430,19 @@ apply.
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
 
+## Error reporting (optional)
+
+Errors go to Sentry (EU region) only when a DSN is configured; without one
+nothing is sent. No users, cookies, headers, request bodies, query strings,
+SQL parameters, local variables or click targets are collected
+(`worker/lib/monitoring.ts`, `src/sentryClient.ts`).
+
+- **Worker:** `npx wrangler secret put SENTRY_DSN` (and `--env staging`).
+- **Browser:** `VITE_SENTRY_DSN=...` in `.env.production.local` /
+  `.env.staging.local` (gitignored), read at build time. The ingest host must
+  be in `connect-src` in `public/_headers`; change it there if you use another
+  Sentry organization.
+
 ## Backups
 
 Two layers:

@@ -14,6 +14,7 @@ describe("sentry options", () => {
     expect(o.environment).toBe("staging");
     expect(o.release).toBe("task-manager@0.0.0-test");
     expect(o.tracesSampleRate).toBe(0);
+    expect(o.tracePropagationTargets).toEqual([]);
     expect(o.dataCollection).toBe(DATA_COLLECTION);
     // Every boolean switch is false, every list empty, nested ones too.
     const on = JSON.stringify(DATA_COLLECTION).match(/true|"allow"|"deny"/g);
@@ -30,6 +31,8 @@ describe("scrubEvent", () => {
       message: "boom",
       user: { id: "u1", email: "person@example.test", ip_address: "203.0.113.9" },
       server_name: "host",
+      extra: { __serialized__: { title: "secret task" } },
+      contexts: { culture: { timezone: "Europe/Kyiv" }, runtime: { name: "cloudflare" } },
       request: {
         method: "POST",
         url: "https://app.example/api/tasks/search?q=secret+client+name",
@@ -47,13 +50,15 @@ describe("scrubEvent", () => {
     expect(event.message).toBe("boom");
     expect(event.user).toBeUndefined();
     expect(event.server_name).toBeUndefined();
+    expect(event.extra).toBeUndefined();
+    expect(event.contexts).toEqual({ runtime: { name: "cloudflare" } });
     expect(event.request).toEqual({ method: "POST", url: "https://app.example/api/tasks/search" });
     expect(event.breadcrumbs).toEqual([
       { category: "fetch", data: { url: "https://api.example/x", method: "GET", status_code: 500 } },
       { category: "query", message: "SELECT", data: undefined },
     ]);
     const text = JSON.stringify(event);
-    for (const secret of ["person@example.test", "203.0.113.9", "jwt", "Bearer", "hunter2", "secret", "token=abc"]) {
+    for (const secret of ["person@example.test", "203.0.113.9", "jwt", "Bearer", "hunter2", "secret", "token=abc", "Europe/Kyiv"]) {
       expect(text).not.toContain(secret);
     }
   });
