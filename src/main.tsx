@@ -4,8 +4,10 @@ import { AuthProvider } from "./auth.tsx";
 import { App } from "./App.tsx";
 import "./index.css";
 import { initTheme } from "./theme.ts";
+import { initMonitoring } from "./monitoring.ts";
 
 initTheme();
+initMonitoring();
 
 // PWA service worker. Registered here, not inline in index.html: the CSP
 // (public/_headers) allows no inline scripts.

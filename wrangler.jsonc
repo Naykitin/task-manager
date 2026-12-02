@@ -47,6 +47,8 @@
   "vars": {
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
+    // SENTRY_DSN is a secret too; without it error reporting is off.
+    "SENTRY_ENVIRONMENT": "production"
   },
 
   // Staging: its own Worker (task-manager-staging.<subdomain>.workers.dev), its
@@ -75,7 +77,7 @@
         { "name": "AUTH_LIMITER", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
         { "name": "MCP_LIMITER", "namespace_id": "2102", "simple": { "limit": 120, "period": 60 } }
       ],
-      "vars": {}
+      "vars": { "SENTRY_ENVIRONMENT": "staging" }
     }
   }
 }

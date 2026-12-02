@@ -2,8 +2,10 @@
 # Worker responses (/api, /mcp, /oauth) get theirs from worker/security.ts.
 # No inline <script> or <style> anywhere: React sets styles through the CSSOM,
 # which style-src does not restrict.
+# connect-src also allows the Sentry EU ingest host (browser error reports,
+# only when the build has VITE_SENTRY_DSN; see src/monitoring.ts).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://o4512532687880192.ingest.de.sentry.io; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
