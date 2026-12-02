@@ -2,6 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "task-manager",
   "compatibility_date": "2026-07-03",
+  // @sentry/cloudflare needs node:async_hooks and friends.
+  "compatibility_flags": ["nodejs_compat"],
   "main": "./worker/index.ts",
   "assets": {
     "not_found_handling": "single-page-application",
