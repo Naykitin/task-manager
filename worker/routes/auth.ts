@@ -11,6 +11,7 @@ import {
   type IdentityRow,
 } from "../auth.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -56,6 +57,8 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
     account_email: row.account_id ? row.owner_email : null,
     can_see_money: who.seesMoney,
   };
+  const pending = await pendingTerms(env, row.id);
+  if (pending) user.terms_pending = pending;
   if (who.role === "viewer") {
     user.viewer_scope = who.viewerScope ?? "selected";
     if (user.viewer_scope === "selected") {
@@ -84,6 +87,8 @@ export async function register(req: Request, env: Env): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
+    /** The version of the Terms the person saw and ticked (see lib/terms.ts). */
+    terms_version?: string;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
@@ -92,6 +97,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
   }
+  const termsVersion = requireTermsConsent(env, body.terms_version);
 
   const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?")
     .bind(email)
@@ -102,11 +108,11 @@ export async function register(req: Request, env: Env): Promise<Response> {
 
   const id = newId();
   const passwordHash = await hashPassword(password);
-  await env.DB.prepare(
-    "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)",
-  )
-    .bind(id, email, passwordHash)
-    .run();
+  // The user and the proof of consent are written together.
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
+    ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+  ]);
 
   await createDefaultBoard(env, id);
 
@@ -158,5 +164,19 @@ export function logout(): Response {
 }
 
 export async function me(userId: string, env: Env): Promise<Response> {
+  return json({ user: await loadUser(env, userId) });
+}
+
+/** Public: which version of the Terms registration asks for (null: consent is off). */
+export function terms(env: Env): Response {
+  return json({ version: currentTermsVersion(env) });
+}
+
+/** The signed-in login accepts the current Terms (any role, including viewers). */
+export async function acceptTerms(req: Request, userId: string, env: Env): Promise<Response> {
+  const body = await readJson<{ version?: string }>(req);
+  const version = requireTermsConsent(env, body.version);
+  if (!version) throw new HttpError(409, "There are no terms to accept");
+  await recordAcceptance(env, userId, version).run();
   return json({ user: await loadUser(env, userId) });
 }

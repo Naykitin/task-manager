@@ -74,16 +74,18 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password }` |
+| POST | `/api/auth/register` | `{ email, password, terms_version }`; `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
+| GET  | `/api/auth/terms` | `{ version }`: the Terms version registration asks for, `null` while consent is off |
 | POST | `/api/auth/login` | `{ email, password }` |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids` |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
 | DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
 | GET  | `/api/account/export` | JSON download of the caller's data: the whole account for the owner, own profile/settings/time/keys for a member or viewer. Never includes password hashes, key hashes, tokens or the encrypted Anthropic key |
 | GET  | `/api/account/deletion-summary` | what deletion removes: owner `{ scope: "account", boards, tasks, time_entries, clients, members }`, others `{ scope: "login", time_entries }` |
+| POST | `/api/account/terms` | `{ version }`: the caller accepts the current Terms (any role); recorded with the time |
 | POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
 | GET  | `/api/boards` | list boards |

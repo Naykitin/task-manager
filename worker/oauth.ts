@@ -10,6 +10,7 @@ import {
 import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { HttpError, newId } from "./util.ts";
+import { pendingTerms } from "./lib/terms.ts";
 import { allow, clientIp } from "./ratelimit.ts";
 
 // ---------------------------------------------------------------------------
@@ -449,6 +450,11 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     if (!row || !ok) return rerender("Invalid email or password.");
     userId = row.id;
     cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env)) };
+  }
+
+  // No new MCP access before the login has accepted the current Terms.
+  if (await pendingTerms(env, userId)) {
+    return rerender("Open the app and accept the Terms of Service first, then try again.");
   }
 
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");

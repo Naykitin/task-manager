@@ -127,10 +127,18 @@ async function request<T>(
 
 export const api = {
   // ---- Auth ----
-  register: (email: string, password: string) =>
+  /** terms_version: the version the person ticked (null while consent is off). */
+  register: (email: string, password: string, terms_version: string | null) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...(terms_version ? { terms_version } : {}) }),
+    }),
+  /** Which Terms version registration asks for; null while consent is off. */
+  termsVersion: () => request<{ version: string | null }>("/api/auth/terms"),
+  acceptTerms: (version: string) =>
+    request<{ user: User }>("/api/account/terms", {
+      method: "POST",
+      body: JSON.stringify({ version }),
     }),
   login: (email: string, password: string) =>
     request<{ user: User }>("/api/auth/login", {

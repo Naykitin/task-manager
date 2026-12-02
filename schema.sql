@@ -287,3 +287,12 @@ CREATE TABLE IF NOT EXISTS deleted_accounts (
   id         TEXT PRIMARY KEY,
   deleted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
+
+-- Accepted versions of the Terms and Privacy Policy, per login
+-- (migrations/0014_terms_acceptances.sql).
+CREATE TABLE IF NOT EXISTS terms_acceptances (
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  version     TEXT NOT NULL,
+  accepted_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, version)
+);

@@ -47,6 +47,8 @@
   // ],
   // "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
+    // TERMS_VERSION: set (e.g. "2027-01-15") once the Terms and Privacy Policy are
+    // published; registration then asks for consent (worker/lib/terms.ts).
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
     // SENTRY_DSN is a secret too; without it error reporting is off.
