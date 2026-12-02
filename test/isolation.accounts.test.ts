@@ -1,0 +1,134 @@
+// Account isolation over the REST API: a signed-in user of account B must not
+// read, change or even detect any data of account A. Every route that takes an
+// id answers 404 for another account's resource, and nothing in A changes.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { api, type AccountData, seedAccount, seedAnthropicKey, snapshot } from "./helpers.ts";
+
+let A: AccountData;
+let B: AccountData;
+let before: Record<string, unknown>;
+
+beforeAll(async () => {
+  A = await seedAccount("a");
+  B = await seedAccount("b");
+  // B gets a (fake) key so the voice routes get past the "no key" check and
+  // reach the ownership check. Any outbound call would mean a missed check.
+  await seedAnthropicKey(B.owner.id);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    throw new Error("outbound fetch is not allowed in isolation tests");
+  });
+  before = await snapshot(A.owner.id);
+});
+
+afterAll(() => {
+  vi.restoreAllMocks();
+});
+
+type Probe = [label: string, method: string, path: () => string, body?: () => unknown];
+
+// Every id-taking route in worker/index.ts, aimed at account A's resources.
+// B uses its OWN ids wherever a second id is needed, so only A's id is foreign.
+const probes: Probe[] = [
+  ["read board", "GET", () => `/api/boards/${A.boardId}`],
+  ["rename board", "PATCH", () => `/api/boards/${A.boardId}`, () => ({ name: "pwned" })],
+  ["delete board", "DELETE", () => `/api/boards/${A.boardId}`],
+  ["reorder columns", "PUT", () => `/api/boards/${A.boardId}/columns/order`, () => ({ column_ids: [A.columnId] })],
+  ["add column to board", "POST", () => "/api/columns", () => ({ board_id: A.boardId, name: "pwned" })],
+  ["rename column", "PATCH", () => `/api/columns/${A.columnId}`, () => ({ name: "pwned" })],
+  ["delete column", "DELETE", () => `/api/columns/${A.columnId}`],
+  ["add task to column", "POST", () => "/api/tasks", () => ({ column_id: A.columnId, title: "pwned" })],
+  ["edit task", "PATCH", () => `/api/tasks/${A.taskId}`, () => ({ title: "pwned" })],
+  ["delete task", "DELETE", () => `/api/tasks/${A.taskId}`],
+  ["move task into own column", "PATCH", () => `/api/tasks/${A.taskId}/move`, () => ({ column_id: B.columnId })],
+  ["move own task into column", "PATCH", () => `/api/tasks/${B.taskId}/move`, () => ({ column_id: A.columnId })],
+  ["start timer", "POST", () => `/api/tasks/${A.taskId}/timer/start`],
+  ["stop timer", "POST", () => `/api/tasks/${A.taskId}/timer/stop`],
+  ["list time entries", "GET", () => `/api/tasks/${A.taskId}/time-entries`],
+  [
+    "add time entry",
+    "POST",
+    () => `/api/tasks/${A.taskId}/time-entries`,
+    () => ({ started_at: "2026-11-03T09:00:00.000Z", ended_at: "2026-11-03T10:00:00.000Z" }),
+  ],
+  ["edit time entry", "PATCH", () => `/api/time-entries/${A.entryId}`, () => ({ ended_at: "2026-11-02T12:00:00.000Z" })],
+  ["delete time entry", "DELETE", () => `/api/time-entries/${A.entryId}`],
+  ["add checklist item", "POST", () => `/api/tasks/${A.taskId}/checklist`, () => ({ text: "pwned" })],
+  ["reorder checklist", "PUT", () => `/api/tasks/${A.taskId}/checklist/order`, () => ({ item_ids: [A.checklistItemId] })],
+  ["edit checklist item", "PATCH", () => `/api/checklist/${A.checklistItemId}`, () => ({ done: true })],
+  ["delete checklist item", "DELETE", () => `/api/checklist/${A.checklistItemId}`],
+  ["edit client", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ rate_minor: 1 })],
+  ["delete client", "DELETE", () => `/api/clients/${A.clientId}`],
+  ["create board for client", "POST", () => "/api/boards", () => ({ name: "pwned", client_id: A.clientId })],
+  ["link own board to client", "PATCH", () => `/api/boards/${B.boardId}`, () => ({ client_id: A.clientId })],
+  ["start Pomodoro on task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
+  ["discard voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/discard`],
+  ["structure voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/structure`, () => ({ board_id: B.boardId })],
+  [
+    "apply voice note",
+    "POST",
+    () => `/api/voice-notes/${A.voiceNoteId}/apply`,
+    () => ({ new_tasks: [{ title: "pwned", column_id: B.columnId }] }),
+  ],
+];
+
+describe("another account's resources answer 404", () => {
+  it.each(probes)("%s", async (_label, method, path, body) => {
+    const r = await api(path(), { method, as: B.owner, body: body?.() });
+    expect(r.status, r.text).toBe(404);
+    // The router's own 404 means the probe hit no route at all (a typo in the
+    // test), and "turned off" means the voice check stopped it first; neither
+    // proves the ownership check.
+    expect(r.body.error, "probe did not reach the handler").not.toBe("Not found");
+    expect(r.body.error).not.toMatch(/turned off/i);
+    expect(r.text).not.toContain(A.marker);
+  });
+
+  it("left account A's data untouched", async () => {
+    expect(await snapshot(A.owner.id)).toEqual(before);
+  });
+});
+
+describe("lists and searches never include another account's data", () => {
+  const year = "start=2026-01-01&end=2026-12-31";
+  const reads: [string, () => string][] = [
+    ["boards", () => "/api/boards"],
+    ["clients", () => "/api/clients"],
+    ["active timer", () => "/api/timer/active"],
+    ["Pomodoro", () => "/api/pomodoro"],
+    ["settings", () => "/api/settings"],
+    ["members", () => "/api/account/members"],
+    ["voice notes", () => "/api/voice-notes"],
+    ["timesheet", () => `/api/timesheet?${year}`],
+    ["timesheet filtered by A's client", () => `/api/timesheet?${year}&client_id=${A.clientId}`],
+    ["timesheet filtered by A's owner", () => `/api/timesheet?${year}&user_id=${A.owner.id}`],
+    ["timesheet CSV", () => `/api/timesheet/export?${year}`],
+    ["timesheet CSV filtered by A's client", () => `/api/timesheet/export?${year}&client_id=${A.clientId}`],
+    ["time CSV backup", () => "/api/time-entries/export"],
+    ["OAuth grants", () => "/api/oauth/grants"],
+    ["MCP activity", () => "/api/mcp/activity"],
+    ["API keys", () => "/api/api-keys"],
+    ["me", () => "/api/auth/me"],
+    ["account export", () => "/api/account/export"],
+    ["deletion summary", () => "/api/account/deletion-summary"],
+  ];
+
+  it.each(reads)("%s", async (_label, path) => {
+    const r = await api(path(), { as: B.owner });
+    expect(r.status, r.text).toBe(200);
+    expect(r.text).not.toContain(A.marker);
+    expect(r.text).not.toContain(A.owner.email);
+    expect(r.text).not.toContain(A.owner.id);
+  });
+
+  it("task search by another account's marker finds nothing", async () => {
+    const r = await api(`/api/tasks/search?q=${encodeURIComponent(A.marker)}`, { as: B.owner });
+    expect(r.status).toBe(200);
+    expect(r.body.tasks).toEqual([]);
+  });
+
+  it("task search scoped to another account's board finds nothing", async () => {
+    const r = await api(`/api/tasks/search?q=Task&board_id=${A.boardId}`, { as: B.owner });
+    expect(r.text).not.toContain(A.marker);
+    if (r.status === 200) expect(r.body.tasks).toEqual([]);
+  });
+});

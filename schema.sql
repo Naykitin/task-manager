@@ -280,3 +280,10 @@ CREATE TABLE IF NOT EXISTS pomodoro_done (
 );
 CREATE INDEX IF NOT EXISTS idx_pomodoro_done_task ON pomodoro_done(task_id);
 CREATE INDEX IF NOT EXISTS idx_pomodoro_done_user ON pomodoro_done(user_id, completed_at);
+
+-- Ids of deleted logins, so a restored backup can be cleaned again
+-- (migrations/0013_deleted_accounts.sql). No email, no content.
+CREATE TABLE IF NOT EXISTS deleted_accounts (
+  id         TEXT PRIMARY KEY,
+  deleted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);

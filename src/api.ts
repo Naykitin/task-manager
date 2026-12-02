@@ -87,6 +87,11 @@ export class ApiError extends Error {
   }
 }
 
+/** What "Delete account" removes: the whole account (owner) or one login. */
+export type DeletionSummary =
+  | { scope: "account"; boards: number; tasks: number; time_entries: number; clients: number; members: number }
+  | { scope: "login"; time_entries: number };
+
 async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -308,6 +313,15 @@ export const api = {
     }),
   signOutEverywhere: () =>
     request<{ ok: true }>("/api/account/sign-out-everywhere", { method: "POST" }),
+
+  // ---- Your data: export and deletion ----
+  accountExportUrl: "/api/account/export",
+  deletionSummary: () => request<DeletionSummary>("/api/account/deletion-summary"),
+  deleteAccount: (password: string) =>
+    request<{ ok: true }>("/api/account/delete", {
+      method: "POST",
+      body: JSON.stringify({ password, confirm: "DELETE" }),
+    }),
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),

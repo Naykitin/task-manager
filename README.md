@@ -82,6 +82,9 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
 | DELETE | `/api/account/members/:id` | **owner only** — remove a member (see below) |
+| GET  | `/api/account/export` | JSON download of the caller's data: the whole account for the owner, own profile/settings/time/keys for a member or viewer. Never includes password hashes, key hashes, tokens or the encrypted Anthropic key |
+| GET  | `/api/account/deletion-summary` | what deletion removes: owner `{ scope: "account", boards, tasks, time_entries, clients, members }`, others `{ scope: "login", time_entries }` |
+| POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
 | GET  | `/api/boards` | list boards |
 | POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
@@ -357,6 +360,26 @@ npm run deploy            # vite build && wrangler deploy
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
 Open it, register an account, and you're in. Registration is open to anyone with the URL.
 
+### Staging
+
+A second Worker, `task-manager-staging`, with its own EU database
+(`task-manager-db-staging`), secrets and rate-limit counters. It is the
+`staging` environment in `wrangler.jsonc`; `npm run build:staging` selects it
+through Vite mode `staging` (`.env.staging`). Use test data only.
+
+```bash
+# once: secrets of its own (never reuse the production values)
+npx wrangler secret put JWT_SECRET --env staging
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY --env staging
+
+# every time: schema first, then code
+npm run db:staging:migrate
+npm run deploy:staging
+# -> https://task-manager-staging.<your-subdomain>.workers.dev/api/health
+```
+
+Migrations go to staging first and to production only after staging works.
+
 ### Generating a strong JWT secret
 
 ```bash
@@ -406,6 +429,75 @@ apply.
   account (each account only sees its own data; registration only creates
   owners, members are added by the owner). `/api/auth/register` stays behind
   the per-IP `AUTH_LIMITER` rate limit.
+
+## Error reporting (optional)
+
+Errors go to Sentry (EU region) only when a DSN is configured; without one
+nothing is sent. No users, cookies, headers, request bodies, query strings,
+SQL parameters, local variables or click targets are collected
+(`worker/lib/monitoring.ts`, `src/sentryClient.ts`).
+
+- **Worker:** `npx wrangler secret put SENTRY_DSN` (and `--env staging`).
+- **Browser:** `VITE_SENTRY_DSN=...` in `.env.production.local` /
+  `.env.staging.local` (gitignored), read at build time. The ingest host must
+  be in `connect-src` in `public/_headers`; change it there if you use another
+  Sentry organization.
+
+## Backups
+
+Two layers:
+
+- **D1 Time Travel**: the database at any minute in the plan's window
+  (`wrangler d1 time-travel restore task-manager-db-eu --timestamp=<ISO time>`).
+- **Daily dump to R2** (`worker/lib/backup.ts`, cron at 03:17 UTC): the whole
+  database as SQL in a private EU bucket, `d1/YYYY-MM-DD.sql.gz`, kept 30 days.
+  Enable it with the commented `r2_buckets` and `triggers` block in
+  `wrangler.jsonc`. A failed run shows as a failed cron invocation.
+
+The dump restores into an **empty** database with one command: rows are in
+foreign-key order (unlike `wrangler d1 export`) and every INSERT checks that its
+parent exists. The dump is read while the app keeps writing, so a row created
+during the backup may be skipped on restore; it is in the next day's dump.
+The whole dump is built in memory: fine for tens of MB of data, revisit (stream
+it or split it) before the database grows near the Worker's 128 MB limit.
+
+## Restoring a backup
+
+A backup brings back the database as it was, including things that were
+revoked or deleted since: old passwords and sessions, revoked API keys and
+OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
+
+1. **Before restoring**, save the list of deleted logins from the current
+   database (the backup may be older than some deletions):
+   `npx wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
+2. **Restore** into a new database, from R2:
+   ```sh
+   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz --jurisdiction eu --remote --file=restore.sql.gz
+   gzip -d restore.sql.gz
+   npx wrangler d1 create task-manager-db-restore --jurisdiction=eu
+   npx wrangler d1 execute task-manager-db-restore --remote --file=restore.sql
+   ```
+   or with Time Travel on the existing database.
+3. **Delete the deleted logins again**: for every id from step 1 that is back,
+   run the statements of `deleteWholeAccount()` (owners,
+   `worker/routes/accountData.ts`) or `removeMemberLogin()` (members,
+   `worker/routes/members.ts`), and put the ids back into `deleted_accounts`.
+4. **Sign everyone out and revoke OAuth**, so a password, session or token
+   that was changed or revoked after the backup cannot work again:
+   ```sql
+   UPDATE users SET sessions_valid_after = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+   UPDATE oauth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
+   DELETE FROM oauth_codes;
+   ```
+5. **Point `wrangler.jsonc` at the restored database and deploy.**
+6. **Tell the owners** the restore time and ask them to check API keys, members
+   and roles, and to change any password they changed since that time.
+7. **Delete `restore.sql`** and `restore.sql.gz` from your computer: they hold
+   personal data (both are gitignored).
+
+Practise steps 2 and 4 on a scratch database once a quarter. Deleted login ids
+are kept 90 days (longer than any restore window), see
+`worker/lib/deletedAccounts.ts`.
 
 ## License
 

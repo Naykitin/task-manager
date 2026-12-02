@@ -1,0 +1,22 @@
+# Weekly dependency update PRs; CI runs on each of them.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cloudflare:
+        patterns: ["wrangler", "@cloudflare/*", "miniflare"]
+      dev-tooling:
+        dependency-type: development
+        exclude-patterns: ["wrangler", "@cloudflare/*", "miniflare"]
+    ignore:
+      # Major upgrades are separate migrations (see the deps commit).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

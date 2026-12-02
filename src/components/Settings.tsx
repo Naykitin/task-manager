@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type MemberInput } from "../api.ts";
+import { api, type AppSettings, type DeletionSummary, type MemberInput } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { getThemeMode, setThemeMode, type ThemeMode } from "../theme.ts";
@@ -124,6 +124,111 @@ function AccountSection() {
           onConfirm={signOutEverywhere}
         />
       )}
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- Your data
+
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function YourDataSection() {
+  const { user, logout } = useAuth();
+  const isOwner = user?.role === "owner";
+  const [open, setOpen] = useState(false);
+  const [summary, setSummary] = useState<DeletionSummary | null>(null);
+  const [password, setPassword] = useState("");
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || summary) return;
+    api.deletionSummary().then(setSummary).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+  }, [open, summary]);
+
+  function close() {
+    setOpen(false);
+    setPassword("");
+    setTyped("");
+    setError(null);
+  }
+
+  async function deleteAccount(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteAccount(password);
+      await logout(); // the server already cleared the session; this resets the app
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="settings-card">
+      <h3>Your data</h3>
+      <p className="muted">
+        {isOwner
+          ? "Download everything in your account as one JSON file: boards, tasks, steps, time, clients, members, settings and connected apps. Secrets such as passwords and keys are never included."
+          : "Download your own data as a JSON file: your profile, settings, the time you tracked and your connected apps."}
+      </p>
+      <div className="settings-actions">
+        <a className="btn" href={api.accountExportUrl} download>
+          ⬇ Download my data (JSON)
+        </a>
+      </div>
+
+      <div className="settings-form">
+        <h4>{isOwner ? "Delete account" : "Delete my login"}</h4>
+        <p className="muted">
+          {isOwner
+            ? "Deletes the account for good: every board, task, time entry, client and setting, and the logins of all members and viewers. This cannot be undone."
+            : `Deletes your login. The hours you tracked stay in ${user?.account_email ?? "the owner"}'s account. This cannot be undone.`}
+        </p>
+        {!open ? (
+          <button className="btn danger" onClick={() => setOpen(true)}>
+            {isOwner ? "Delete account…" : "Delete my login…"}
+          </button>
+        ) : (
+          <form onSubmit={deleteAccount} className="settings-form">
+            {summary?.scope === "account" && (
+              <p>
+                This deletes {plural(summary.boards, "board")}, {plural(summary.tasks, "task")},{" "}
+                {plural(summary.time_entries, "time entry", "time entries")}, {plural(summary.clients, "client")} and{" "}
+                {plural(summary.members, "member or viewer", "members and viewers")}.
+              </p>
+            )}
+            {summary?.scope === "login" && summary.time_entries > 0 && (
+              <p>{plural(summary.time_entries, "time entry", "time entries")} you tracked will be kept for the owner.</p>
+            )}
+            <p className="muted">Download your data first if you want to keep a copy.</p>
+            <label className="field">
+              <span>Your password</span>
+              <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>
+                Type <strong>DELETE</strong> to confirm
+              </span>
+              <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+            </label>
+            <div className="settings-actions">
+              <button className="btn danger" disabled={busy || !password || typed !== "DELETE"}>
+                {busy ? "Deleting…" : isOwner ? "Delete account forever" : "Delete my login forever"}
+              </button>
+              <button type="button" className="btn" onClick={close} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+        {error && <div className="auth-error">{error}</div>}
+      </div>
     </div>
   );
 }
@@ -717,8 +822,7 @@ function DataSection() {
         <p className="muted small">Imported time entries are recorded as yours.</p>
       )}
       <p className="muted small">
-        For a complete database backup (boards, tasks, steps) use <code>wrangler d1 export</code> or D1 Time
-        Travel.
+        A complete copy of your account (boards, tasks, steps, clients) is under Account → Your data.
       </p>
     </div>
   );
@@ -755,7 +859,12 @@ export function Settings() {
         ))}
       </nav>
       <div className="settings-body">
-        {current === "account" && <AccountSection />}
+        {current === "account" && (
+          <>
+            <AccountSection />
+            <YourDataSection />
+          </>
+        )}
         {current === "members" && user?.role === "owner" && <MembersSection />}
         {current === "ai" && <AiSection />}
         {current === "time" && <TimeSection />}

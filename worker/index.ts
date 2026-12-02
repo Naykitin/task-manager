@@ -14,6 +14,7 @@ import * as backup from "./routes/backup.ts";
 import * as checklist from "./routes/checklist.ts";
 import * as settings from "./routes/settings.ts";
 import * as account from "./routes/account.ts";
+import * as accountData from "./routes/accountData.ts";
 import * as members from "./routes/members.ts";
 import * as apikeys from "./apikeys.ts";
 import * as integrations from "./routes/integrations.ts";
@@ -22,10 +23,13 @@ import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
+import { runBackup } from "./lib/backup.ts";
+import * as Sentry from "@sentry/cloudflare";
+import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
 export { UserHub } from "./hub.ts";
 
-export default {
+const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     // Only /api/*, /mcp, /oauth/* and /.well-known/* reach the Worker
@@ -34,7 +38,20 @@ export default {
     if (!isWorkerPath(url.pathname)) return env.ASSETS.fetch(req);
     return withSecurityHeaders(await handle(req, env, url, ctx));
   },
+
+  /**
+   * Cron trigger (wrangler.jsonc "triggers"): daily D1 backup to R2. Awaited
+   * and not caught, so a failed backup shows as a failed cron run (and can
+   * alert) instead of a silent success.
+   */
+  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    const r = await runBackup(env);
+    console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
+  },
 } satisfies ExportedHandler<Env>;
+
+// Sentry wraps every handler; without SENTRY_DSN it does nothing.
+export default Sentry.withSentry((env: Env) => sentryOptions(env), handler);
 
 function isWorkerPath(path: string): boolean {
   return (
@@ -54,6 +71,7 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
       return await handleMcp(req, env, ctx);
     } catch (e) {
       console.error("MCP error:", e);
+      reportError(e, "mcp");
       return error(500, "Internal server error");
     }
   }
@@ -63,7 +81,21 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
   } catch (e) {
     if (e instanceof HttpError) return error(e.status, e.message);
     console.error("Unhandled error:", e);
+    reportError(e, "api");
     return error(500, "Internal server error");
+  }
+}
+
+/** GET /api/health - 200 when the Worker and D1 answer, 503 otherwise. */
+async function health(env: Env): Promise<Response> {
+  const headers = { "cache-control": "no-store" };
+  try {
+    await env.DB.prepare("SELECT 1").first();
+    return json({ ok: true, db: "ok" }, { headers });
+  } catch (e) {
+    console.error("health: D1 check failed", e);
+    reportError(e, "health");
+    return json({ ok: false, db: "error" }, { status: 503, headers });
   }
 }
 
@@ -81,6 +113,11 @@ async function route(
   // CSRF: the session cookie is SameSite=Lax; also refuse any cross-site write,
   // including login/register (login CSRF).
   if (isCrossSiteWrite(req, url)) return error(403, "Cross-origin request blocked");
+
+  // ---- Health check for uptime monitors: no auth, no user data ----
+  if (a === "health" && !b && (method === "GET" || method === "HEAD")) {
+    return health(env);
+  }
 
   // ---- Public auth routes ----
   if (a === "auth") {
@@ -252,6 +289,15 @@ async function authedRoute(
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(actorId, env);
+  }
+  if (a === "account" && b === "export" && !c && method === "GET") {
+    return accountData.exportAccount(who, env);
+  }
+  if (a === "account" && b === "deletion-summary" && !c && method === "GET") {
+    return accountData.deletionSummary(who, env);
+  }
+  if (a === "account" && b === "delete" && !c && method === "POST") {
+    return accountData.deleteAccount(req, who, env);
   }
 
   // ---- Checklist ----

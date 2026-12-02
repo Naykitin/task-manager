@@ -2,6 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "task-manager",
   "compatibility_date": "2026-07-03",
+  // @sentry/cloudflare needs node:async_hooks and friends.
+  "compatibility_flags": ["nodejs_compat"],
   "main": "./worker/index.ts",
   "assets": {
     "not_found_handling": "single-page-application",
@@ -11,6 +13,11 @@
   "observability": {
     "enabled": true
   },
+  // Served on <name>.<subdomain>.workers.dev until the custom domain exists.
+  "workers_dev": true,
+  // No per-version preview URLs: old versions would stay reachable (with any
+  // bug they had) and use the same database.
+  "preview_urls": false,
   "d1_databases": [
     {
       "binding": "DB",
@@ -31,8 +38,48 @@
     // MCP endpoint + OAuth token/registration: 120 requests per minute per IP.
     { "name": "MCP_LIMITER", "namespace_id": "2002", "simple": { "limit": 120, "period": 60 } }
   ],
+  // Daily D1 backup to R2 (worker/lib/backup.ts), 03:17 UTC, kept 30 days.
+  // Enable after creating the private EU bucket (needs Workers Paid for the
+  // CPU time of a full dump):
+  //   npx wrangler r2 bucket create task-manager-backups --jurisdiction eu
+  // "r2_buckets": [
+  //   { "binding": "BACKUPS", "bucket_name": "task-manager-backups", "jurisdiction": "eu" }
+  // ],
+  // "triggers": { "crons": ["17 3 * * *"] },
   "vars": {
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
+    // SENTRY_DSN is a secret too; without it error reporting is off.
+    "SENTRY_ENVIRONMENT": "production"
+  },
+
+  // Staging: its own Worker (task-manager-staging.<subdomain>.workers.dev), its
+  // own EU database and secrets. Selected at BUILD time by the Vite plugin:
+  // `npm run deploy:staging` builds with --mode staging, which loads
+  // .env.staging (CLOUDFLARE_ENV=staging). Bindings are not inherited from the
+  // top level, so every binding is repeated here; never point it at production.
+  "env": {
+    "staging": {
+      "name": "task-manager-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "task-manager-db-staging",
+          "database_id": "2f991998-069c-4613-b7a2-226592e176f9",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "USER_HUB", "class_name": "UserHub" }]
+      },
+      // Separate namespaces: staging traffic never counts against production limits.
+      "ratelimits": [
+        { "name": "AUTH_LIMITER", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },
+        { "name": "MCP_LIMITER", "namespace_id": "2102", "simple": { "limit": 120, "period": 60 } }
+      ],
+      "vars": { "SENTRY_ENVIRONMENT": "staging" }
+    }
   }
 }
