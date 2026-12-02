@@ -10,8 +10,8 @@
     "preview": "vite preview",
     "deploy": "vite build && wrangler deploy",
     "cf-typegen": "wrangler types",
-    "db:local": "wrangler d1 execute task-manager-db --local --file=./schema.sql",
-    "db:remote": "wrangler d1 execute task-manager-db --remote --file=./schema.sql",
+    "db:local": "wrangler d1 execute task-manager-db-eu --local --file=./schema.sql",
+    "db:remote": "wrangler d1 execute task-manager-db-eu --remote --file=./schema.sql",
     "mcp:bridge": "node scripts/mcp-stdio-bridge.mjs"
   },
   "dependencies": {
