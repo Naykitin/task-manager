@@ -726,6 +726,9 @@ function DataSection() {
 
 // ------------------------------------------------------------------- Shell
 
+// AGPL-3.0 section 13: users of the hosted service get a link to the source.
+const SOURCE_URL = "https://github.com/Naykitin/task-manager";
+
 export function Settings() {
   const { user } = useAuth();
   const [section, setSection] = useState<Section>("account");
@@ -761,6 +764,12 @@ export function Settings() {
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}
         {current === "integrations" && <Integrations />}
+        <p className="settings-foot muted">
+          NayFlow is open source under the AGPL-3.0.{" "}
+          <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
+            Source code
+          </a>
+        </p>
       </div>
     </div>
   );
