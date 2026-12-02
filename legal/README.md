@@ -1,0 +1,73 @@
+# Legal texts (drafts)
+
+**Status: DRAFTS, not published, not reviewed by a lawyer.** They describe the
+service as built (data, processors, retention) so a reviewer starts from facts,
+not a template.
+
+| File | Published at | Purpose |
+|---|---|---|
+| `legal-notice.md` | `/legal/notice` | Aviso legal (LSSI-CE art. 10): who runs the site |
+| `privacy.md` | `/legal/privacy` | Privacy Policy (GDPR art. 13–14, LOPDGDD) |
+| `terms.md` | `/legal/terms` | Terms of Service: plans, payment, cancellation, use, liability |
+| `cookies.md` | `/legal/cookies` | Cookie Policy (LSSI-CE art. 22): strictly necessary only |
+| `dpa.md` | `/legal/dpa` | Data Processing Agreement for business customers (GDPR art. 28) |
+
+## Before publishing
+
+1. Fill every `{{PLACEHOLDER}}` (list below).
+2. Resolve every `VERIFY` note (each says who to ask) and delete the note.
+   Check that the external links (Paddle's terms and privacy notice) still work.
+3. Have a GDPR lawyer review the texts once; ask the gestor about the tax and
+   records items marked for them.
+4. Make a Spanish version from the reviewed English text (Aviso legal and the
+   privacy policy at least; Spanish consumers must be able to read the terms).
+5. Publish at the paths above, set `"TERMS_VERSION"` in `wrangler.jsonc` to the
+   effective date, deploy. Everyone is asked to accept on their next visit
+   (`worker/lib/terms.ts`).
+6. Whenever a text changes materially: new effective date, new `TERMS_VERSION`.
+
+## Placeholders
+
+| Placeholder | What | Source |
+|---|---|---|
+| `{{OWNER_NAME}}` | Your full legal name (as on the NIF) | you |
+| `{{NIF}}` | NIF | you |
+| `{{ADDRESS}}` | Postal address for legal notices | you / gestor (can it be the gestoría's?) |
+| `{{EMAIL_HELLO}}` | General contact, e.g. hello@naykit.com | after the domain and Email Routing |
+| `{{EMAIL_SUPPORT}}` | support@naykit.com | same |
+| `{{EMAIL_PRIVACY}}` | privacy@naykit.com | same |
+| `{{EMAIL_SECURITY}}` | security@naykit.com | same |
+| `{{EFFECTIVE_DATE}}` | Date the texts take effect, e.g. 15 January 2027 | at publishing |
+| `{{PRICE_MONTHLY}}` / `{{PRICE_YEARLY}}` | Pro prices incl. VAT, e.g. €2.99 / €24 | pricing decision |
+| `{{TRIAL_DAYS}}` | Free Pro trial length, e.g. 14 | pricing decision |
+| `{{EMAIL_PROVIDER}}` | Who sends the app's emails (verification, password reset) | when email sending is set up |
+| `{{COURTS_CITY}}` | Court city for business customers (`terms.md`) | lawyer |
+| `{{EMAIL_PROVIDER_LOCATION}}` / `{{EMAIL_PROVIDER_BASIS}}` | Email sender's data location and transfer basis (`dpa.md`) | when email sending is set up |
+| `{{EMAIL_PROVIDER_ROW}}` | In `privacy.md`: ", sending service emails" if Cloudflare sends them, else empty (and add a row) | same |
+
+## What the texts promise (keep the code true to it)
+
+- No access to account content by the operator except at the user's request
+  or when the law requires it; admin tools show metadata only (`scripts/admin`).
+- Deletion is immediate in the live database; backups expire after 30 days.
+- Only strictly necessary cookies; no analytics or advertising cookies.
+- Error reports carry no personal data (`worker/lib/monitoring.ts`,
+  `src/sentryClient.ts`).
+- The sub-processor lists in `privacy.md` and `dpa.md` match what the code
+  calls. Adding a provider (Google sign-in, an email sender, analytics) means
+  updating both lists, and the DPA promises notice before it happens.
+
+## Not true yet (must be before publishing)
+
+The texts describe the service at launch. These parts are not built or not
+switched on yet; publish only when they are, or edit the texts:
+
+- **Daily backups** (privacy, DPA Annex II): code ready, needs Workers Paid and
+  the EU R2 bucket.
+- **Plans, trial, Settings → Billing, read-only over the Free limits, refunds
+  through Paddle** (terms §3–4, §6): the subscription stage.
+- **Service emails** (verification, password reset) and their sender
+  (privacy §2, DPA Annex III).
+- **Bot check** (cookies, DPA Annex II): code ready, needs the Turnstile
+  widget and keys.
+- **naykit.com / app.naykit.com** and the `@naykit.com` addresses.
