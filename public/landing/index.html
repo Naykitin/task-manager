@@ -21,7 +21,7 @@
       <div class="menu-backdrop" data-close></div>
       <nav class="menu" id="menu" aria-label="Main menu">
         <ul class="menu__list">
-          <li class="menu__item"><a class="menu__link" href="#story"><small>01</small>how it works<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#tour"><small>01</small>inside the app<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#agents"><small>02</small>AI agents<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#pricing"><small>03</small>pricing<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#faq"><small>04</small>faq<span class="arrow">&rarr;</span></a></li>
@@ -222,9 +222,72 @@
       </div>
     </section>
 
+    <!-- ============ TOUR: the real app, one tab per area ============ -->
+    <section class="tour" id="tour" aria-labelledby="tour-title">
+      <p class="eyebrow">05 / inside the app</p>
+      <h2 id="tour-title">The real thing,<br /><span class="mark">not a mock-up.</span></h2>
+      <div class="tour__tabs" role="tablist" aria-label="Product areas">
+          <button class="tour__tab" role="tab" id="tour-tab-board" aria-controls="tour-board" aria-selected="true" tabindex="0">Board</button>
+          <button class="tour__tab" role="tab" id="tour-tab-time" aria-controls="tour-time" aria-selected="false" tabindex="-1">Timesheet</button>
+          <button class="tour__tab" role="tab" id="tour-tab-report" aria-controls="tour-report" aria-selected="false" tabindex="-1">Reports & budgets</button>
+          <button class="tour__tab" role="tab" id="tour-tab-agents" aria-controls="tour-agents" aria-selected="false" tabindex="-1">AI agents</button>
+          <button class="tour__tab" role="tab" id="tour-tab-clients" aria-controls="tour-clients" aria-selected="false" tabindex="-1">Clients & team</button>
+      </div>
+        <div class="tour__panel" role="tabpanel" id="tour-board" aria-labelledby="tour-tab-board">
+          <div class="tour__copy">
+            <h3>Kanban that knows the time.</h3>
+            <ul><li>Drag tasks across columns, with checklists and links between tasks</li><li>Start the timer right on a card; one runs at a time</li><li>A board per client, and private boards for your own things</li><li>Changes show up live on every device</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/board.webp" alt="The Acme web app board with tasks in To Do, In Progress and Done, and a running timer on one card" width="1600" height="866" loading="eager" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-time" aria-labelledby="tour-tab-time" hidden>
+          <div class="tour__copy">
+            <h3>Every hour, by client and task.</h3>
+            <ul><li>Day by day, by task, by board and by client</li><li>Earned at each client's own hourly rate</li><li>Add or fix time after the fact</li><li>Import and export CSV</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/timesheet.webp" alt="The timesheet for November: 36 hours, €2,287.50 earned, hours by client, task and board" width="1600" height="1000" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-report" aria-labelledby="tour-tab-report" hidden>
+          <div class="tour__copy">
+            <h3>The month at a glance.</h3>
+            <ul><li>Tracked, billable and earned, side by side</li><li>Budgets in hours or money, per month or in total</li><li>A heads-up at 80% and when a budget is used up</li><li>Where the time went, by client or board</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/report.webp" alt="The report for November: tracked, billable and earned tiles, two budgets with progress bars, and a ring chart by client" width="1600" height="944" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-agents" aria-labelledby="tour-tab-agents" hidden>
+          <div class="tour__copy">
+            <h3>Your assistant runs the board.</h3>
+            <ul><li>Claude, ChatGPT, Cursor, Claude Code or any MCP client</li><li>Sign in once with OAuth, no keys to copy</li><li>Or API keys with read, write and delete scopes</li><li>Built-in prompts: daily standup, weekly review, plan my day</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/integrations.webp" alt="The Integrations settings: a setup prompt for agents, the MCP URL for chat apps, and an API key used by Claude Desktop" width="1600" height="1274" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-clients" aria-labelledby="tour-tab-clients" hidden>
+          <div class="tour__copy">
+            <h3>Rates, clients, and who sees what.</h3>
+            <ul><li>A rate and currency for each client</li><li>Invite members and read-only viewers</li><li>Narrow a member to the clients they work on</li><li>Viewers see boards and hours, change nothing</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/clients.webp" alt="The Clients settings: Acme Corp, Globex and Initech with their hourly rates and budgets" width="1600" height="912" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+    </section>
+
     <!-- ============ WITHOUT / WITH ============ -->
     <section class="versus" aria-labelledby="versus-title">
-      <p class="eyebrow">05 / why bother</p>
+      <p class="eyebrow">06 / why bother</p>
       <h2 id="versus-title">Friday, without and<br /><span class="mark">with NayFlow.</span></h2>
       <div class="versus__grid">
         <div class="versus__card versus__card--without">
@@ -304,6 +367,13 @@
       <video class="foot__raccoon" src="/landing/media/foot-sleep.mp4" poster="/landing/media/foot-sleep.jpg" muted playsinline preload="auto" aria-label="The NayFlow raccoon falling asleep"></video>
       <p class="foot__big">nayflow</p>
       <p class="foot__small">Made by a freelancer, for freelancers. <a href="https://github.com/Naykitin/task-manager">GitHub</a></p>
+      <nav class="foot__legal" aria-label="Legal">
+        <a href="/legal/terms">Terms</a>
+        <a href="/legal/privacy">Privacy</a>
+        <a href="/legal/cookies">Cookies</a>
+        <a href="/legal/notice">Legal notice</a>
+        <a href="/legal/dpa">DPA</a>
+      </nav>
     </footer>
   </body>
 </html>

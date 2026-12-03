@@ -159,6 +159,28 @@ function footTick() {
 }
 requestAnimationFrame(footTick);
 
+/* ---------- Tour: tabs (arrow keys move between them, as in a tablist) ---------- */
+const tourTabs = Array.from(document.querySelectorAll(".tour__tab"));
+function selectTab(tab, focus = false) {
+  for (const t of tourTabs) {
+    const on = t === tab;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+  }
+  if (focus) tab.focus();
+  tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+tourTabs.forEach((t, i) => {
+  t.addEventListener("click", () => selectTab(t));
+  t.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    selectTab(tourTabs[(i + step + tourTabs.length) % tourTabs.length], true);
+  });
+});
+
 /* ---------- Mosaic entrance ---------- */
 const stage = document.querySelector(".stage");
 new IntersectionObserver(
