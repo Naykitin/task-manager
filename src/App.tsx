@@ -11,6 +11,8 @@ import { TimeView } from "./components/TimeView.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
+import { Reminders } from "./components/Reminders.tsx";
+import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
@@ -124,6 +126,8 @@ export function App() {
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
       {user.onboarding_pending && <Welcome />}
     </div>
+      <Reminders />
+      <Toasts />
     </StatusProvider>
   );
 }

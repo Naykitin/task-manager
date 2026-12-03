@@ -2984,3 +2984,100 @@ input[type="datetime-local"] {
 @media (prefers-reduced-motion: reduce) {
   .budget-bar span { transition: none; }
 }
+
+/* ---------- Notifications: settings rows and in-app toasts ---------- */
+.notify-permission {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--ctl-radius);
+  margin-bottom: 8px;
+}
+.notify-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.notify-row span {
+  display: flex;
+  flex-direction: column;
+}
+.notify-row small {
+  color: var(--text-dim);
+}
+.notify-row select,
+.notify-row input[type="time"] {
+  width: auto;
+}
+.toasts {
+  position: fixed;
+  z-index: 120;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 16px;
+  /* Text sits on top of other text: nearly opaque, whatever the skin. */
+  background: var(--toast-bg, rgba(26, 32, 43, 0.95));
+  border: 1px solid var(--float-border);
+  box-shadow: var(--float-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+  animation: toast-in 0.25s ease-out;
+}
+:root[data-theme="light"] { --toast-bg: rgba(255, 255, 255, 0.96); }
+:root[data-skin="glass"] { --toast-bg: rgba(30, 36, 66, 0.9); }
+:root[data-skin="glass"][data-theme="light"] { --toast-bg: rgba(255, 255, 255, 0.92); }
+.toast-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.toast-text span {
+  color: var(--text-dim);
+}
+.toast-close {
+  background: none;
+  border: 0;
+  color: var(--text-dim);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 759.98px) {
+  .toasts {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    /* above the floating dock */
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
+}

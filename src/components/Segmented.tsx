@@ -52,6 +52,15 @@ export function Segmented<T extends string>({ options, value, onChange, label, k
 
   useLayoutEffect(place, [value, options]);
 
+  // In a list that scrolls sideways (Settings sections on a phone), bring the active
+  // item into view; only the list scrolls, never the page.
+  useEffect(() => {
+    const el = root.current;
+    const btn = el?.querySelector<HTMLElement>(".seg-btn.active");
+    if (!el || !btn || el.scrollWidth <= el.clientWidth) return;
+    el.scrollTo({ left: btn.offsetLeft - (el.clientWidth - btn.offsetWidth) / 2, behavior: "smooth" });
+  }, [value]);
+
   useEffect(() => {
     const el = root.current;
     if (!el) return;
