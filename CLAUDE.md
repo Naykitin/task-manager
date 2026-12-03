@@ -135,7 +135,11 @@ with `--no-ff`. A release: `release/vX.Y.Z` from `develop` →
 `npm version X.Y.Z --no-git-tag-version` → commit
 `chore(release): prepare vX.Y.Z` → merge `--no-ff` into `master` with message
 `Release vX.Y.Z: <summary>` → annotated tag with the same message → merge back
-into `develop`. Conventional commit prefixes (`feat`, `fix(security)`, `chore`).
+into `develop` → push `master`, `develop` and the tag → a GitHub Release for the
+tag (`gh release create vX.Y.Z --verify-tag --title "vX.Y.Z — <summary>"
+--notes-file <notes>`: a line on the theme, a short list of changes, and which
+migrations it needs; publishing it is the user's call, like the push).
+Conventional commit prefixes (`feat`, `fix(security)`, `chore`).
 
 ## Subagents
 
