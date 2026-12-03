@@ -2820,3 +2820,167 @@ input[type="datetime-local"] {
     --float-bg: rgba(255, 255, 255, 0.97);
   }
 }
+
+/* ---------- Time screen: Timesheet / Report switch, Report ---------- */
+.time-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.time-view > .seg {
+  align-self: flex-start;
+}
+.report {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.report-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.report-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.report-tile strong {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.report-tile-label {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.report-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.report-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.report-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.report-split {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 759.98px) {
+  .report-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-ring {
+    max-width: 180px;
+    justify-self: center;
+  }
+}
+.report-ring {
+  width: 100%;
+  height: auto;
+}
+.report-ring circle {
+  fill: none;
+  stroke-width: 16;
+}
+.report-ring-track {
+  stroke: var(--bg-elev-2);
+}
+.report-ring-seg {
+  transform: rotate(-90deg);
+  transform-origin: 70px 70px;
+}
+.report-ring-total {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+.report-ring-caption {
+  fill: var(--text-dim);
+  font-size: 10px;
+  text-anchor: middle;
+}
+.report-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.budget-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.budget-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.budget-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.budget-pct {
+  margin-left: auto;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.budget-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+  overflow: hidden;
+}
+.budget-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+.budget-row.warn .budget-bar span { background: var(--amber); }
+.budget-row.warn .budget-pct { color: var(--amber); }
+.budget-row.over .budget-bar span { background: var(--rose); }
+.budget-row.over .budget-pct { color: var(--rose); }
+.budget-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.budget-fields input {
+  width: 110px;
+}
+.client-budget {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+  width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .budget-bar span { transition: none; }
+}

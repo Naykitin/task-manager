@@ -28,8 +28,35 @@ interface CompletedRow {
   currency: string | null;
 }
 
+/**
+ * The ?start=&end=&tzOffset= of a report: an inclusive local date range turned into a
+ * [startBoundary, endBoundary) UTC window. tzOffset = minutes to add to UTC to reach
+ * local time (the client sends -new Date().getTimezoneOffset()); default UTC.
+ */
+export function periodWindow(url: URL): {
+  start: string;
+  end: string;
+  tzOffsetMin: number;
+  startBoundary: string;
+  endBoundary: string;
+} {
+  const start = url.searchParams.get("start") ?? "";
+  const end = url.searchParams.get("end") ?? "";
+  if (!DATE_RE.test(start) || !DATE_RE.test(end)) {
+    throw new HttpError(400, "start and end must be YYYY-MM-DD");
+  }
+  if (start > end) throw new HttpError(400, "start must be on or before end");
+  // Real offsets lie within -12h..+14h; clamp so a junk value cannot break the date maths.
+  const tzOffsetMin = Math.max(-840, Math.min(840, Number(url.searchParams.get("tzOffset") ?? "0") || 0));
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  const startBoundary = new Date(Date.UTC(sy, sm - 1, sd) - tzOffsetMin * 60_000).toISOString();
+  const endBoundary = new Date(Date.UTC(ey, em - 1, ed) + 24 * 3600_000 - tzOffsetMin * 60_000).toISOString();
+  return { start, end, tzOffsetMin, startBoundary, endBoundary };
+}
+
 /** Accumulates rate x seconds per currency; rounded to minor units once, at the end. */
-class Money {
+export class Money {
   private rateSeconds = new Map<string, number>();
   add(secs: number, rate: number | null, currency: string | null) {
     if (rate === null || !currency) return;
@@ -58,26 +85,7 @@ async function computeTimesheet(
   env: Env,
 ): Promise<TimesheetResponse> {
   await autoStopExpired(env, who.actorId);
-  const start = url.searchParams.get("start") ?? "";
-  const end = url.searchParams.get("end") ?? "";
-  if (!DATE_RE.test(start) || !DATE_RE.test(end)) {
-    throw new HttpError(400, "start and end must be YYYY-MM-DD");
-  }
-  if (start > end) throw new HttpError(400, "start must be on or before end");
-
-  // Timezone: minutes to add to UTC to reach the user's local time.
-  // Client sends -new Date().getTimezoneOffset(); default UTC.
-  const tzOffsetMin = Number(url.searchParams.get("tzOffset") ?? "0") || 0;
-
-  // Convert the inclusive local date range into a [start, end) UTC window.
-  const [sy, sm, sd] = start.split("-").map(Number);
-  const [ey, em, ed] = end.split("-").map(Number);
-  const startBoundary = new Date(
-    Date.UTC(sy, sm - 1, sd) - tzOffsetMin * 60_000,
-  ).toISOString();
-  const endBoundary = new Date(
-    Date.UTC(ey, em - 1, ed) + 24 * 3600_000 - tzOffsetMin * 60_000,
-  ).toISOString();
+  const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
 
   // Optional client filter: a client id, or "none" for boards without a client.
   const clientFilter = url.searchParams.get("client_id");

@@ -14,6 +14,8 @@ import type {
   TimesheetResponse,
   User,
   VoiceNote,
+  BudgetSetting,
+  ReportResponse,
 } from "../shared/types.ts";
 
 export interface ImportResult {
@@ -165,7 +167,13 @@ export const api = {
   getBoard: (id: string) => request<{ board: BoardDetail }>(`/api/boards/${id}`),
   updateBoard: (
     id: string,
-    patch: { name?: string; client_id?: string | null; pomodoro_enabled?: boolean; private?: boolean },
+    patch: {
+      name?: string;
+      client_id?: string | null;
+      pomodoro_enabled?: boolean;
+      private?: boolean;
+      budget?: BudgetSetting | null;
+    },
   ) =>
     request<{ board: Board }>(`/api/boards/${id}`, {
       method: "PATCH",
@@ -198,7 +206,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateClient: (id: string, patch: Partial<ClientInput> & { archived?: boolean }) =>
+  updateClient: (id: string, patch: Partial<ClientInput> & { archived?: boolean; budget?: BudgetSetting | null }) =>
     request<{ client: Client }>(`/api/clients/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -369,6 +377,12 @@ export const api = {
     }),
 
   // ---- Timesheet ----
+  report: (start: string, end: string, clientId = "") => {
+    const tzOffset = -new Date().getTimezoneOffset();
+    return request<ReportResponse>(
+      `/api/reports?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}`,
+    );
+  },
   timesheet: (start: string, end: string, clientId = "", userId = "") => {
     const tzOffset = -new Date().getTimezoneOffset();
     return request<TimesheetResponse>(

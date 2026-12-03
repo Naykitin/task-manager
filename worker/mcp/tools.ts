@@ -11,6 +11,7 @@ import * as clients from "../routes/clients.ts";
 import * as pomodoro from "../routes/pomodoro.ts";
 import * as tasks from "../routes/tasks.ts";
 import * as timer from "../routes/timer.ts";
+import * as reports from "../routes/reports.ts";
 import * as timesheet from "../routes/timesheet.ts";
 
 // ---------------------------------------------------------------------------
@@ -323,6 +324,36 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "get_report",
+    description:
+      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client and per board, plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
+    scope: "read",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: str("YYYY-MM-DD, inclusive (default: first day of this month)"),
+        end: str("YYYY-MM-DD, inclusive (default: today)"),
+        tz_offset_minutes: {
+          type: "integer",
+          description: "Minutes east of UTC for day boundaries, e.g. 60 for CET",
+        },
+        client: str("Optional client id or name; 'none' = boards without a client"),
+      },
+    },
+    async handler(a, { who, env }) {
+      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
+      const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
+      const url = new URL("https://internal.invalid/api/reports");
+      url.searchParams.set("start", optString(a.start) ?? `${today.slice(0, 8)}01`);
+      url.searchParams.set("end", optString(a.end) ?? today);
+      url.searchParams.set("tzOffset", String(tz));
+      const ref = optString(a.client);
+      if (ref) url.searchParams.set("client_id", (await clients.resolveClientRef(env, who, ref)) ?? "none");
+      return reports.computeReport(url, who, env);
+    },
+  },
+  {
     name: "get_timesheet",
     description:
       "Time tracked per day, task, board and client over a date range, plus money earned per currency (amount_minor = cents). Defaults to today (UTC unless tz_offset_minutes given).",
@@ -343,7 +374,7 @@ export const TOOLS: Tool[] = [
       },
     },
     async handler(a, { who, env }) {
-      const tz = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
+      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
       const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
       const start = optString(a.start) ?? today;
       const end = optString(a.end) ?? (optString(a.start) ? start : today);
@@ -436,6 +467,11 @@ export const TOOLS: Tool[] = [
         is_personal: { type: "boolean" },
         color: str("#rrggbb"),
         archived: { type: "boolean" },
+        budget: {
+          type: ["object", "null"],
+          description:
+            "Owner only. A spending limit: {kind:'hours', hours, period} or {kind:'money', amount_minor, period}; period 'total' (default) or 'month'. null removes it.",
+        },
       },
       required: ["client"],
     },
@@ -443,7 +479,7 @@ export const TOOLS: Tool[] = [
       const id = await clients.resolveClientRef(env, who, requireString(a.client, "client"));
       if (!id) throw new HttpError(400, "client is required");
       const body: Record<string, unknown> = {};
-      for (const k of ["name", "rate_minor", "currency", "is_personal", "color", "archived"]) {
+      for (const k of ["name", "rate_minor", "currency", "is_personal", "color", "archived", "budget"]) {
         if (a[k] !== undefined) body[k] = a[k];
       }
       return unwrap(await clients.updateClient(syntheticReq("PATCH", body), id, who, env));
@@ -699,6 +735,12 @@ export const TOOLS: Tool[] = [
           type: "boolean",
           description: "Owner only: true = only the owner sees this board (members' timers on it stop); false = shared again",
         },
+        budget: {
+          type: ["object", "null"],
+          description:
+            "Owner only. A spending limit for this board (a money budget needs the board to have a client): {kind:'hours', hours, period} or {kind:'money', amount_minor, period}; period 'total' (default) or 'month'. null removes it.",
+        },
+
       },
       required: ["board_id"],
     },
@@ -709,6 +751,7 @@ export const TOOLS: Tool[] = [
       if (ref) patch.client_id = await clients.resolveClientRef(env, who, ref);
       if (typeof a.pomodoro_enabled === "boolean") patch.pomodoro_enabled = a.pomodoro_enabled;
       if (a.private !== undefined) patch.private = a.private;
+      if (a.budget !== undefined) patch.budget = a.budget;
       return unwrap(
         await boards.updateBoard(
           syntheticReq("PATCH", patch),

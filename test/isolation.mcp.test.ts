@@ -81,6 +81,8 @@ const crossAccount: ToolProbe[] = [
   ["link own board to A's client", "update_board", () => ({ board_id: B.boardId, client: A.clientId })],
   ["list_boards of A's client", "list_boards", () => ({ client: A.clientId })],
   ["get_timesheet of A's client", "get_timesheet", () => ({ start: "2026-01-01", end: "2026-12-31", client: A.clientId })],
+  ["get_report of A's client", "get_report", () => ({ start: "2026-01-01", end: "2026-12-31", client: A.clientId })],
+  ["budget on A's board", "update_board", () => ({ board_id: A.boardId, budget: { kind: "hours", hours: 1 } })],
 ];
 
 describe("MCP: another account's resources are not found", () => {
@@ -107,6 +109,7 @@ describe("MCP: another account's resources are not found", () => {
     ["get_active_timer", {}],
     ["get_pomodoro", {}],
     ["get_timesheet", { start: "2026-01-01", end: "2026-12-31" }],
+    ["get_report", { start: "2026-01-01", end: "2026-12-31" }],
     ["search_tasks", { query: "Task" }],
   ] as const)("%s shows only own data", async (tool, args) => {
     const r = await callTool(keyB, tool, { ...args });

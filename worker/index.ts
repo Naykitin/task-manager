@@ -9,6 +9,7 @@ import * as pomodoro from "./routes/pomodoro.ts";
 import * as tasks from "./routes/tasks.ts";
 import * as timer from "./routes/timer.ts";
 import * as timesheet from "./routes/timesheet.ts";
+import * as reports from "./routes/reports.ts";
 import * as voice from "./routes/voice.ts";
 import * as backup from "./routes/backup.ts";
 import * as checklist from "./routes/checklist.ts";
@@ -369,6 +370,9 @@ async function authedRoute(
   }
 
   // ---- Timesheet ----
+  if (a === "reports" && !b && method === "GET") {
+    return reports.getReport(url, who, env);
+  }
   if (a === "timesheet" && !b && method === "GET") {
     return timesheet.getTimesheet(url, who, env);
   }
