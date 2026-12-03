@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS users (
   account_id    TEXT REFERENCES users(id),
   -- Role inside the account; NULL for an owner (migrations/0012_member_roles.sql).
   role          TEXT CHECK (role IN ('member', 'viewer')),
-  -- Viewers only: 'all' boards or 'selected' clients (see viewer_clients).
+  -- Which clients this login may see: 'all' boards or 'selected' clients (see viewer_clients).
+  -- Viewers and members; NULL = 'selected' for a viewer, 'all' for a member (no migration needed).
   viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected')),
   -- Welcome steps finished or skipped; NULL = show them (migrations/0017_onboarding.sql).
   onboarded_at  TEXT
@@ -44,7 +45,8 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 CREATE INDEX IF NOT EXISTS idx_clients_user ON clients(user_id);
 
--- Clients a 'selected' viewer may see (migrations/0012_member_roles.sql).
+-- Clients a 'selected' viewer or member may see (migrations/0012_member_roles.sql).
+-- The name is historical: members use it too.
 CREATE TABLE IF NOT EXISTS viewer_clients (
   user_id   TEXT NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
   client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,

@@ -2,7 +2,7 @@ import type { Env } from "../env.ts";
 import type { TimeEntry } from "../../shared/types.ts";
 import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
-import { requireCan } from "../permissions.ts";
+import { requireCan, visibleBoards } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
@@ -108,25 +108,24 @@ export interface ActiveTimer {
 }
 
 /**
- * The actor's running timer, if any. The entry is found by actor; the task and
- * board are joined with b.user_id = accountId so a stray entry on a board of
- * another account can never leak. Shared by GET /api/timer/active and the MCP
+ * The actor's running timer, if any. The entry is found by actor; the board is
+ * filtered by visibleBoards so a stray entry on a board of another account, or
+ * one hidden from a narrowed member, can never leak. Shared by GET /api/timer/active and the MCP
  * get_active_timer tool.
  */
-export async function findActiveTimer(
-  env: Env,
-  who: Pick<Identity, "actorId" | "accountId">,
-): Promise<ActiveTimer | null> {
+export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTimer | null> {
   await autoStopExpired(env, who.actorId);
+  // Only boards the caller may see: a timer left on a hidden board is never shown.
+  const vis = visibleBoards(who, "b");
   const row = await env.DB.prepare(
     `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
             b.id AS board_id, b.name AS board_name
        FROM time_entries te JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
-      WHERE te.user_id = ? AND te.ended_at IS NULL AND b.user_id = ?
+      WHERE te.user_id = ? AND te.ended_at IS NULL AND ${vis.sql}
       ORDER BY te.started_at DESC LIMIT 1`,
   )
-    .bind(who.actorId, who.accountId)
+    .bind(who.actorId, ...vis.binds)
     .first<Omit<ActiveTimer, "elapsed_seconds">>();
   if (!row) return null;
   const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);

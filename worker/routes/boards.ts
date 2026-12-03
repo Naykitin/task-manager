@@ -14,7 +14,8 @@ import type {
 import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "../db.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
-import { requireCan, visibleBoards } from "../permissions.ts";
+import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 export async function listBoards(who: Identity, env: Env): Promise<Response> {
@@ -38,6 +39,11 @@ export async function createBoard(
   const name = requireString(body.name, "name", { max: 100 });
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
   if (clientId) await assertClientVisible(env, who, clientId);
+  // A narrowed member only sees boards of their clients: a board without one
+  // would vanish from their own view the moment it is created.
+  if (isNarrowed(who) && !clientId) {
+    throw new HttpError(400, "Choose one of your clients for the new board");
+  }
   const id = newId();
   await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id) VALUES (?, ?, ?, ?)")
     .bind(id, who.accountId, name, clientId)
@@ -82,6 +88,10 @@ export async function updateBoard(
       throw new HttpError(400, "client_id must be a string or null");
     }
     if (body.client_id) await assertClientVisible(env, who, body.client_id);
+    // Same reason as in createBoard: detaching would hide the board from them.
+    if (isNarrowed(who) && !body.client_id) {
+      throw new HttpError(400, "A board must keep one of your clients");
+    }
     sets.push("client_id = ?");
     binds.push(body.client_id || null);
   }
@@ -99,6 +109,8 @@ export async function updateBoard(
     .run();
   // Switching Pomodoro off ends a session running on this board.
   if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
+  // A new client can hide the board from members who were working on it.
+  if (body.client_id !== undefined) await stopTimersOutsideScope(env, who.accountId);
   const board = await env.DB.prepare(
     "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ?",
   )

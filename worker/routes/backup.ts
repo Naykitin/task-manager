@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import { buildInsertTaskStmt } from "./tasks.ts";
 import type { Identity } from "../auth.ts";
-import { requireCan, visibleBoards } from "../permissions.ts";
+import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
 import { HttpError, json, newId, readJson } from "../util.ts";
 
 // ---------------------------------------------------------------------------
@@ -235,32 +235,48 @@ export async function importTimeEntriesCsv(
   }
 
   // ---- load current state (a handful of queries, independent of row count) ----
-  const boardRows = await env.DB.prepare("SELECT id, name FROM boards WHERE user_id = ?")
-    .bind(userId)
+  // Only boards the importer may see take part: a hidden board is neither matched
+  // nor revealed (its name is simply "unknown"), and a narrowed member never
+  // creates boards (they would have no client, so no one in scope could see them).
+  const narrowed = isNarrowed(who);
+  const vis = visibleBoards(who, "b");
+  const boardRows = await env.DB.prepare(`SELECT b.id, b.name FROM boards b WHERE ${vis.sql}`)
+    .bind(...vis.binds)
     .all<{ id: string; name: string }>();
   const colRows = await env.DB.prepare(
     `SELECT c.id, c.board_id, c.name FROM columns c JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ? ORDER BY c.position ASC`,
+      WHERE ${vis.sql} ORDER BY c.position ASC`,
   )
-    .bind(userId)
+    .bind(...vis.binds)
     .all<{ id: string; board_id: string; name: string }>();
   const taskRows = await env.DB.prepare(
     `SELECT t.id, t.title, t.column_id, c.board_id
        FROM tasks t JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?`,
+      WHERE ${vis.sql}`,
   )
-    .bind(userId)
+    .bind(...vis.binds)
     .all<{ id: string; title: string; column_id: string; board_id: string }>();
-  // Duplicates are detected against the whole account, not just the importer.
+  // Duplicates are detected among the entries the importer can see; entry ids
+  // are unique across the whole account, so a colliding id (maybe on a hidden
+  // board) just gets a fresh one instead of being reported as a duplicate.
   const entryRows = await env.DB.prepare(
     `SELECT te.id, te.task_id, te.started_at, te.ended_at FROM time_entries te
+       JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b ON b.id = c.board_id
+      WHERE ${vis.sql}`,
+  )
+    .bind(...vis.binds)
+    .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
+  const allIds = await env.DB.prepare(
+    `SELECT te.id FROM time_entries te
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
       WHERE b.user_id = ?`,
   )
     .bind(userId)
-    .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
+    .all<{ id: string }>();
 
   const norm = (s: string) => s.trim().toLowerCase();
   const boardByName = new Map(boardRows.results.map((b) => [norm(b.name), b.id]));
@@ -284,6 +300,7 @@ export async function importTimeEntriesCsv(
 
   const seen = new Set<string>();
   const seenIds = new Set(entryRows.results.map((e) => e.id));
+  const takenIds = new Set(allIds.results.map((e) => e.id));
   for (const e of entryRows.results) {
     if (e.ended_at) {
       seen.add(
@@ -301,6 +318,10 @@ export async function importTimeEntriesCsv(
 
   for (const e of entries) {
     let boardId = boardByName.get(norm(e.board));
+    if (!boardId && narrowed) {
+      problems.push({ line: e.line, reason: "board not found among your clients' boards" });
+      continue;
+    }
     if (!boardId) {
       boardId = newId();
       boardByName.set(norm(e.board), boardId);
@@ -357,8 +378,9 @@ export async function importTimeEntriesCsv(
     }
     seen.add(k);
     // Keep the original id when it is free, so a restore round-trips exactly.
-    const entryId = e.entryId && !seenIds.has(e.entryId) ? e.entryId : newId();
+    const entryId = e.entryId && !takenIds.has(e.entryId) ? e.entryId : newId();
     seenIds.add(entryId);
+    takenIds.add(entryId);
     const duration = Math.max(
       0,
       Math.round((new Date(e.endedAt).getTime() - new Date(e.startedAt).getTime()) / 1000),

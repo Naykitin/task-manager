@@ -47,7 +47,7 @@ task-manager/
 ├── worker/               # Cloudflare Worker (API + static-asset host)
 │   ├── index.ts          # Router + auth middleware + error handling
 │   ├── auth.ts           # PBKDF2 hashing, JWT, session cookies
-│   ├── db.ts             # Visibility guards (every query scoped to the account and, for viewers, their clients)
+│   ├── db.ts             # Visibility guards (every query scoped to the account and, for limited logins, their clients)
 │   ├── permissions.ts    # The one place for roles: can(), visibleBoards(), effectiveScopes(), redactMoney()
 │   ├── env.ts            # Env/bindings type
 │   ├── util.ts           # HTTP helpers
@@ -78,7 +78,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key }` for the sign-in forms; each `null` when that feature is off |
 | POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a member or viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
@@ -177,7 +177,7 @@ takes effect immediately.
 
 | | Owner | Member | Viewer |
 |---|---|---|---|
-| See boards, columns, tasks, checklists, links | all | all | boards of the selected clients, or all with scope `all` |
+| See boards, columns, tasks, checklists, links | all | all, or the boards of the selected clients | boards of the selected clients, or all with scope `all` |
 | Create / edit boards, columns, tasks, checklists, links; move tasks | yes | yes | no |
 | Delete boards; create, edit, archive, delete clients; change rates | yes | no | no |
 | Delete columns and tasks | yes | yes | no |
@@ -186,7 +186,7 @@ takes effect immediately.
 | Timesheet and CSV export | everything | everything | hours of their clients only |
 | Money: client rates, amounts in Timesheet and CSV | yes | only if `members_see_money` | only if `members_see_money` |
 | Members, account-wide settings (Anthropic key, voice), `members_see_money` | yes | no | no |
-| Voice Inbox | yes | yes | no |
+| Voice Inbox | yes | yes (not when limited to some clients: it is one account-wide list) | no |
 | Own password, sign out everywhere, own API keys | yes | yes | yes (keys are `read` only) |
 | MCP | all tools by key scope | all tools by key scope | read tools only, within their clients |
 
@@ -195,17 +195,28 @@ columns, tasks, checklist items, time entries of other clients) answer `404`,
 as if they did not exist; this includes links, so a task never reveals the
 title of a linked task on a hidden board.
 
-**Viewers and clients.** A viewer is created with `viewer_scope`:
+**Clients and visibility.** A member or viewer is created with `viewer_scope`:
 `all` (every board) or `selected` (only boards whose client is in `client_ids`).
-The default is strict: `selected` with an empty list sees nothing, and boards
-without a client are visible only with scope `all`. Deleting a client removes it
-from every viewer's list (its boards become client-less, so they disappear for
-`selected` viewers); an archived client stays in the list and its boards stay
-visible. In Timesheet a viewer does not see the Person list and the `user_id`
-filter is ignored.
+A **viewer** defaults to the strict `selected` (an empty list sees nothing); a
+**member** defaults to `all`, so existing members lose nothing. Boards without a
+client (personal boards) are visible only with scope `all`. Deleting a client
+removes it from every list (its boards become client-less, so they disappear
+for `selected` logins); an archived client stays in the list and its boards
+stay visible. In Timesheet a viewer does not see the Person list and the
+`user_id` filter is ignored.
+
+A member limited to some clients works on those boards only. Everything else
+(boards, columns, tasks, checklist items, time entries, links, voice-note
+targets) answers `404` and changes nothing. They have no Voice Inbox (its
+transcripts are not tied to a client). They can create a board only under one of their clients
+(`client_id` is required) and cannot detach a board from it; the time CSV
+import never creates boards for them and matches only visible ones. Narrowing
+the list, moving a board to another client, moving a task to another board or
+deleting a client **stops a timer** (and Pomodoro) they have running on a board they can no longer see; the
+time entry stays.
 
 **Changing a role** (`PATCH /api/account/members/:id`): `role`, `viewer_scope`
-and `client_ids` can be sent separately; `client_ids` replaces the list.
+and `client_ids` can be sent separately (for a member too); `client_ids` replaces the list.
 member to viewer stops their running timer and Pomodoro (like removal, but
 their time entries stay theirs). Their API keys are not deleted: a viewer's
 keys are clamped to `read` on every request (and cannot be created with

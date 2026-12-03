@@ -345,10 +345,10 @@ async function authedRoute(
     if (method === "POST") return voice.createVoiceNote(req, who.accountId, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
-    return voice.structureVoiceNote(req, b, who.accountId, env);
+    return voice.structureVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {
-    return voice.applyVoiceNote(req, b, who.accountId, env);
+    return voice.applyVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "discard" && method === "POST") {
     return voice.discardVoiceNote(b, who.accountId, env);

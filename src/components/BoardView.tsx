@@ -79,7 +79,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { canEdit, canDeleteBoard, canVoice } = usePerms();
+  const perms = usePerms();
+  const { canEdit, canDeleteBoard, canVoice } = perms;
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -112,7 +113,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         label: string;
         submitLabel: string;
         initial?: string;
-        onSubmit: (value: string) => Promise<void>;
+        choices?: { label: string; options: { id: string; name: string }[] };
+        onSubmit: (value: string, choice?: string) => Promise<void>;
       }
     | null
   >(null);
@@ -438,17 +440,25 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
   };
 
-  const onAddBoard = () =>
+  const onAddBoard = () => {
+    // Limited to some clients: the board must belong to one of them.
+    const mine = clients.filter((c) => !c.archived_at).map((c) => ({ id: c.id, name: c.name }));
+    if (perms.isNarrowed && mine.length === 0) {
+      setError("You have no clients to put a board under. Ask the owner to give you access to one.");
+      return;
+    }
     setInputModal({
       title: "New board",
       label: "Board name",
       submitLabel: "Create",
-      onSubmit: async (name) => {
-        const { board } = await api.createBoard(name);
+      choices: perms.isNarrowed ? { label: "Client", options: mine } : undefined,
+      onSubmit: async (name, choice) => {
+        const { board } = await api.createBoard(name, choice || null);
         setBoards((b) => [...b, board]);
         await switchBoard(board.id);
       },
     });
+  };
 
   const onRenameBoard = () => {
     const board = boards.find((b) => b.id === currentBoardId);
@@ -830,6 +840,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           label={inputModal.label}
           submitLabel={inputModal.submitLabel}
           initial={inputModal.initial}
+          choices={inputModal.choices}
           onCancel={() => setInputModal(null)}
           onSubmit={inputModal.onSubmit}
         />
@@ -838,7 +849,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         <Modal title="Client" onClose={() => setClientPicker(false)}>
           <p className="muted client-picker-hint">Client this board's time is tracked for.</p>
           <div className="client-picker" role="radiogroup" aria-label="Client">
-            {[{ id: "", name: "— none —" }, ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
+            {[...(perms.isNarrowed ? [] : [{ id: "", name: "— none —" }]), ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
               const selected = (currentBoard.client_id ?? "") === c.id;
               return (
                 <button

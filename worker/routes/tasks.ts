@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types.ts";
 import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import { requireCan, visibleBoards } from "../permissions.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
 import {
   HttpError,
   json,
@@ -89,7 +90,7 @@ export async function createTask(
     originVoiceNoteId: null,
   }).run();
 
-  const task = await loadTask(env, id, actorId);
+  const task = await loadTask(env, id, actorId, who);
   return json({ task }, { status: 201 });
 }
 
@@ -127,7 +128,7 @@ export async function updateTask(
     .bind(...binds)
     .run();
 
-  const task = await loadTask(env, taskId, actorId);
+  const task = await loadTask(env, taskId, actorId, who);
   return json({ task });
 }
 
@@ -217,12 +218,16 @@ export async function moveTask(
   await assertColumnVisible(env, who, targetColumnId);
 
   const current = await env.DB.prepare(
-    "SELECT column_id FROM tasks WHERE id = ?",
+    `SELECT t.column_id, c.board_id AS source_board_id,
+            (SELECT board_id FROM columns WHERE id = ?) AS target_board_id
+       FROM tasks t JOIN columns c ON c.id = t.column_id WHERE t.id = ?`,
   )
-    .bind(taskId)
-    .first<{ column_id: string }>();
+    .bind(targetColumnId, taskId)
+    .first<{ column_id: string; source_board_id: string; target_board_id: string }>();
   if (!current) throw new HttpError(404, "Task not found");
   const sourceColumnId = current.column_id;
+  const sourceBoardId = current.source_board_id;
+  const targetBoardId = current.target_board_id;
 
   // Order of ids in the target column, excluding the moved task.
   const targetRows = await env.DB.prepare(
@@ -262,7 +267,9 @@ export async function moveTask(
   }
 
   await env.DB.batch(stmts);
-  const task = await loadTask(env, taskId, actorId);
+  // Moving to another board can take the task out of someone's client list.
+  if (sourceBoardId !== targetBoardId) await stopTimersOutsideScope(env, who.accountId);
+  const task = await loadTask(env, taskId, actorId, who);
   return json({ task });
 }
 
@@ -272,22 +279,25 @@ export async function moveTask(
  */
 export async function getProjectSnapshot(
   env: Env,
-  userId: string,
+  who: Identity,
 ): Promise<ProjectSnapshot> {
+  // Only what the caller may see: the snapshot goes to Anthropic with their key,
+  // so a hidden board must not leak into it (names, columns, tasks, links).
+  const vb = visibleBoards(who, "b");
   const boardRows = await env.DB.prepare(
-    "SELECT id, name FROM boards WHERE user_id = ? ORDER BY created_at ASC",
+    `SELECT b.id, b.name FROM boards b WHERE ${vb.sql} ORDER BY b.created_at ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{ id: string; name: string }>();
 
   const columnRows = await env.DB.prepare(
     `SELECT c.id, c.name, c.board_id
        FROM columns c
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?
+      WHERE ${vb.sql}
       ORDER BY c.position ASC, c.name ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{ id: string; name: string; board_id: string }>();
 
   const taskRows = await env.DB.prepare(
@@ -295,10 +305,10 @@ export async function getProjectSnapshot(
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?
+      WHERE ${vb.sql}
       ORDER BY t.position ASC, t.created_at ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{
       id: string;
       column_id: string;
@@ -307,9 +317,9 @@ export async function getProjectSnapshot(
       source: Task["source"];
     }>();
 
-  // Only links where both ends belong to the requesting user — task_links
-  // should never straddle two users, but this keeps the snapshot honest even
-  // if that invariant is ever violated.
+  // Only links where both ends are on boards the caller may see.
+  const vf = visibleBoards(who, "bf");
+  const vt = visibleBoards(who, "bt");
   const linkRows = await env.DB.prepare(
     `SELECT tl.id, tl.from_task_id, tl.to_task_id, tl.relation_type, tl.created_at
        FROM task_links tl
@@ -319,9 +329,9 @@ export async function getProjectSnapshot(
        JOIN tasks tt ON tt.id = tl.to_task_id
        JOIN columns ct ON ct.id = tt.column_id
        JOIN boards bt ON bt.id = ct.board_id
-      WHERE bf.user_id = ? AND bt.user_id = ?`,
+      WHERE ${vf.sql} AND ${vt.sql}`,
   )
-    .bind(userId, userId)
+    .bind(...vf.binds, ...vt.binds)
     .all<TaskLink>();
 
   type SnapshotColumn = ProjectSnapshotBoard["columns"][number];
@@ -389,7 +399,7 @@ export async function loadTask(
   env: Env,
   taskId: string,
   actorId: string | null,
-  who: Identity | null = null,
+  who: Identity,
 ): Promise<Task> {
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,

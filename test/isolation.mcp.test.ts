@@ -6,6 +6,7 @@ import {
   addMember,
   callTool,
   createApiKey,
+  ok,
   seedAccount,
   type Session,
   snapshot,
@@ -125,6 +126,90 @@ describe("MCP: another account's resources are not found", () => {
     const r = await callTool(keyB, "search_tasks", { query: "Task", board_id: A.boardId });
     expect(r.text).not.toContain(A.marker);
     expect(r.text).not.toContain(A.taskId);
+  });
+});
+
+// ---- A member limited to some clients ----------------------------------------
+
+describe("MCP: a member limited to one client", () => {
+  let S: AccountData;
+  let key: string;
+  let hiddenColumnId: string;
+  let snapBefore: Record<string, unknown>;
+
+  beforeAll(async () => {
+    S = await seedAccount("mcpscope");
+    const m = await addMember(S.owner, "mcp-scope-member@example.test", "member", {
+      scope: "selected",
+      clientIds: [S.clientId],
+    });
+    key = await createApiKey(m);
+    const hidden = await ok(`/api/boards/${S.otherBoardId}`, { as: S.owner });
+    hiddenColumnId = hidden.board.columns[0].id;
+    snapBefore = await snapshot(S.owner.id);
+  });
+
+  const hiddenProbes: ToolProbe[] = [
+    ["get_board", "get_board", () => ({ board_id: S.otherBoardId })],
+    ["get_task", "get_task", () => ({ task_id: S.otherTaskId })],
+    ["update_board", "update_board", () => ({ board_id: S.otherBoardId, name: "pwned" })],
+    ["create_column on hidden board", "create_column", () => ({ board_id: S.otherBoardId, name: "pwned" })],
+    ["update_column by id", "update_column", () => ({ column: hiddenColumnId, name: "pwned" })],
+    ["update_column by name", "update_column", () => ({ column: `Other column ${S.marker}`, board_id: S.otherBoardId, name: "pwned" })],
+    ["move_column by name", "move_column", () => ({ column: `Other column ${S.marker}`, board_id: S.otherBoardId, position: 0 })],
+    ["create_task by board only", "create_task", () => ({ title: "pwned", board_id: S.otherBoardId })],
+    ["create_task by column name", "create_task", () => ({ title: "pwned", board_id: S.otherBoardId, column: `Other column ${S.marker}` })],
+    ["bulk_create_tasks by column name", "bulk_create_tasks", () => ({ board_id: S.otherBoardId, column: `Other column ${S.marker}`, tasks: [{ title: "pwned" }] })],
+    ["update_task", "update_task", () => ({ task_id: S.otherTaskId, title: "pwned" })],
+    ["move own task to a hidden column", "move_task", () => ({ task_id: S.taskId, column: `Other column ${S.marker}` })],
+    ["move hidden task", "move_task", () => ({ task_id: S.otherTaskId, column: `Column ${S.marker}` })],
+    ["link own task to a hidden one", "link_tasks", () => ({ from_task_id: S.taskId, to_task_id: S.otherTaskId, relation_type: "related" })],
+    ["start_timer on hidden task", "start_timer", () => ({ task_id: S.otherTaskId })],
+    ["add_time_entry on hidden task", "add_time_entry", () => ({ task_id: S.otherTaskId, started_at: "2026-11-03T09:00:00.000Z", ended_at: "2026-11-03T10:00:00.000Z" })],
+    ["add_checklist_items on hidden task", "add_checklist_items", () => ({ task_id: S.otherTaskId, items: ["pwned"] })],
+    ["create_board for a hidden client", "create_board", () => ({ name: "pwned", client: S.otherClientId })],
+    ["create_board by hidden client name", "create_board", () => ({ name: "pwned", client: `Other client ${S.marker}` })],
+    ["move own board to a hidden client", "update_board", () => ({ board_id: S.boardId, client: S.otherClientId })],
+    ["list_boards of a hidden client", "list_boards", () => ({ client: S.otherClientId })],
+  ];
+
+  it.each(hiddenProbes)("%s is not found", async (_label, tool, args) => {
+    const r = await callTool(key, tool, args());
+    expect(r.rpcError, r.text).toBeUndefined();
+    expect(r.isError, r.text).toBe(true);
+    expect(r.text).toMatch(/not found/i);
+  });
+
+  it("created and changed nothing", async () => {
+    expect(await snapshot(S.owner.id)).toEqual(snapBefore);
+  });
+
+  it("cannot create a board without a client, nor detach one", async () => {
+    expect((await callTool(key, "create_board", { name: "no client" })).isError).toBe(true);
+    expect((await callTool(key, "update_board", { board_id: S.boardId, client: "none" })).isError).toBe(true);
+    expect(await snapshot(S.owner.id)).toEqual(snapBefore);
+  });
+
+  it.each([
+    ["list_boards", {}],
+    ["list_clients", {}],
+    ["get_timesheet", { start: "2026-01-01", end: "2026-12-31" }],
+    ["search_tasks", { query: "task" }],
+  ] as const)("%s shows only its client", async (tool, args) => {
+    const r = await callTool(key, tool, { ...args });
+    expect(r.isError, r.text).toBe(false);
+    for (const x of ["Other board", "Other client", "Other task", S.otherBoardId, S.otherTaskId]) {
+      expect(r.text).not.toContain(x);
+    }
+  });
+
+  it("still works on its own client's board, by column name too", async () => {
+    const r = await callTool(key, "create_task", {
+      title: "from mcp",
+      board_id: S.boardId,
+      column: `Column ${S.marker}`,
+    });
+    expect(r.isError, r.text).toBe(false);
   });
 });
 

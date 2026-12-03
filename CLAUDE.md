@@ -79,9 +79,16 @@ npm run admin -- <find|stats|delete|log> --local   # operator CLI (scripts/admin
   **actor**. `time_entries.user_id` is the actor who tracked the time.
 - **`worker/permissions.ts` is the single source of truth.** Writes call
   `requireCan(who, action)`; reads filter with `visibleBoards()` /
-  `visibleClients()`; money fields go through `redactMoney()`; API keys and
+  `visibleClients()` (members and viewers can be narrowed to a client list:
+  `Identity.clientScope`, `isNarrowed()`); writes on an id resolve it with the
+  `assert*Visible` guards in `db.ts` (404 for hidden), MCP name lookups
+  (`resolveColumn`) go through `visibleBoards` too; money fields go through `redactMoney()`; API keys and
   OAuth tokens of viewers are cut down by `effectiveScopes()`. Nothing else
   compares roles.
+- A narrowed member must not end up with something they cannot see: a new
+  board needs one of their clients, detaching is refused, and
+  `lib/scope.ts` `stopTimersOutsideScope()` stops their timer when a list, a
+  board's client or a client changes.
 - A resource of another account must answer **404**, not 403 (do not reveal
   that it exists). A forbidden action on a visible resource answers 403.
 - Every SQL statement on account data must be scoped by `accountId` (or go

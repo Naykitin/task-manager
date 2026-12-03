@@ -17,7 +17,7 @@ export interface User {
   can_see_money: boolean;
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
-  /** Viewers with scope "selected": the client ids they may see. */
+  /** Members and viewers with scope "selected": the client ids they may see. */
   client_ids?: string[];
   /**
    * A version of the Terms and Privacy Policy this login has not accepted yet;
@@ -34,9 +34,9 @@ export interface AccountMember {
   email: string;
   created_at: string;
   role: "member" | "viewer";
-  /** Viewers only (null for members). */
+  /** Which clients this login may see: every one, or only client_ids. Members default to "all". */
   viewer_scope: "all" | "selected" | null;
-  /** Viewers with scope "selected": the clients they may see. */
+  /** With scope "selected": the clients they may see. */
   client_ids: string[];
 }
 
