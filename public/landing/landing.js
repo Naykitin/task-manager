@@ -158,11 +158,11 @@ function nightTick() {
 requestAnimationFrame(nightTick);
 
 /* ---------- Footer raccoon ----------
-   Draft, three to compare: by default it clocks out as the page reaches its end
-   (scrubbed by the scroll), "?f=sleep" falls asleep the same way, "?f=wave"
-   loops the hero's wave while on screen. */
+   Draft, three to compare: by default it falls asleep as the page reaches its
+   end (scrubbed by the scroll), "?f=clockout" stops a stopwatch the same way,
+   "?f=wave" loops the hero's wave while on screen. */
 const footRaccoon = document.querySelector(".foot__raccoon");
-const footMode = new URLSearchParams(location.search).get("f") ?? "clockout";
+const footMode = new URLSearchParams(location.search).get("f") ?? "sleep";
 if (footMode === "wave") {
   if (variantB) footRaccoon.src = "/landing/media/raccoon-loop-b.mp4";
   footRaccoon.loop = true;
@@ -174,7 +174,7 @@ if (footMode === "wave") {
     );
   }
 } else {
-  const name = footMode === "sleep" ? "foot-sleep" : "foot-clockout";
+  const name = footMode === "clockout" ? "foot-clockout" : "foot-sleep";
   footRaccoon.loop = false;
   footRaccoon.preload = "auto";
   footRaccoon.poster = `/landing/media/${name}.jpg`;

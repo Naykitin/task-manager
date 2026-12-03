@@ -751,6 +751,52 @@ a { color: inherit; }
 }
 
 /* ---------------- PRICING / FAQ / FOOTER ---------------- */
+/* ---------------- WITHOUT / WITH ---------------- */
+.versus { max-width: 1100px; margin: 0 auto; padding: 60px 20px 40px; text-align: center; }
+.versus h2 {
+  font-family: var(--body);
+  font-weight: 850;
+  font-size: clamp(30px, 3.6vw, 54px);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+  text-transform: uppercase;
+}
+.versus__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 44px; text-align: left; }
+.versus__card { padding: 32px 32px 34px; border-radius: 18px; border: 1px solid rgba(11, 11, 11, 0.08); }
+.versus__card h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 13px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+.versus__card ul { list-style: none; display: grid; gap: 16px; margin-top: 24px; }
+.versus__card li { position: relative; padding-left: 34px; font-size: 17px; line-height: 1.4; }
+.versus__card li::before {
+  position: absolute;
+  left: 0;
+  top: 0.05em;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+.versus__card--without { background: #e5e1da; color: #6f6a62; }
+.versus__card--without h3 { color: #8d877e; }
+.versus__card--without li::before { content: "✕"; background: rgba(11, 11, 11, 0.07); color: #8d877e; }
+.versus__card--with { background: #16181d; border-color: #16181d; color: #f1eee8; }
+.versus__card--with h3 { color: var(--scarf); }
+.versus__card--with li::before { content: "✓"; background: var(--scarf); color: var(--ink); }
+.versus__cta { margin-top: 36px; }
+@media (max-width: 720px) {
+  .versus__grid { grid-template-columns: 1fr; }
+  .versus__card { padding: 26px 22px; }
+  .versus__card li { font-size: 15.5px; }
+}
+
 .pricing, .faq { max-width: 1000px; margin: 0 auto; padding: 60px 20px; }
 .pricing .lede { margin-top: 14px; max-width: 560px; font-size: 18px; line-height: 1.45; color: #4a4f5a; }
 .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 36px; }
