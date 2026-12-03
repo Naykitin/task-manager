@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Board } from "../../shared/types.ts";
 import { useShell } from "../useMedia.ts";
 import { BottomSheet } from "./BottomSheet.tsx";
-import { IconChevron } from "./Icons.tsx";
+import { IconChevron, IconLock } from "./Icons.tsx";
 import { Popover } from "./Popover.tsx";
 
 export interface BoardGroup {
@@ -57,6 +57,12 @@ export function BoardSwitcher({ groups, current, onSelect }: Props) {
               }}
             >
               <span className="ellipsis" title={b.name}>{b.name}</span>
+              {b.private === 1 && (
+                <span className="board-lock" title="Private: only you see it">
+                  <IconLock />
+                  <span className="sr-only">Private</span>
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -36,6 +36,7 @@ import { SwingOverlay } from "./SwingOverlay.tsx";
 import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
+import { IconLock } from "./Icons.tsx";
 import { Modal } from "./Modal.tsx";
 
 export const LAST_BOARD_KEY = "tm_last_board_id";
@@ -80,7 +81,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const perms = usePerms();
-  const { canEdit, canDeleteBoard, canVoice } = perms;
+  const { canEdit, canDeleteBoard, canVoice, isOwner } = perms;
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -487,6 +488,30 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     }
   };
 
+  const onTogglePrivate = async () => {
+    const board = boards.find((b) => b.id === currentBoardId);
+    if (!board) return;
+    const makePrivate = board.private !== 1;
+    const apply = async () => {
+      try {
+        const { board: updated } = await api.updateBoard(board.id, { private: makePrivate });
+        setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to change the board");
+      }
+    };
+    if (!makePrivate) return void apply();
+    // Hiding a board takes it away from everyone else at once; say so first.
+    setConfirmModal({
+      title: "Make this board private?",
+      message: `Only you will see "${board.name}", its tasks and the time on it. Members and viewers lose access at once and any timer they have running on it stops (their tracked time stays).`,
+      onConfirm: () => {
+        closeConfirm();
+        void apply();
+      },
+    });
+  };
+
   const onDeleteBoard = () => {
     const board = boards.find((b) => b.id === currentBoardId);
     if (!board) return;
@@ -646,10 +671,13 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
   const currentBoard = boards.find((b) => b.id === currentBoardId);
 
-  // Boards grouped by client (personal projects marked), boards without a client last.
+  // Boards grouped by client (personal projects marked), boards without a client
+  // next, and the owner's private boards in a group of their own at the end.
+  const sharedBoards = boards.filter((b) => b.private !== 1);
+  const privateBoards = boards.filter((b) => b.private === 1);
   const boardGroups: { key: string; label: string; boards: Board[] }[] = [];
   for (const c of clients) {
-    const own = boards.filter((b) => b.client_id === c.id);
+    const own = sharedBoards.filter((b) => b.client_id === c.id);
     if (own.length === 0) continue;
     boardGroups.push({
       key: c.id,
@@ -658,14 +686,17 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
   }
   const known = new Set(clients.map((c) => c.id));
-  const unassigned = boards.filter((b) => !b.client_id || !known.has(b.client_id));
+  const unassigned = sharedBoards.filter((b) => !b.client_id || !known.has(b.client_id));
   if (unassigned.length > 0) {
     // With no clients at all, keep the plain flat list look.
     boardGroups.push({
       key: "none",
-      label: boardGroups.length === 0 ? "Boards" : "No client",
+      label: boardGroups.length === 0 && privateBoards.length === 0 ? "Boards" : "No client",
       boards: unassigned,
     });
+  }
+  if (privateBoards.length > 0) {
+    boardGroups.push({ key: "private", label: "Private", boards: privateBoards });
   }
 
   const currentClient = clients.find((c) => c.id === currentBoard?.client_id);
@@ -681,6 +712,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
         {currentBoard && (
           <>
+            {currentBoard.private === 1 && (
+              <span className="board-private-tag" title="Private: only you see this board">
+                <IconLock /> Private
+              </span>
+            )}
             {currentClient && (
               <span className="board-client-tag" title={`Client: ${currentClient.name}`}>
                 {currentClient.name}
@@ -706,6 +742,14 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                     label: `Client: ${currentClient?.name ?? "none"}`,
                     onSelect: () => setClientPicker(true),
                   },
+                  ...(isOwner
+                    ? [
+                        {
+                          label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
+                          onSelect: () => void onTogglePrivate(),
+                        },
+                      ]
+                    : []),
                   ...(canDeleteBoard
                     ? [{ label: "Delete board", onSelect: onDeleteBoard, danger: true }]
                     : []),

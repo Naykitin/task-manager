@@ -47,6 +47,8 @@ export interface Board {
   client_id: string | null;
   /** 1 = the Pomodoro button is available on this board. */
   pomodoro_enabled: number;
+  /** 1 = only the account owner sees this board (members and viewers never do). */
+  private: number;
   created_at: string;
 }
 

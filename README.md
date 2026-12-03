@@ -88,10 +88,10 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/account/terms` | `{ version }`: the caller accepts the current Terms (any role); recorded with the time |
 | POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
-| GET  | `/api/boards` | list boards |
-| POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
+| GET  | `/api/boards` | list boards (each has `private`: 1 = only the owner sees it) |
+| POST | `/api/boards` | `{ name, client_id?, private? }` (seeds To Do / In Progress / Done); `private` is owner only |
 | GET  | `/api/boards/:id` | board with columns + tasks (incl. `links`) + time totals |
-| PATCH | `/api/boards/:id` | `{ name }` — rename the board |
+| PATCH | `/api/boards/:id` | `{ name?, client_id?, pomodoro_enabled?, private? }`; `private` (owner only, 403 otherwise) hides the board from everyone but the owner |
 | DELETE | `/api/boards/:id` | delete board + everything under it |
 | POST | `/api/columns` | `{ board_id, name }` |
 | PATCH / DELETE | `/api/columns/:id` | rename / delete |
@@ -180,13 +180,14 @@ takes effect immediately.
 | See boards, columns, tasks, checklists, links | all | all, or the boards of the selected clients | boards of the selected clients, or all with scope `all` |
 | Create / edit boards, columns, tasks, checklists, links; move tasks | yes | yes | no |
 | Delete boards; create, edit, archive, delete clients; change rates | yes | no | no |
+| Make a board private (only the owner sees it) or shared again | yes | no | no |
 | Delete columns and tasks | yes | yes | no |
 | Own timer, Pomodoro, manual time entries, CSV import | yes | yes | no |
 | Edit / delete other people's time entries | yes | no (own only) | no |
 | Timesheet and CSV export | everything | everything | hours of their clients only |
 | Money: client rates, amounts in Timesheet and CSV | yes | only if `members_see_money` | only if `members_see_money` |
 | Members, account-wide settings (Anthropic key, voice), `members_see_money` | yes | no | no |
-| Voice Inbox | yes | yes (not when limited to some clients: it is one account-wide list) | no |
+| Voice Inbox | yes (every note of the account) | yes, own notes only (not when limited to some clients) | no |
 | Own password, sign out everywhere, own API keys | yes | yes | yes (keys are `read` only) |
 | MCP | all tools by key scope | all tools by key scope | read tools only, within their clients |
 
@@ -194,6 +195,21 @@ Writes by a viewer answer `403`. Things a viewer is not allowed to see (boards,
 columns, tasks, checklist items, time entries of other clients) answer `404`,
 as if they did not exist; this includes links, so a task never reveals the
 title of a linked task on a hidden board.
+
+**Voice notes** have an author (`voice_notes.author_id`): the owner sees every note of
+the account, a member only the ones they wrote (notes from before the migration count as
+the owner's), so a transcript about a private board never reaches a member.
+
+**Private boards.** The owner can mark a board `private` (board menu: Make
+private, or `private: true` on create/update, MCP `update_board`). Nobody else
+sees it, whatever their role or client list: its board, columns, tasks,
+checklists, links, time entries, search hits, Timesheet rows and CSV rows all
+answer `404` or are left out, for the web app, the REST API and MCP alike. A
+member's tracked time on it stays in the database but is no longer visible to
+them. Turning a board private stops any timer or Pomodoro others have running
+on it. The flag is `boards.private` (migration `0018_private_boards.sql`, which also
+adds `voice_notes.author_id`), and the client list counts only the boards the caller
+may see. Private boards appear in the board list in a "Private" group with a lock.
 
 **Clients and visibility.** A member or viewer is created with `viewer_scope`:
 `all` (every board) or `selected` (only boards whose client is in `client_ids`).
@@ -206,9 +222,8 @@ stay visible. In Timesheet a viewer does not see the Person list and the
 `user_id` filter is ignored.
 
 A member limited to some clients works on those boards only. Everything else
-(boards, columns, tasks, checklist items, time entries, links, voice-note
-targets) answers `404` and changes nothing. They have no Voice Inbox (its
-transcripts are not tied to a client). They can create a board only under one of their clients
+(boards, columns, tasks, checklist items, time entries, links) answers `404` and
+changes nothing. They have no Voice Inbox. They can create a board only under one of their clients
 (`client_id` is required) and cannot detach a board from it; the time CSV
 import never creates boards for them and matches only visible ones. Narrowing
 the list, moving a board to another client, moving a task to another board or

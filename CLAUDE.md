@@ -85,6 +85,11 @@ npm run admin -- <find|stats|delete|log> --local   # operator CLI (scripts/admin
   (`resolveColumn`) go through `visibleBoards` too; money fields go through `redactMoney()`; API keys and
   OAuth tokens of viewers are cut down by `effectiveScopes()`. Nothing else
   compares roles.
+- **Private boards** (`boards.private = 1`): `visibleBoards()` hides them from
+  everyone except the owner, so every query that goes through it (and the
+  `assert*Visible` guards) skips them; setting the flag needs `board:private`
+  (owner only). `lib/scope.ts` holds the same rule in SQL for code with only
+  ids (`boardInScope`, `stopTimersOutsideScope`): keep the two in sync.
 - A narrowed member must not end up with something they cannot see: a new
   board needs one of their clients, detaching is refused, and
   `lib/scope.ts` `stopTimersOutsideScope()` stops their timer when a list, a
