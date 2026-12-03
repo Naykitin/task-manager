@@ -12,7 +12,9 @@ import { HttpError } from "./util.ts";
 //   effectiveScopes       - what an API key / OAuth token may do for its role
 //   redactMoney           - strips rate / amount fields from money responses
 //
-// Reading is allowed for every role (narrowed by visibleBoards for viewers).
+// Reading is allowed for every role. Viewers and members can be narrowed to a
+// list of clients (clientScope 'selected'); visibleBoards / visibleClients cut
+// the data down, and the assert* guards in db.ts turn the rest into 404s.
 // ---------------------------------------------------------------------------
 
 export type Action =
@@ -56,14 +58,14 @@ export interface SqlFilter {
 
 /**
  * WHERE-fragment selecting the boards `who` may read (alias defaults to `b`).
- * Owners and members: every board of the account. Viewers with scope 'all':
- * the same. Viewers with scope 'selected': only boards whose client is in
- * their viewer_clients list; an empty list and boards without a client match
+ * Owners, and anyone with scope 'all': every board of the account. Viewers
+ * and members with scope 'selected': only boards whose client is in their
+ * viewer_clients list; an empty list and boards without a client match
  * nothing. A subquery (not an IN list) keeps the bind count constant and
  * makes list changes effective at once.
  */
 export function visibleBoards(who: Identity, alias = "b"): SqlFilter {
-  if (who.role === "viewer" && who.viewerScope !== "all") {
+  if (isNarrowed(who)) {
     return {
       sql: `${alias}.user_id = ? AND ${alias}.client_id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)`,
       binds: [who.accountId, who.actorId],
@@ -74,7 +76,7 @@ export function visibleBoards(who: Identity, alias = "b"): SqlFilter {
 
 /** WHERE-fragment selecting the clients `who` may read (alias defaults to `c`). */
 export function visibleClients(who: Identity, alias = "c"): SqlFilter {
-  if (who.role === "viewer" && who.viewerScope !== "all") {
+  if (isNarrowed(who)) {
     return {
       sql: `${alias}.user_id = ? AND ${alias}.id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)`,
       binds: [who.accountId, who.actorId],
@@ -83,9 +85,14 @@ export function visibleClients(who: Identity, alias = "c"): SqlFilter {
   return { sql: `${alias}.user_id = ?`, binds: [who.accountId] };
 }
 
+/** True when the caller is limited to the clients in their viewer_clients list. */
+export function isNarrowed(who: Identity): boolean {
+  return who.role !== "owner" && who.clientScope !== "all";
+}
+
 /** True when the caller sees every board of the account (no per-client narrowing). */
 export function seesAllBoards(who: Identity): boolean {
-  return !(who.role === "viewer" && who.viewerScope !== "all");
+  return !isNarrowed(who);
 }
 
 /** Viewers' API keys and OAuth tokens never carry more than `read`. */

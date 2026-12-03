@@ -73,22 +73,24 @@ async function resolveColumn(
   ref: string | undefined,
   boardId: string | undefined,
 ): Promise<string> {
-  const { env, userId } = ctx;
+  const { env, who } = ctx;
+  // Only boards the caller may see: a hidden column answers exactly like a missing one.
+  const vis = visibleBoards(who, "b");
   if (ref) {
     const byId = await env.DB.prepare(
       `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-        WHERE c.id = ? AND b.user_id = ?`,
+        WHERE c.id = ? AND ${vis.sql}`,
     )
-      .bind(ref, userId)
+      .bind(ref, ...vis.binds)
       .first<{ id: string }>();
     if (byId) return byId.id;
     if (boardId) {
       const byName = await env.DB.prepare(
         `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-          WHERE c.board_id = ? AND b.user_id = ? AND lower(c.name) = lower(?)
+          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) = lower(?)
           LIMIT 1`,
       )
-        .bind(boardId, userId, ref)
+        .bind(boardId, ...vis.binds, ref)
         .first<{ id: string }>();
       if (byName) return byName.id;
     }
@@ -102,10 +104,10 @@ async function resolveColumn(
   if (!boardId) throw new HttpError(400, "Provide column or board_id");
   const first = await env.DB.prepare(
     `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-      WHERE c.board_id = ? AND b.user_id = ?
+      WHERE c.board_id = ? AND ${vis.sql}
       ORDER BY c.position ASC LIMIT 1`,
   )
-    .bind(boardId, userId)
+    .bind(boardId, ...vis.binds)
     .first<{ id: string }>();
   if (!first) throw new HttpError(404, "Board not found or has no columns");
   return first.id;

@@ -238,10 +238,9 @@ function YourDataSection() {
 
 const CLIENT_SEARCH_FROM = 9; // show a search box when there are more than 8 clients
 
-/** Who a viewer may see, in a few words. */
+/** Which clients a member or viewer may see, in a few words. */
 function scopeSummary(m: AccountMember, clients: Client[]): string {
-  if (m.role !== "viewer") return "";
-  if (m.viewer_scope === "all") return "All clients";
+  if (m.viewer_scope !== "selected") return "All clients";
   if (m.client_ids.length === 0) return "No clients (sees nothing)";
   const names = m.client_ids
     .map((id) => clients.find((c) => c.id === id)?.name)
@@ -263,7 +262,20 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"member" | "viewer">(member?.role ?? "member");
-  const [scope, setScope] = useState<"all" | "selected">(member?.viewer_scope ?? "selected");
+  const [scope, setScopeState] = useState<"all" | "selected">(
+    member?.viewer_scope ?? (member?.role === "viewer" ? "selected" : "all"),
+  );
+  // A new viewer starts on "selected" (nothing until clients are ticked), a new member on "all",
+  // until the owner picks one themselves.
+  const [scopePicked, setScopePicked] = useState(mode === "edit");
+  const setScope = (v: "all" | "selected") => {
+    setScopePicked(true);
+    setScopeState(v);
+  };
+  const changeRole = (r: "member" | "viewer") => {
+    setRole(r);
+    if (!scopePicked) setScopeState(r === "viewer" ? "selected" : "all");
+  };
   const [ids, setIds] = useState<Set<string>>(() => new Set(member?.client_ids ?? []));
   const [search, setSearch] = useState("");
   const shown = clients.filter((c) => c.name.toLowerCase().includes(search.trim().toLowerCase()));
@@ -282,18 +294,14 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
     mode === "edit" &&
     member !== undefined &&
     role === member.role &&
-    (role === "member" ||
-      (scope === (member.viewer_scope ?? "selected") &&
-        (scope === "all" ||
-          (ids.size === member.client_ids.length && member.client_ids.every((i) => ids.has(i))))));
+    scope === (member.viewer_scope ?? "all") &&
+    (scope === "all" ||
+      (ids.size === member.client_ids.length && member.client_ids.every((i) => ids.has(i))));
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const input: MemberInput = { role };
-    if (role === "viewer") {
-      input.viewer_scope = scope;
-      if (scope === "selected") input.client_ids = [...ids];
-    }
+    const input: MemberInput = { role, viewer_scope: scope };
+    if (scope === "selected") input.client_ids = [...ids];
     onSubmit(input, { email: email.trim(), password });
   }
 
@@ -326,14 +334,14 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
       <fieldset className="role-pick">
         <legend>Role</legend>
         <label>
-          <input type="radio" name={`role-${group}`} checked={role === "member"} onChange={() => setRole("member")} />
+          <input type="radio" name={`role-${group}`} checked={role === "member"} onChange={() => changeRole("member")} />
           <span>
             <strong>Member</strong>
-            <small>Works on boards, tasks and time like you; cannot delete boards or manage clients.</small>
+            <small>Works on boards, tasks and time like you, on the clients you choose; cannot delete boards or manage clients.</small>
           </span>
         </label>
         <label>
-          <input type="radio" name={`role-${group}`} checked={role === "viewer"} onChange={() => setRole("viewer")} />
+          <input type="radio" name={`role-${group}`} checked={role === "viewer"} onChange={() => changeRole("viewer")} />
           <span>
             <strong>Viewer</strong>
             <small>Read-only: sees boards and hours of the clients you choose, changes nothing.</small>
@@ -341,60 +349,63 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
         </label>
       </fieldset>
 
-      {role === "viewer" && (
-        <fieldset className="role-pick">
-          <legend>Clients this viewer can see</legend>
-          <label>
-            <input type="radio" name={`scope-${group}`} checked={scope === "all"} onChange={() => setScope("all")} />
-            <span>
-              <strong>All clients</strong>
-              <small>Every board, including boards without a client.</small>
-            </span>
-          </label>
-          <label>
-            <input type="radio" name={`scope-${group}`} checked={scope === "selected"} onChange={() => setScope("selected")} />
-            <span>
-              <strong>Selected clients</strong>
-              <small>Only boards of the clients ticked below. None ticked means nothing is visible.</small>
-            </span>
-          </label>
-          {scope === "selected" && (
-            <div className="client-checks">
-              {clients.length === 0 ? (
-                <div className="muted small">No clients yet. Add clients in Settings → Clients first.</div>
-              ) : (
-                <>
-                  {clients.length >= CLIENT_SEARCH_FROM && (
-                    <input
-                      type="search"
-                      placeholder="Search clients"
-                      aria-label="Search clients"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  )}
-                  <div className="client-check-list" role="group" aria-label="Clients">
-                    {shown.map((c) => (
-                      <label key={c.id}>
-                        <input type="checkbox" checked={ids.has(c.id)} onChange={() => toggle(c.id)} />
-                        <span className="client-dot" style={{ background: c.color ?? "var(--border)" }} />
-                        {c.name}
-                        {c.archived_at ? <span className="muted small"> (archived)</span> : null}
-                      </label>
-                    ))}
-                    {shown.length === 0 && <div className="muted small">No client matches.</div>}
-                  </div>
-                  <div className="muted small">{ids.size} selected</div>
-                </>
-              )}
-            </div>
-          )}
-        </fieldset>
-      )}
+      <fieldset className="role-pick">
+        <legend>Clients this person can see</legend>
+        <label>
+          <input type="radio" name={`scope-${group}`} checked={scope === "all"} onChange={() => setScope("all")} />
+          <span>
+            <strong>All clients</strong>
+            <small>Every board, including boards without a client{role === "member" ? " and your personal ones" : ""}.</small>
+          </span>
+        </label>
+        <label>
+          <input type="radio" name={`scope-${group}`} checked={scope === "selected"} onChange={() => setScope("selected")} />
+          <span>
+            <strong>Selected clients</strong>
+            <small>
+              Only boards of the clients ticked below. None ticked means nothing is visible
+              {role === "member" ? "; they can only create boards for these clients" : ""}.
+            </small>
+          </span>
+        </label>
+        {scope === "selected" && (
+          <div className="client-checks">
+            {clients.length === 0 ? (
+              <div className="muted small">No clients yet. Add clients in Settings → Clients first.</div>
+            ) : (
+              <>
+                {clients.length >= CLIENT_SEARCH_FROM && (
+                  <input
+                    type="search"
+                    placeholder="Search clients"
+                    aria-label="Search clients"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                )}
+                <div className="client-check-list" role="group" aria-label="Clients">
+                  {shown.map((c) => (
+                    <label key={c.id}>
+                      <input type="checkbox" checked={ids.has(c.id)} onChange={() => toggle(c.id)} />
+                      <span className="client-dot" style={{ background: c.color ?? "var(--border)" }} />
+                      {c.name}
+                      {c.archived_at ? <span className="muted small"> (archived)</span> : null}
+                    </label>
+                  ))}
+                  {shown.length === 0 && <div className="muted small">No client matches.</div>}
+                </div>
+                <div className="muted small">{ids.size} selected</div>
+              </>
+            )}
+          </div>
+        )}
+      </fieldset>
 
-      {becomesViewer && (
+      {(becomesViewer || (mode === "edit" && scope === "selected")) && (
         <div className="settings-note" role="note">
-          Their running timer will be stopped. Their tracked time stays.
+          {becomesViewer
+            ? "Their running timer will be stopped. Their tracked time stays."
+            : "A timer they have running on a board outside this list will be stopped. Their tracked time stays."}
         </div>
       )}
 
@@ -538,7 +549,7 @@ function MembersSection() {
                   <span className="member-email">{m.email}</span>
                   <span className="member-badge">{m.role}</span>
                   <span className="muted small">
-                    {m.role === "viewer" ? scopeSummary(m, clients) : `added ${formatDateTime(m.created_at)}`}
+                    {m.role === "viewer" || m.viewer_scope === "selected" ? scopeSummary(m, clients) : `added ${formatDateTime(m.created_at)}`}
                   </span>
                   <button className="btn ghost sm" onClick={() => setEditingId(m.id)}>
                     Change

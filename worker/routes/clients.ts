@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { Client } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { assertClientVisible } from "../db.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { redactMoney, requireCan, visibleClients } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
@@ -166,6 +167,8 @@ export async function deleteClient(clientId: string, who: Identity, env: Env): P
     ),
     env.DB.prepare("DELETE FROM clients WHERE id = ? AND user_id = ?").bind(clientId, userId),
   ]);
+  // Their boards just lost the client: timers of narrowed members on them stop.
+  await stopTimersOutsideScope(env, userId);
   return json({ ok: true });
 }
 

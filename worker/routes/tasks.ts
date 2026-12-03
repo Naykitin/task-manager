@@ -272,22 +272,25 @@ export async function moveTask(
  */
 export async function getProjectSnapshot(
   env: Env,
-  userId: string,
+  who: Identity,
 ): Promise<ProjectSnapshot> {
+  // Only what the caller may see: the snapshot goes to Anthropic with their key,
+  // so a hidden board must not leak into it (names, columns, tasks, links).
+  const vb = visibleBoards(who, "b");
   const boardRows = await env.DB.prepare(
-    "SELECT id, name FROM boards WHERE user_id = ? ORDER BY created_at ASC",
+    `SELECT b.id, b.name FROM boards b WHERE ${vb.sql} ORDER BY b.created_at ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{ id: string; name: string }>();
 
   const columnRows = await env.DB.prepare(
     `SELECT c.id, c.name, c.board_id
        FROM columns c
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?
+      WHERE ${vb.sql}
       ORDER BY c.position ASC, c.name ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{ id: string; name: string; board_id: string }>();
 
   const taskRows = await env.DB.prepare(
@@ -295,10 +298,10 @@ export async function getProjectSnapshot(
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?
+      WHERE ${vb.sql}
       ORDER BY t.position ASC, t.created_at ASC`,
   )
-    .bind(userId)
+    .bind(...vb.binds)
     .all<{
       id: string;
       column_id: string;
@@ -307,9 +310,9 @@ export async function getProjectSnapshot(
       source: Task["source"];
     }>();
 
-  // Only links where both ends belong to the requesting user — task_links
-  // should never straddle two users, but this keeps the snapshot honest even
-  // if that invariant is ever violated.
+  // Only links where both ends are on boards the caller may see.
+  const vf = visibleBoards(who, "bf");
+  const vt = visibleBoards(who, "bt");
   const linkRows = await env.DB.prepare(
     `SELECT tl.id, tl.from_task_id, tl.to_task_id, tl.relation_type, tl.created_at
        FROM task_links tl
@@ -319,9 +322,9 @@ export async function getProjectSnapshot(
        JOIN tasks tt ON tt.id = tl.to_task_id
        JOIN columns ct ON ct.id = tt.column_id
        JOIN boards bt ON bt.id = ct.board_id
-      WHERE bf.user_id = ? AND bt.user_id = ?`,
+      WHERE ${vf.sql} AND ${vt.sql}`,
   )
-    .bind(userId, userId)
+    .bind(...vf.binds, ...vt.binds)
     .all<TaskLink>();
 
   type SnapshotColumn = ProjectSnapshotBoard["columns"][number];

@@ -106,8 +106,9 @@ export type Role = "owner" | "member" | "viewer";
  *  - accountId: whose data is being worked on (= the owner's id; for an owner
  *               it equals actorId)
  *  - role:      what they may do (see permissions.ts: can / visibleBoards)
- *  - viewerScope: viewers only. 'all' sees every board; 'selected' sees only
- *               the boards of clients listed in viewer_clients
+ *  - clientScope: viewers and members. 'all' sees every board; 'selected' sees
+ *               only the boards of clients listed in viewer_clients (a column
+ *               name from the viewer days). Owners: null, they see everything
  *  - seesMoney: rates and amounts may be shown (owner, or members_see_money)
  * Everything is read from the database on every request (never from the JWT),
  * so removing a member or changing a role takes effect immediately.
@@ -116,7 +117,7 @@ export interface Identity {
   actorId: string;
   accountId: string;
   role: Role;
-  viewerScope: "all" | "selected" | null;
+  clientScope: "all" | "selected" | null;
   seesMoney: boolean;
 }
 
@@ -142,17 +143,19 @@ export interface IdentityRow {
  */
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   if (!row.account_id) {
-    return { actorId, accountId: actorId, role: "owner", viewerScope: null, seesMoney: true };
+    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true };
   }
   const flag = row.members_see_money === 1;
   if (row.role === "member") {
-    return { actorId, accountId: row.account_id, role: "member", viewerScope: null, seesMoney: flag };
+    // A member sees everything unless the owner narrowed them; NULL means "all".
+    const clientScope = row.viewer_scope === "selected" ? "selected" : "all";
+    return { actorId, accountId: row.account_id, role: "member", clientScope, seesMoney: flag };
   }
   return {
     actorId,
     accountId: row.account_id,
     role: "viewer",
-    viewerScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
+    clientScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
     seesMoney: flag,
   };
 }

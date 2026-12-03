@@ -1,4 +1,6 @@
 import type { Env } from "../env.ts";
+import type { Identity } from "../auth.ts";
+import { visibleBoards } from "../permissions.ts";
 import type { ApplyLinkInput, ApplyNewTaskInput, VoiceNote } from "../../shared/types.ts";
 import { buildInsertTaskStmt, getProjectSnapshot, loadTask } from "./tasks.ts";
 import { structureTranscript } from "../lib/structuring.ts";
@@ -116,16 +118,17 @@ export async function discardVoiceNote(
  */
 async function getColumnBoardId(
   env: Env,
-  userId: string,
+  who: Identity,
   columnId: string,
 ): Promise<string> {
+  const f = visibleBoards(who, "b");
   const row = await env.DB.prepare(
     `SELECT b.id AS board_id
        FROM columns c
        JOIN boards b ON b.id = c.board_id
-      WHERE c.id = ? AND b.user_id = ?`,
+      WHERE c.id = ? AND ${f.sql}`,
   )
-    .bind(columnId, userId)
+    .bind(columnId, ...f.binds)
     .first<{ board_id: string }>();
   if (!row) throw new HttpError(404, "Column not found");
   return row.board_id;
@@ -137,17 +140,18 @@ async function getColumnBoardId(
  */
 async function getTaskBoardId(
   env: Env,
-  userId: string,
+  who: Identity,
   taskId: string,
 ): Promise<string> {
+  const f = visibleBoards(who, "b");
   const row = await env.DB.prepare(
     `SELECT b.id AS board_id
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE t.id = ? AND b.user_id = ?`,
+      WHERE t.id = ? AND ${f.sql}`,
   )
-    .bind(taskId, userId)
+    .bind(taskId, ...f.binds)
     .first<{ board_id: string }>();
   if (!row) throw new HttpError(404, "Task not found");
   return row.board_id;
@@ -166,9 +170,10 @@ async function getTaskBoardId(
 export async function structureVoiceNote(
   req: Request,
   noteId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
+  const userId = who.accountId;
   const resolved = await resolveAnthropicKey(env, userId);
   if (!resolved) {
     throw new HttpError(
@@ -181,7 +186,7 @@ export async function structureVoiceNote(
   const body = await readJson<{ board_id?: string }>(req);
   const boardId = requireString(body.board_id, "board_id");
 
-  const snapshot = await getProjectSnapshot(env, userId);
+  const snapshot = await getProjectSnapshot(env, who);
   const board = snapshot.boards.find((b) => b.id === boardId);
   if (!board) throw new HttpError(404, "Board not found");
 
@@ -241,9 +246,10 @@ function validateApplyNewTask(input: unknown): ApplyNewTaskInput {
 export async function applyVoiceNote(
   req: Request,
   noteId: string,
-  userId: string,
+  who: Identity,
   env: Env,
 ): Promise<Response> {
+  const userId = who.accountId;
   await assertVoiceNoteOwner(env, userId, noteId);
   const body = await readJson<{ new_tasks?: unknown }>(req);
   if (!Array.isArray(body.new_tasks) || body.new_tasks.length === 0) {
@@ -259,12 +265,12 @@ export async function applyVoiceNote(
   const columnIds = [...new Set(newTasks.map((t) => t.column_id))];
   const boardIdByColumn = new Map<string, string>();
   for (const columnId of columnIds) {
-    boardIdByColumn.set(columnId, await getColumnBoardId(env, userId, columnId));
+    boardIdByColumn.set(columnId, await getColumnBoardId(env, who, columnId));
   }
   for (const t of newTasks) {
     const targetBoardId = boardIdByColumn.get(t.column_id)!;
     for (const link of t.links ?? []) {
-      const linkedTaskBoardId = await getTaskBoardId(env, userId, link.task_id);
+      const linkedTaskBoardId = await getTaskBoardId(env, who, link.task_id);
       if (linkedTaskBoardId !== targetBoardId) {
         throw new HttpError(
           400,
