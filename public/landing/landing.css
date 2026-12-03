@@ -781,14 +781,16 @@ a { color: inherit; }
   text-align: center;
   border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
-/* The raccoon (the app's own SVG) waves in front of the giant word. */
+/* The raccoon clip loops in front of the giant word; its white multiplies into the page. */
 .foot__raccoon {
   position: relative;
   z-index: 1;
   display: block;
   width: min(260px, 56vw);
   height: auto;
+  aspect-ratio: 708 / 1040;
   margin: 0 auto;
+  mix-blend-mode: multiply;
 }
 .foot__big {
   position: absolute;

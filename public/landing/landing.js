@@ -78,6 +78,12 @@ function scrubber(section, vid, endAt) {
     return p;
   };
 }
+// Draft: "?b" shows the second raccoon clip, to compare the two on the page.
+const variantB = new URLSearchParams(location.search).has("b");
+if (variantB) {
+  video.poster = "/landing/media/raccoon-scrub-b.jpg";
+  video.src = "/landing/media/raccoon-scrub-b.mp4";
+}
 const storyScrub = scrubber(story, video, 0.92);
 
 function tick() {
@@ -136,6 +142,17 @@ function nightTick() {
   requestAnimationFrame(nightTick);
 }
 requestAnimationFrame(nightTick);
+
+/* ---------- Footer raccoon: loops only while on screen ---------- */
+const footRaccoon = document.querySelector(".foot__raccoon");
+if (variantB) footRaccoon.src = "/landing/media/raccoon-loop-b.mp4";
+if (reduced) {
+  footRaccoon.preload = "metadata";
+} else {
+  new IntersectionObserver(([e]) => (e.isIntersecting ? footRaccoon.play().catch(() => {}) : footRaccoon.pause())).observe(
+    footRaccoon,
+  );
+}
 
 /* ---------- Mosaic entrance ---------- */
 const stage = document.querySelector(".stage");
