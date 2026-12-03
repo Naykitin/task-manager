@@ -31,6 +31,8 @@ import { InputModal } from "./InputModal.tsx";
 import { TaskModal } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
+import { TaskCardContent } from "./TaskCard.tsx";
+import { SwingOverlay } from "./SwingOverlay.tsx";
 import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
@@ -64,6 +66,8 @@ export interface OpenBoardRequest {
   id: string;
   seq: number;
 }
+
+const noop = () => {};
 
 export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }) {
   const [boards, setBoards] = useState<Board[]>([]);
@@ -777,9 +781,25 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
           <DragOverlay>
             {activeTask ? (
-              <div className="card drag-overlay">
-                <div className="card-title">{activeTask.title}</div>
-              </div>
+              <SwingOverlay>
+                <TaskCardContent
+                  task={activeTask}
+                  nowMs={nowMs}
+                  busy
+                  handle={
+                    <span className="drag-handle">⠿</span>
+                  }
+                  pomodoroEnabled={false}
+                  onStart={noop}
+                  onStop={noop}
+                  onPomodoro={noop}
+                  onEdit={noop}
+                  onDelete={noop}
+                  onHistory={noop}
+                  onNavigateToTask={noop}
+                  onToggleChecklist={noop}
+                />
+              </SwingOverlay>
             ) : null}
           </DragOverlay>
         </DndContext>

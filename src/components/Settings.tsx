@@ -3,7 +3,8 @@ import type { AccountMember, Client } from "../../shared/types.ts";
 import { api, type AppSettings, type DeletionSummary, type MemberInput } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
-import { getThemeMode, setThemeMode, type ThemeMode } from "../theme.ts";
+import { Segmented } from "./Segmented.tsx";
+import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
 import { viewportInfo } from "../pwaViewport.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { CsvImport } from "./CsvImport.tsx";
@@ -754,6 +755,11 @@ function TimeSection() {
 
 function AppearanceSection() {
   const [mode, setMode] = useState<ThemeMode>(getThemeMode());
+  const [skin, setSkinState] = useState<Skin>(getSkin());
+  const skins: { id: Skin; label: string }[] = [
+    { id: "default", label: "Classic" },
+    { id: "glass", label: "Liquid Glass" },
+  ];
   const options: { id: ThemeMode; label: string }[] = [
     { id: "dark", label: "Dark" },
     { id: "light", label: "Light" },
@@ -763,21 +769,25 @@ function AppearanceSection() {
     <div className="settings-card">
       <h3>Appearance</h3>
       <p className="muted">Remembered on this device.</p>
-      <div className="theme-options" role="radiogroup" aria-label="Theme">
-        {options.map((o) => (
-          <button
-            key={o.id}
-            role="radio"
-            aria-checked={mode === o.id}
-            className={mode === o.id ? "btn primary" : "btn ghost"}
-            onClick={() => {
-              setMode(o.id);
-              setThemeMode(o.id);
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
+      <div className="theme-options">
+        <Segmented
+          label="Theme"
+          value={mode}
+          options={options}
+          onChange={(id) => {
+            setMode(id);
+            setThemeMode(id);
+          }}
+        />
+        <Segmented
+          label="Board style"
+          value={skin}
+          options={skins}
+          onChange={(id) => {
+            setSkinState(id);
+            setSkin(id);
+          }}
+        />
       </div>
       <details className="display-info">
         <summary className="muted">Display info</summary>
@@ -847,17 +857,16 @@ export function Settings() {
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Settings sections">
-        {sections.map((s) => (
-          <button
-            key={s.id}
-            className={current === s.id ? "settings-tab active" : "settings-tab"}
-            onClick={() => setSection(s.id)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </nav>
+      <Segmented
+        kind="nav"
+        bare
+        label="Settings sections"
+        className="settings-nav"
+        itemClassName="settings-tab"
+        value={current}
+        options={sections}
+        onChange={setSection}
+      />
       <div className="settings-body">
         {current === "account" && (
           <>
