@@ -259,6 +259,13 @@ CSV). While it is off the server leaves those fields out of the response
 The time-entry CSV and API never include money. In Reports, billable time and money budgets are
 left out for them (billable time tells which clients have a rate) and a money budget on a client shows only its kind and period.
 
+**Notifications** (Settings → Notifications, remembered per device). While the app
+is open it watches for: a budget reaching 70/80/90% or used up, a timer running
+for 1-8 hours, and nothing tracked today by a chosen time. Each alert shows once
+(per budget and month, per timer entry, per day) as a notice in the app, and as a
+system notification when the browser allows it and the app is in the background.
+There is no push to a closed app and no email yet.
+
 **Reports and budgets.** Time → Report shows the period's tracked and billable
 time (a rate above 0 on a client that is not a personal project), money per
 currency, a share-by-client ring and a table by client or board. The owner can
