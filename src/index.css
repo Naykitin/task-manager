@@ -379,27 +379,94 @@ input[type="datetime-local"] {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
-.tabs {
-  display: flex;
-  gap: 4px;
-}
-.tab {
-  background: transparent;
-  border: none;
-  color: var(--text-dim);
-  min-height: var(--ctl-h);
-  padding: 0 14px;
-  border-radius: var(--ctl-radius);
-  cursor: pointer;
-  font-weight: 500;
-}
-.tab:hover {
+/* Segmented control: a pill with a thumb that slides under the active option. */
+.seg {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
   background: var(--bg-elev);
+  border: 1px solid var(--border-soft);
+  isolation: isolate;
+}
+.seg-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.seg-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--seg-w, 0);
+  height: var(--seg-h, 0);
+  transform: translate(var(--seg-x, 0), var(--seg-y, 0));
+  border-radius: 999px;
+  background: var(--bg-elev-2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  z-index: -1;
+}
+.seg[data-ready] .seg-thumb {
+  transition:
+    transform 0.4s cubic-bezier(0.34, 1.35, 0.5, 1),
+    width 0.4s cubic-bezier(0.34, 1.35, 0.5, 1),
+    height 0.4s cubic-bezier(0.34, 1.35, 0.5, 1);
+}
+.seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(var(--ctl-h) - 8px);
+  padding: 0 16px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+.seg-btn:hover,
+.seg-btn.active {
   color: var(--text);
 }
-.tab.active {
-  background: var(--bg-elev-2);
-  color: var(--text);
+/* Bare: side lists, rail and dock. The item classes (settings-tab, rail-item, bottom-nav-item)
+   keep their own layout; the sliding thumb replaces their active background. */
+.seg.seg-bare {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.seg-bare .seg-btn.active {
+  background: none;
+}
+.seg-bare .seg-thumb {
+  border-radius: var(--ctl-radius);
+  box-shadow: none;
+}
+.rail-nav .seg-thumb {
+  border-radius: 10px;
+}
+.bottom-nav.seg-bare {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.bottom-nav .seg-thumb {
+  border-radius: 14px;
+  height: calc(var(--seg-h, 0px) - 8px);
+  margin-top: 4px;
+}
+.seg-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seg[data-ready] .seg-thumb {
+    transition: none;
+  }
 }
 .topbar-right {
   margin-left: auto;
@@ -1693,7 +1760,7 @@ input[type="datetime-local"] {
 .settings-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 .settings-tab {
   text-align: left;
@@ -1820,6 +1887,9 @@ input[type="datetime-local"] {
   .settings-nav {
     flex-direction: row;
     overflow-x: auto;
+    padding-bottom: 4px;
+  }
+  .settings-nav.seg-bare {
     padding-bottom: 4px;
   }
   .settings-tab {
@@ -2431,3 +2501,160 @@ input[type="datetime-local"] {
 .welcome-progress { margin: 0 0 .4rem; }
 .welcome-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 .welcome .int-code { max-height: 220px; overflow: auto; }
+
+.card.drag-overlay * { pointer-events: none; }
+
+/* ---------- Liquid Glass skin (data-skin="glass") ---------- */
+:root[data-skin="glass"] {
+  --radius: 20px;
+  --ctl-radius: 12px;
+  --bg: rgba(255, 255, 255, 0.06); /* only fields use --bg here: frosted, not black */
+  --panel: rgba(255, 255, 255, 0.07);
+  --bg-elev: rgba(255, 255, 255, 0.09);
+  --bg-elev-2: rgba(255, 255, 255, 0.15);
+  --border: rgba(255, 255, 255, 0.22);
+  --border-soft: rgba(255, 255, 255, 0.13);
+  --glass-strong: rgba(30, 36, 66, 0.6);
+  --glass-hi: rgba(255, 255, 255, 0.35);
+  --glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+  --shadow: var(--glass-shadow);
+}
+:root[data-skin="glass"][data-theme="light"] {
+  --bg: rgba(255, 255, 255, 0.5);
+  --panel: rgba(255, 255, 255, 0.42);
+  --bg-elev: rgba(255, 255, 255, 0.58);
+  --bg-elev-2: rgba(255, 255, 255, 0.78);
+  --border: rgba(255, 255, 255, 0.8);
+  --border-soft: rgba(255, 255, 255, 0.55);
+  --glass-strong: rgba(255, 255, 255, 0.74);
+  --glass-hi: rgba(255, 255, 255, 0.95);
+  --glass-shadow: 0 10px 34px rgba(50, 70, 140, 0.18);
+}
+/* Colour for the glass to bend: soft blobs behind everything. */
+:root[data-skin="glass"] body {
+  background:
+    radial-gradient(70vmax 55vmax at 12% 0%, rgba(110, 130, 255, 0.2), transparent 65%),
+    radial-gradient(60vmax 50vmax at 100% 100%, rgba(140, 110, 220, 0.12), transparent 65%),
+    linear-gradient(180deg, #11141d, #0a0c12);
+}
+:root[data-skin="glass"][data-theme="light"] body {
+  background:
+    radial-gradient(60vmax 50vmax at 8% 8%, rgba(120, 140, 255, 0.55), transparent 60%),
+    radial-gradient(50vmax 45vmax at 92% 18%, rgba(255, 140, 210, 0.5), transparent 60%),
+    radial-gradient(55vmax 50vmax at 70% 98%, rgba(80, 220, 205, 0.5), transparent 60%),
+    linear-gradient(160deg, #e9eefc, #f3e9fb 60%, #e4f4f6);
+}
+/* Panes of glass: blur what is behind, a bright edge on top, soft shadow below. */
+:root[data-skin="glass"] :is(.rail, .dock, .topbar, .pomo-bar, .settings-card, .ts-card, .ts-panel, .auth-card, .int-card) {
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  background-image: radial-gradient(120% 70% at 25% 0%, rgba(255, 255, 255, 0.16), transparent 55%);
+  box-shadow:
+    var(--glass-shadow),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+:root[data-skin="glass"] :is(.modal, .popover, .sheet) {
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-hi);
+}
+:root[data-skin="glass"] .modal-backdrop,
+:root[data-skin="glass"] .sheet-backdrop {
+  background: rgba(8, 10, 24, 0.35);
+}
+:root[data-skin="glass"][data-theme="light"] :is(.topbar, .pomo-bar) {
+  background: rgba(255, 255, 255, 0.5);
+}
+/* Columns are only a quiet lane; the cards are the glass (no glass on glass). */
+:root[data-skin="glass"] .column {
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--border-soft);
+  box-shadow: none;
+}
+:root[data-skin="glass"] .card {
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 55%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+  box-shadow:
+    0 8px 22px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 var(--glass-hi),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.1),
+    inset 0 -8px 14px -10px rgba(255, 255, 255, 0.12);
+}
+:root[data-skin="glass"][data-theme="light"] .card {
+  border-color: rgba(255, 255, 255, 0.85);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 60%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.28));
+  box-shadow:
+    0 8px 22px rgba(50, 70, 140, 0.16),
+    inset 0 1px 0 #fff,
+    inset 0 -8px 14px -10px rgba(255, 255, 255, 0.9);
+}
+/* Frosted fields instead of black wells. */
+:root[data-skin="glass"] :is(select, textarea, input:where(:not([type="checkbox"], [type="radio"]))) {
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+:root[data-skin="glass"][data-theme="light"] :is(select, textarea, input:where(:not([type="checkbox"], [type="radio"]))) {
+  box-shadow: inset 0 1px 3px rgba(50, 70, 140, 0.15);
+}
+:root[data-skin="glass"] .card.drag-overlay {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 var(--glass-hi);
+}
+:root[data-skin="glass"] .column-body.over {
+  background: rgba(255, 255, 255, 0.1);
+}
+:root[data-skin="glass"] .btn {
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+/* Refraction (Chromium, wired up by glassRefraction.ts): a light blur so the bent edge stays sharp. */
+.glass-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+:root[data-skin="glass"] .is-refracting {
+  -webkit-backdrop-filter: var(--lg-refract) blur(3px) saturate(170%);
+  backdrop-filter: var(--lg-refract) blur(3px) saturate(170%);
+}
+/* No blur where the browser cannot afford it or the user asked for less. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-skin="glass"] * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  :root[data-skin="glass"] {
+    --panel: rgba(28, 34, 60, 0.92);
+    --bg-elev: rgba(40, 48, 82, 0.95);
+  }
+  :root[data-skin="glass"][data-theme="light"] {
+    --panel: rgba(255, 255, 255, 0.92);
+    --bg-elev: rgba(255, 255, 255, 0.97);
+  }
+}
+
+/* Segmented thumb per skin */
+:root[data-skin="glass"] .seg:not(.seg-bare) {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+:root[data-skin="glass"] .seg-thumb {
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0) 70%),
+    rgba(255, 255, 255, 0.16);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+:root[data-skin="glass"][data-theme="light"] .seg:not(.seg-bare) {
+  background: rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 3px rgba(50, 70, 140, 0.15);
+}
+:root[data-skin="glass"][data-theme="light"] .seg-thumb {
+  background: linear-gradient(180deg, #fff, rgba(255, 255, 255, 0.8));
+  box-shadow: 0 4px 12px rgba(50, 70, 140, 0.2), inset 0 1px 0 #fff;
+}

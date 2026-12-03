@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { ActiveTimerPill } from "./ActiveTimerPill.tsx";
 import { IconBoard, IconClock, IconSettings } from "./Icons.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { PomodoroBar } from "./PomodoroBar.tsx";
 
 export type View = "board" | "timesheet" | "settings";
@@ -29,20 +30,16 @@ export function MobileDock({ view, onView, onOpenBoard }: Props) {
         <ActiveTimerPill onOpenBoard={onOpenBoard} />
         <PomodoroBar />
       </div>
-      <nav className="bottom-nav" aria-label="Main">
-        {ITEMS.map((it) => (
-          <button
-            key={it.view}
-            type="button"
-            className={view === it.view ? "bottom-nav-item active" : "bottom-nav-item"}
-            aria-current={view === it.view ? "page" : undefined}
-            onClick={() => onView(it.view)}
-          >
-            {it.icon}
-            <span>{it.label}</span>
-          </button>
-        ))}
-      </nav>
+      <Segmented
+        kind="nav"
+        bare
+        label="Main"
+        className="bottom-nav"
+        itemClassName="bottom-nav-item"
+        value={view}
+        options={ITEMS.map((it) => ({ id: it.view, label: it.label, icon: it.icon }))}
+        onChange={onView}
+      />
     </div>
   );
 }
