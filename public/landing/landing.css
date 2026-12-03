@@ -82,23 +82,13 @@ a { color: inherit; }
   position: absolute;
   z-index: 1;
   left: 50%;
-  bottom: 0;
-  height: 88%;
+  bottom: 2svh;
+  height: 80%;
   width: auto;
   max-width: none;
   transform: translateX(-50%);
   mix-blend-mode: multiply;
   pointer-events: none;
-  /* The studio backdrop greys a little mid-clip: feather the sides and top so
-     the frame never shows as a box. */
-  -webkit-mask-image:
-    linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%),
-    linear-gradient(180deg, transparent 0%, #000 12%);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%),
-    linear-gradient(180deg, transparent 0%, #000 12%);
-  mask-composite: intersect;
 }
 
 .intro { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
@@ -564,8 +554,7 @@ a { color: inherit; }
   background: #f7f5f1;
   box-shadow: 0 calc(3 * var(--u)) calc(10 * var(--u)) rgba(40, 30, 20, 0.08);
 }
-/* 3D raccoon still: its studio white multiplies into the light toast. */
-.toast__face { width: calc(52 * var(--u)); height: auto; flex: none; border-radius: 50%; mix-blend-mode: multiply; }
+.toast__face { width: calc(48 * var(--u)); height: auto; flex: none; }
 .toast__text { display: flex; flex-direction: column; gap: calc(3 * var(--u)); min-width: 0; }
 .toast__text strong { font-size: calc(11.5 * var(--u)); font-weight: 800; letter-spacing: -0.012em; }
 .toast__text span { font-size: calc(9.8 * var(--u)); line-height: 1.28; color: #2b2b2b; }
@@ -792,16 +781,14 @@ a { color: inherit; }
   text-align: center;
   border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
-/* The giant word sits behind the raccoon; its white multiplies into the page. */
+/* The raccoon (the app's own SVG) waves in front of the giant word. */
 .foot__raccoon {
   position: relative;
   z-index: 1;
   display: block;
-  width: min(300px, 60vw);
+  width: min(260px, 56vw);
   height: auto;
   margin: 0 auto;
-  /* No mask here: a mask makes its own group and the blend stops reaching the page. */
-  mix-blend-mode: multiply;
 }
 .foot__big {
   position: absolute;
@@ -880,7 +867,7 @@ a { color: inherit; }
   .menu { top: 14px; right: 16px; padding: 66px 22px 22px; clip-path: inset(0 0 calc(100% - 38px) calc(100% - var(--pill-w)) round 19px); }
   .menu__link { font-size: 28px; }
   .wordmark { top: 12svh; font-size: 24vw; }
-  .scene__video { height: 72%; bottom: 17svh; }
+  .scene__video { height: 60%; bottom: 19svh; }
   .copy { top: auto; bottom: calc(6svh + 64px); font-size: 13px; }
   .copy--a { left: 16px; }
   .copy--b { display: none; }
