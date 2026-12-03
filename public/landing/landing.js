@@ -66,6 +66,34 @@ const endProgress = (r) => {
   return start > end ? clamp((start - r.top) / (start - end)) : 1;
 };
 
+/* ---------- Video loading ----------
+   Each clip has a full and a phone version (data-src / data-src-m). The hero
+   loads at once; the others only when they are about a screen away, so a visit
+   that never scrolls down costs one clip, not three. */
+const small = matchMedia("(max-width: 720px)").matches || navigator.connection?.saveData === true;
+function loadVideo(vid) {
+  if (vid.dataset.loaded) return;
+  vid.dataset.loaded = "1";
+  vid.preload = "auto";
+  vid.src = (small && vid.dataset.srcM) || vid.dataset.src;
+  // Some browsers paint nothing until the video has played once.
+  vid.play().then(() => vid.pause()).catch(() => {});
+}
+const nearScreen = new IntersectionObserver(
+  (entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      loadVideo(e.target);
+      nearScreen.unobserve(e.target);
+    }
+  },
+  { rootMargin: "100% 0px" },
+);
+for (const vid of document.querySelectorAll("video[data-src]")) {
+  if (vid.dataset.load === "now") loadVideo(vid);
+  else nearScreen.observe(vid);
+}
+
 function scrubber(section, vid, endAt, progressOf = stickyProgress) {
   let dur = 0;
   let head = 0;
@@ -73,8 +101,6 @@ function scrubber(section, vid, endAt, progressOf = stickyProgress) {
   const meta = () => (dur = vid.duration || 0);
   vid.addEventListener("loadedmetadata", meta);
   if (vid.readyState >= 1) meta();
-  // Some browsers paint nothing until the video has played once.
-  vid.play().then(() => vid.pause()).catch(() => {});
   return () => {
     const now = performance.now();
     const dt = Math.min(64, now - last);

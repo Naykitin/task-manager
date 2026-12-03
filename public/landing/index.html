@@ -57,11 +57,13 @@
         <p class="wordmark" aria-hidden="true">naykit</p>
         <video
           class="scene__video"
-          src="/landing/media/raccoon-scrub.mp4"
+          data-src="/landing/media/raccoon-scrub.mp4"
+          data-src-m="/landing/media/raccoon-scrub-m.mp4"
+          data-load="now"
           poster="/landing/media/raccoon-scrub.jpg"
           muted
           playsinline
-          preload="auto"
+          preload="none"
           aria-hidden="true"
         ></video>
 
@@ -104,7 +106,7 @@
     <!-- ============ NIGHT: scroll-scrubbed too, the copy changes in beats ============ -->
     <section class="night" aria-label="Reminders">
       <div class="night__stick">
-        <video class="night__video" src="/landing/media/night.mp4" poster="/landing/media/night.jpg" muted playsinline preload="auto" aria-hidden="true"></video>
+        <video class="night__video" data-src="/landing/media/night.mp4" data-src-m="/landing/media/night-m.mp4" poster="/landing/media/night.jpg" muted playsinline preload="none" aria-hidden="true"></video>
         <div class="night__shade" aria-hidden="true"></div>
         <div class="night__copy">
           <p class="eyebrow eyebrow--light">after hours</p>
@@ -364,7 +366,7 @@
     </section>
 
     <footer class="foot">
-      <video class="foot__raccoon" src="/landing/media/foot-sleep.mp4" poster="/landing/media/foot-sleep.jpg" muted playsinline preload="auto" aria-label="The Naykit raccoon falling asleep"></video>
+      <video class="foot__raccoon" data-src="/landing/media/foot-sleep.mp4" data-src-m="/landing/media/foot-sleep-m.mp4" poster="/landing/media/foot-sleep.jpg" muted playsinline preload="none" aria-label="The Naykit raccoon falling asleep"></video>
       <p class="foot__big">naykit</p>
       <p class="foot__small">Made by a freelancer, for freelancers. <a href="https://github.com/Naykitin/task-manager">GitHub</a></p>
       <nav class="foot__legal" aria-label="Legal">
