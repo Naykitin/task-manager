@@ -62,7 +62,7 @@ function protectedResourceMetadata(req: Request): Response {
     authorization_servers: [origin],
     scopes_supported: ALL_SCOPES,
     bearer_methods_supported: ["header"],
-    resource_name: "Task Manager MCP",
+    resource_name: "Naykit MCP",
   });
 }
 
@@ -361,7 +361,7 @@ function consentPage(opts: {
     200,
     "Authorize access",
     `<h1>Authorize <em>${esc(client.client_name)}</em></h1>
-<p><strong>${esc(client.client_name)}</strong> wants to access your Task Manager.</p>
+<p><strong>${esc(client.client_name)}</strong> wants to access your Naykit account.</p>
 <p class="muted">After you decide, you'll be sent to <code>${esc(host)}</code>. Only continue if you started this connection.</p>
 ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <form method="post" action="/oauth/authorize">

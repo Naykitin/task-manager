@@ -9,3 +9,6 @@ backup-*.sql
 restore*.sql
 restore*.sql.gz
 *.tsbuildinfo
+
+# generated from legal/*.md by scripts/legal-pages.ts
+public/legal/
