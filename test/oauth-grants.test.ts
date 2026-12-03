@@ -101,3 +101,36 @@ describe("a real sign-in and refresh", () => {
     expect(after[0].connected_at).toBe(signedIn);
   });
 });
+
+// A browser sends `Origin: null` on a form POST from a page served with
+// `Referrer-Policy: no-referrer`, and authorizePost refuses a null Origin: the
+// consent page must therefore never use that policy, or no real user could approve.
+describe("the consent page keeps a real Origin on its form", () => {
+  it("is not served with Referrer-Policy: no-referrer", async () => {
+    const reg = await api("/oauth/register", { method: "POST", body: { client_name: "Referrer agent", redirect_uris: ["https://agent.example/cb"] } });
+    const q = new URLSearchParams({
+      client_id: reg.body.client_id as string,
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+    });
+    const page = await api(`/oauth/authorize?${q}`);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('name="req"'); // the consent form itself
+    expect(page.headers.get("referrer-policy")).toBe("same-origin");
+  });
+
+  it("still refuses a submission with a null Origin", async () => {
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/oauth/authorize`, {
+        method: "POST",
+        headers: { Origin: "null", "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "10.78.0.1" },
+        body: new URLSearchParams({ req: "x", decision: "approve" }),
+        redirect: "manual",
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("Cross-origin submission blocked");
+  });
+});
