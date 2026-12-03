@@ -261,7 +261,8 @@ left out for them (billable time tells which clients have a rate) and a money bu
 
 **Notifications** (Settings → Notifications, remembered per device). While the app
 is open it watches for: a budget reaching 70/80/90% or used up, a timer running
-for 1-8 hours, and nothing tracked today by a chosen time. Each alert shows once
+for 1-8 hours, and nothing tracked today by a chosen time. The end of a Pomodoro
+phase has its own switches there (sound, system notification). Each alert shows once
 (per budget and month, per timer entry, per day) as a notice in the app, and as a
 system notification when the browser allows it and the app is in the background.
 There is no push to a closed app and no email yet.

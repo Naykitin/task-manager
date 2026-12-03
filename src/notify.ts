@@ -13,6 +13,9 @@ export interface NotifyPrefs {
   /** Nothing tracked today by `nothingAt` (HH:MM, local). */
   nothingToday: boolean;
   nothingAt: string;
+  /** End of a Pomodoro phase: a beep, and/or a system notification. */
+  pomodoroSound: boolean;
+  pomodoroSystem: boolean;
 }
 
 const KEY = "tm_notify";
@@ -24,6 +27,8 @@ export const DEFAULT_PREFS: NotifyPrefs = {
   timerHours: 3,
   nothingToday: false,
   nothingAt: "18:00",
+  pomodoroSound: true,
+  pomodoroSystem: true,
 };
 export const PREFS_EVENT = "tm-notify-prefs";
 export const TOAST_EVENT = "tm-toast";
@@ -79,9 +84,13 @@ let nextId = 1;
 /** Shows a notice in the app, and a system notification when allowed and the app is in the background. */
 export function notify(title: string, body: string, tag?: string): void {
   window.dispatchEvent(new CustomEvent<Toast>(TOAST_EVENT, { detail: { id: nextId++, title, body } }));
+  if (document.visibilityState !== "visible") systemNotification(title, body, tag);
+}
+
+/** A system notification, if the browser allows them (through the service worker where needed). */
+export function systemNotification(title: string, body: string, tag?: string): void {
   try {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
-    if (document.visibilityState === "visible") return;
     const opts = { body, tag, icon: "/icons/icon-192.png" };
     // Phones (and installed apps) only show notifications through the service worker.
     if ("serviceWorker" in navigator) {
