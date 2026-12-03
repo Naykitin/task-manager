@@ -3,7 +3,7 @@
 // into `backdrop-filter` through the --lg-refract variable. Everywhere else the plain
 // CSS glass stays. No inline <style>; the map is a data: image (img-src allows it).
 
-const SELECTOR = ".topbar, .rail, .dock, .modal, .sheet";
+const SELECTOR = ".topbar:not(.topbar-phone), .rail, .bottom-nav, .modal, .sheet";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const MAX_MAP_PIXELS = 300_000;
 
