@@ -898,21 +898,30 @@ a { color: inherit; }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { margin-top: 12px; max-width: 720px; font-size: 17px; line-height: 1.5; color: #4a4f5a; }
 
+/* Taller than the screen with a sticky inside, like the other scenes: the
+   raccoon falls asleep over most of a screen of scrolling, not one flick. */
 .foot {
   position: relative;
   margin-top: 60px;
-  padding: 40px 20px 40px;
-  /* A full screen: the raccoon has room to clock out while the page ends. */
-  min-height: 100svh;
+  height: 190svh;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  border-top: 1px solid rgba(11, 11, 11, 0.08);
+}
+.foot__stick {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  min-height: 560px;
+  padding: 40px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  /* Own backdrop: the clip's white multiplies into it (as in .scene). */
   background: var(--paper);
-  color: var(--ink);
-  text-align: center;
-  border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
 /* The raccoon falls asleep in front of the giant word; its white multiplies into the page. */
 .foot__raccoon {
