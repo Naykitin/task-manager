@@ -775,6 +775,12 @@ a { color: inherit; }
   position: relative;
   margin-top: 60px;
   padding: 40px 20px 40px;
+  /* A full screen: the raccoon has room to clock out while the page ends. */
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
   background: var(--paper);
   color: var(--ink);
@@ -792,6 +798,7 @@ a { color: inherit; }
   margin: 0 auto;
   mix-blend-mode: multiply;
 }
+.foot__raccoon.is-scrubbed { aspect-ratio: 708 / 1090; width: min(300px, 62vw); }
 .foot__big {
   position: absolute;
   z-index: 0;

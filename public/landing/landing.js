@@ -51,7 +51,22 @@ const F = 0.06;
 /* A section whose sticky video follows the scroll. Returns a function that
    advances the eased playhead and gives the section progress (0..1); the
    last frame is reached at `endAt` and held. */
-function scrubber(section, vid, endAt) {
+// Progress of a tall section with a sticky inside: 0 when it reaches the top,
+// 1 when its end reaches the bottom of the screen.
+const stickyProgress = (r) => {
+  const run = r.height - innerHeight;
+  return run > 0 ? clamp(-r.top / run) : 0;
+};
+// Progress of an element near the end of the page: 0 once 45% of it is on the
+// screen (so the action starts in view), 1 when the page is at the very end.
+const endProgress = (r) => {
+  const start = innerHeight - r.height * 0.45;
+  const fromEnd = document.documentElement.scrollHeight - (r.top + scrollY); // its top, from the page end
+  const end = innerHeight - fromEnd; // where its top sits when the page is at the end
+  return start > end ? clamp((start - r.top) / (start - end)) : 1;
+};
+
+function scrubber(section, vid, endAt, progressOf = stickyProgress) {
   let dur = 0;
   let head = 0;
   let last = performance.now();
@@ -65,8 +80,7 @@ function scrubber(section, vid, endAt) {
     const dt = Math.min(64, now - last);
     last = now;
     const r = section.getBoundingClientRect();
-    const run = r.height - innerHeight;
-    const p = run > 0 ? clamp(-r.top / run) : 0;
+    const p = progressOf(r);
     // Seek only while the section is on or near the screen.
     if (dur && r.bottom > -innerHeight && r.top < innerHeight * 2) {
       const target = clamp(p / endAt) * (dur - 0.04);
@@ -143,15 +157,35 @@ function nightTick() {
 }
 requestAnimationFrame(nightTick);
 
-/* ---------- Footer raccoon: loops only while on screen ---------- */
+/* ---------- Footer raccoon ----------
+   Draft, three to compare: by default it clocks out as the page reaches its end
+   (scrubbed by the scroll), "?f=sleep" falls asleep the same way, "?f=wave"
+   loops the hero's wave while on screen. */
 const footRaccoon = document.querySelector(".foot__raccoon");
-if (variantB) footRaccoon.src = "/landing/media/raccoon-loop-b.mp4";
-if (reduced) {
-  footRaccoon.preload = "metadata";
+const footMode = new URLSearchParams(location.search).get("f") ?? "clockout";
+if (footMode === "wave") {
+  if (variantB) footRaccoon.src = "/landing/media/raccoon-loop-b.mp4";
+  footRaccoon.loop = true;
+  if (reduced) {
+    footRaccoon.preload = "metadata";
+  } else {
+    new IntersectionObserver(([e]) => (e.isIntersecting ? footRaccoon.play().catch(() => {}) : footRaccoon.pause())).observe(
+      footRaccoon,
+    );
+  }
 } else {
-  new IntersectionObserver(([e]) => (e.isIntersecting ? footRaccoon.play().catch(() => {}) : footRaccoon.pause())).observe(
-    footRaccoon,
-  );
+  const name = footMode === "sleep" ? "foot-sleep" : "foot-clockout";
+  footRaccoon.loop = false;
+  footRaccoon.preload = "auto";
+  footRaccoon.poster = `/landing/media/${name}.jpg`;
+  footRaccoon.src = `/landing/media/${name}.mp4`;
+  footRaccoon.classList.add("is-scrubbed");
+  const footScrub = scrubber(footRaccoon, footRaccoon, 0.95, endProgress);
+  const footTick = () => {
+    footScrub();
+    requestAnimationFrame(footTick);
+  };
+  requestAnimationFrame(footTick);
 }
 
 /* ---------- Mosaic entrance ---------- */
