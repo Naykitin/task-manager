@@ -75,6 +75,8 @@ const contentWrites: Write[] = [
   ["create client", "POST", () => "/api/clients", () => ({ name: "x" })],
   ["edit client", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ rate_minor: 1 })],
   ["delete client", "DELETE", () => `/api/clients/${A.clientId}`],
+  ["set a client budget", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ budget: { kind: "hours", hours: 5 } })],
+  ["set a board budget", "PATCH", () => `/api/boards/${A.boardId}`, () => ({ budget: { kind: "hours", hours: 5 } })],
   ["start Pomodoro", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
   ["add member", "POST", () => "/api/account/members", () => ({ email: "x@example.test", password: "long enough pw" })],
   ["allow money for members", "PATCH", () => "/api/settings", () => ({ members_see_money: true })],
@@ -106,6 +108,8 @@ describe("member", () => {
       "create client",
       "edit client",
       "delete client",
+      "set a client budget",
+      "set a board budget",
       "add member",
       "allow money for members",
       "turn Voice Inbox off",
@@ -195,6 +199,7 @@ const moneyReads: [string, () => string][] = [
   ["time entries of a task", () => `/api/tasks/${A.taskId}/time-entries`],
   ["active timer", () => "/api/timer/active"],
   ["timesheet", () => "/api/timesheet?start=2026-01-01&end=2026-12-31"],
+  ["report", () => "/api/reports?start=2026-01-01&end=2026-12-31"],
 ];
 
 describe("money is hidden from members and viewers by default", () => {

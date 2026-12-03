@@ -41,6 +41,11 @@ CREATE TABLE IF NOT EXISTS clients (
   rate_minor  INTEGER CHECK (rate_minor IS NULL OR rate_minor >= 0),
   currency    TEXT NOT NULL DEFAULT 'USD',
   archived_at TEXT,
+  -- Budget (migrations/0019_budgets.sql): hours (seconds) or money (minor units of the
+  -- client's currency), for all time or per month. All NULL = none.
+  budget_kind   TEXT CHECK (budget_kind IN ('hours', 'money')),
+  budget_amount INTEGER CHECK (budget_amount IS NULL OR budget_amount > 0),
+  budget_period TEXT CHECK (budget_period IN ('total', 'month')),
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_clients_user ON clients(user_id);
@@ -62,6 +67,11 @@ CREATE TABLE IF NOT EXISTS boards (
   pomodoro_enabled INTEGER NOT NULL DEFAULT 0 CHECK (pomodoro_enabled IN (0, 1)),
   -- 1 = visible to the account owner only (migrations/0018_private_boards.sql).
   private    INTEGER NOT NULL DEFAULT 0 CHECK (private IN (0, 1)),
+  -- Budget (migrations/0019_budgets.sql): hours (seconds) or money (minor units of the
+  -- client's currency), for all time or per month. All NULL = none.
+  budget_kind   TEXT CHECK (budget_kind IN ('hours', 'money')),
+  budget_amount INTEGER CHECK (budget_amount IS NULL OR budget_amount > 0),
+  budget_period TEXT CHECK (budget_period IN ('total', 'month')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);

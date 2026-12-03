@@ -24,7 +24,7 @@ import { usePerms } from "../permissions.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
-import { clientGroupLabel, formatDuration } from "../format.ts";
+import { clientGroupLabel, formatDuration, formatMoney } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { InputModal } from "./InputModal.tsx";
@@ -37,6 +37,7 @@ import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
 import { IconLock } from "./Icons.tsx";
+import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { Modal } from "./Modal.tsx";
 
 export const LAST_BOARD_KEY = "tm_last_board_id";
@@ -92,6 +93,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [historyTask, setHistoryTask] = useState<Task | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [clientPicker, setClientPicker] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState<BudgetDraft | null>(null);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
@@ -745,6 +747,12 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                   ...(isOwner
                     ? [
                         {
+                          label: currentBoard.budget
+                            ? `Budget: ${currentBoard.budget.kind === "hours" ? `${currentBoard.budget.hours} h` : formatMoney(currentBoard.budget.amount_minor ?? null, currentClient?.currency)}${currentBoard.budget.period === "month" ? " / month" : ""}`
+                            : "Set a budget",
+                          onSelect: () => setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency)),
+                        },
+                        {
                           label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
                           onSelect: () => void onTogglePrivate(),
                         },
@@ -888,6 +896,38 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           onCancel={() => setInputModal(null)}
           onSubmit={inputModal.onSubmit}
         />
+      )}
+      {budgetDraft && currentBoard && (
+        <Modal title="Board budget" onClose={() => setBudgetDraft(null)}>
+          <p className="muted">
+            A limit for the time (or, for a board with a client, the money) tracked on this board. The
+            Report shows how much of it is used; at 80% it turns amber.
+          </p>
+          <BudgetFields value={budgetDraft} currency={currentClient?.currency} onChange={setBudgetDraft} />
+          <div className="modal-actions">
+            <button type="button" className="btn ghost" onClick={() => setBudgetDraft(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn primary"
+              disabled={budgetOf(budgetDraft, currentClient?.currency) === undefined}
+              onClick={async () => {
+                const budget = budgetOf(budgetDraft, currentClient?.currency) ?? null;
+                try {
+                  const { board: updated } = await api.updateBoard(currentBoard.id, { budget });
+                  setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+                  setBudgetDraft(null);
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : "Failed to save the budget");
+                  setBudgetDraft(null);
+                }
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </Modal>
       )}
       {clientPicker && currentBoard && (
         <Modal title="Client" onClose={() => setClientPicker(false)}>

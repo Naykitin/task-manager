@@ -3,6 +3,7 @@ import type { Client } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { assertClientVisible } from "../db.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
+import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
@@ -15,6 +16,9 @@ interface ClientRow {
   currency: string;
   archived_at: string | null;
   board_count: number;
+  budget_kind: string | null;
+  budget_amount: number | null;
+  budget_period: string | null;
 }
 
 /** Boards counted per client are only those the caller may see (a private board is not counted). */
@@ -22,14 +26,16 @@ function selectClients(who: Identity): { sql: string; binds: unknown[] } {
   const vb = visibleBoards(who, "b");
   return {
     sql: `SELECT c.id, c.name, c.color, c.is_personal, c.rate_minor, c.currency, c.archived_at,
+                 c.budget_kind, c.budget_amount, c.budget_period,
                  (SELECT COUNT(*) FROM boards b WHERE b.client_id = c.id AND ${vb.sql}) AS board_count
             FROM clients c`,
     binds: vb.binds,
   };
 }
 
-function toClient(r: ClientRow): Client {
-  return { ...r, is_personal: r.is_personal === 1 };
+function toClient(r: ClientRow, who: Identity): Client {
+  const shaped = withBudget(r, who);
+  return { ...shaped, is_personal: r.is_personal === 1 };
 }
 
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -64,7 +70,7 @@ async function getOne(env: Env, who: Identity, id: string): Promise<Client> {
     .bind(...sel.binds, id, ...f.binds)
     .first<ClientRow>();
   if (!row) throw new HttpError(404, "Client not found");
-  return toClient(row);
+  return toClient(row, who);
 }
 
 /** GET /api/clients */
@@ -77,7 +83,7 @@ export async function listClients(who: Identity, env: Env): Promise<Response> {
     .bind(...sel.binds, ...f.binds)
     .all<ClientRow>();
   // Names stay visible; rates only for callers who may see money.
-  return json(redactMoney(who, { clients: results.map(toClient) }));
+  return json(redactMoney(who, { clients: results.map((r) => toClient(r, who)) }));
 }
 
 /** POST /api/clients */
@@ -153,6 +159,12 @@ export async function updateClient(
   if (body.archived !== undefined) {
     sets.push("archived_at = ?");
     binds.push(body.archived === true ? new Date().toISOString() : null);
+  }
+  if (body.budget !== undefined) {
+    requireCan(who, "budget:manage");
+    const [kind, amount, period] = parseBudget(body.budget);
+    sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
+    binds.push(kind, amount, period);
   }
   if (sets.length === 0) throw new HttpError(400, "Nothing to update");
   binds.push(clientId);

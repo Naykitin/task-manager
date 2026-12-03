@@ -16,6 +16,7 @@ import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
+import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 /**
@@ -30,15 +31,18 @@ function parsePrivate(v: unknown, who: Identity): boolean | undefined {
   return v;
 }
 
+/** A board row as selected here: the budget still in its three columns. */
+type BoardRow = Omit<Board, "budget"> & BudgetColumns;
+
 export async function listBoards(who: Identity, env: Env): Promise<Response> {
   const f = visibleBoards(who, "b");
   const { results } = await env.DB.prepare(
-    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.created_at
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.budget_kind, b.budget_amount, b.budget_period, b.created_at
        FROM boards b WHERE ${f.sql} ORDER BY b.created_at ASC`,
   )
     .bind(...f.binds)
-    .all<Board>();
-  return json({ boards: results });
+    .all<BoardRow>();
+  return json({ boards: results.map((r) => withBudget(r, who)) });
 }
 
 export async function createBoard(
@@ -69,11 +73,11 @@ export async function createBoard(
   );
   await env.DB.batch(stmts);
   const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, created_at FROM boards WHERE id = ?",
+    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
   )
     .bind(id)
-    .first<Board>();
-  return json({ board }, { status: 201 });
+    .first<BoardRow>();
+  return json({ board: board && withBudget(board, who) }, { status: 201 });
 }
 
 /** PATCH /api/boards/:id — rename and/or assign to a client (client_id null detaches). */
@@ -90,6 +94,7 @@ export async function updateBoard(
     client_id?: string | null;
     pomodoro_enabled?: boolean;
     private?: unknown;
+    budget?: unknown;
   }>(req);
   const isPrivate = parsePrivate(body.private, who);
   const sets: string[] = [];
@@ -121,6 +126,20 @@ export async function updateBoard(
     sets.push("private = ?");
     binds.push(isPrivate ? 1 : 0);
   }
+  if (body.budget !== undefined) {
+    requireCan(who, "budget:manage");
+    const [kind, amount, period] = parseBudget(body.budget);
+    if (kind === "money") {
+      // A money budget is counted in the client's currency: the board needs a client.
+      const clientAfter =
+        body.client_id !== undefined
+          ? body.client_id || null
+          : ((await env.DB.prepare("SELECT client_id FROM boards WHERE id = ?").bind(boardId).first<{ client_id: string | null }>())?.client_id ?? null);
+      if (!clientAfter) throw new HttpError(400, "A money budget needs the board to belong to a client");
+    }
+    sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
+    binds.push(kind, amount, period);
+  }
   if (sets.length === 0) throw new HttpError(400, "Nothing to update");
   binds.push(boardId);
   await env.DB.prepare(`UPDATE boards SET ${sets.join(", ")} WHERE id = ?`)
@@ -132,11 +151,11 @@ export async function updateBoard(
   // (also when the board turned private: members' timers on it end)
   if (body.client_id !== undefined || isPrivate === true) await stopTimersOutsideScope(env, who.accountId);
   const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, created_at FROM boards WHERE id = ?",
+    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
   )
     .bind(boardId)
-    .first<Board>();
-  return json({ board });
+    .first<BoardRow>();
+  return json({ board: board && withBudget(board, who) });
 }
 
 /** DELETE /api/boards/:id — removes the board and everything under it. */
@@ -201,11 +220,11 @@ export async function getBoard(
   await autoStopExpired(env, actorId);
   const f = visibleBoards(who, "b");
   const board = await env.DB.prepare(
-    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.created_at
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.budget_kind, b.budget_amount, b.budget_period, b.created_at
        FROM boards b WHERE b.id = ? AND ${f.sql}`,
   )
     .bind(boardId, ...f.binds)
-    .first<Board>();
+    .first<BoardRow>();
   if (!board) throw new HttpError(404, "Board not found");
 
   const columns = await env.DB.prepare(
@@ -319,7 +338,7 @@ export async function getBoard(
     tasks: byColumn.get(c.id) ?? [],
   }));
 
-  const detail: BoardDetail = { ...board, columns: columnsWithTasks };
+  const detail: BoardDetail = { ...withBudget(board, who), columns: columnsWithTasks };
   return json({ board: detail });
 }
 

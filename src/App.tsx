@@ -7,7 +7,7 @@ import { TermsGate } from "./components/TermsGate.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
-import { Timesheet } from "./components/Timesheet.tsx";
+import { TimeView } from "./components/TimeView.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
@@ -80,7 +80,7 @@ export function App() {
               value={view === "board" || view === "timesheet" ? view : null}
               options={[
                 { id: "board", label: "Board" },
-                { id: "timesheet", label: "Timesheet" },
+                { id: "timesheet", label: "Time" },
               ]}
               onChange={setView}
             />
@@ -117,7 +117,7 @@ export function App() {
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
-        {view === "timesheet" && <Timesheet />}
+        {view === "timesheet" && <TimeView />}
         {view === "settings" && <Settings />}
       </main>
 

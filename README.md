@@ -104,6 +104,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET  | `/api/tasks/:id/time-entries` | history for a task |
 | POST | `/api/tasks/:id/time-entries` | `{ started_at, ended_at }` — add a manual entry |
 | PATCH / DELETE | `/api/time-entries/:id` | edit / delete a time entry directly |
+| GET  | `/api/reports?start=&end=&tzOffset=&client_id=` | totals, billable time and money per client and board, plus every budget with how much is used (`ratio`, 0.8+ = warning) |
 | GET  | `/api/timesheet?start=&end=&tzOffset=` | grouped by day/task/board + total |
 | GET  | `/api/timesheet/export?start=&end=&tzOffset=` | CSV download |
 | GET  | `/api/voice-notes/availability` | `{ available }` — Voice Inbox switched on in Settings and an Anthropic key available |
@@ -255,7 +256,21 @@ whether members and viewers get client rates (`rate_minor`, `currency` in
 `/api/clients`) and amounts (`amounts` in `/api/timesheet`, `AMOUNT` lines in its
 CSV). While it is off the server leaves those fields out of the response
 (client names stay); MCP `list_clients` and `get_timesheet` behave the same.
-The time-entry CSV and API never include money.
+The time-entry CSV and API never include money. In Reports, money budgets are
+left out for them and a money budget on a client shows only its kind and period.
+
+**Reports and budgets.** Time → Report shows the period's tracked and billable
+time (a rate above 0 on a client that is not a personal project), money per
+currency, a share-by-client ring and a table by client or board. The owner can
+give a client or a board a **budget** (`PATCH /api/clients/:id` or
+`/api/boards/:id` with `budget: { kind: "hours", hours, period } | { kind:
+"money", amount_minor, period } | null`, `period` `total` or `month`; money on a
+board needs the board to have a client; migration `0019_budgets.sql`). The report
+lists each budget with what is used: all time, or since the 1st of this month.
+Usage counts only boards the caller may see, so a private board's time never
+shows through a client's budget. MCP: `get_report`, and `budget` on
+`update_client` / `update_board`; the `plan_my_day` prompt mentions budgets at
+80% or more.
 
 **Known limitation:** the owner cannot reset a member's password (the member
 changes it themselves, or the owner removes and re-adds them).
@@ -303,7 +318,7 @@ If your client only supports local `stdio` subprocesses instead of HTTP:
 Or run `npm run mcp:bridge`.
 
 Tools: `list_boards`, `get_board` (`detail='summary'` for big boards), `search_tasks`,
-`get_task`, `get_active_timer`, `get_timesheet`, `list_clients`, `get_pomodoro` (read); `create_board`,
+`get_task`, `get_active_timer`, `get_timesheet`, `get_report`, `list_clients`, `get_pomodoro` (read); `create_board`,
 `update_board` (rename / assign to a client), `create_client`, `update_client`, `start_pomodoro`, `pomodoro_action`, `create_column`, `update_column`, `move_column`, `create_task`,
 `bulk_create_tasks`, `update_task`, `move_task`, `bulk_move_tasks`, `link_tasks`,
 `unlink_tasks`, `start_timer`, `stop_timer`, `add_time_entry`, `update_time_entry`,

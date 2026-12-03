@@ -49,7 +49,61 @@ export interface Board {
   pomodoro_enabled: number;
   /** 1 = only the account owner sees this board (members and viewers never do). */
   private: number;
+  /** A spending limit on this board (owner sets it), or null. */
+  budget?: BudgetSetting | null;
   created_at: string;
+}
+
+export type BudgetKind = "hours" | "money";
+export type BudgetPeriod = "total" | "month";
+
+/**
+ * A budget on a client or board: `hours` for an hours budget, `amount_minor` (minor
+ * units of the client's currency) for a money budget; `amount_minor` is left out for
+ * callers who may not see money. `period`: for all time, or per calendar month.
+ */
+export interface BudgetSetting {
+  kind: BudgetKind;
+  period: BudgetPeriod;
+  hours?: number;
+  amount_minor?: number;
+}
+
+/** How much of a budget is used (Reports, get_report). Money budgets only for callers who see money. */
+export interface BudgetStatus {
+  scope: "client" | "board";
+  id: string;
+  name: string;
+  client_id: string | null;
+  kind: BudgetKind;
+  period: BudgetPeriod;
+  /** hours budgets: seconds; money budgets: minor units in `currency`. */
+  limit: number;
+  spent: number;
+  currency?: string;
+  /** spent / limit (1 = used up); 0.8 and above is a warning. */
+  ratio: number;
+}
+
+/** One row of a report: a client (or "no client") or a board. */
+export interface ReportRow {
+  id: string | null;
+  name: string;
+  color?: string | null;
+  client_id?: string | null;
+  is_personal?: boolean;
+  seconds: number;
+  billable_seconds: number;
+  amounts?: MoneyAmount[];
+}
+
+export interface ReportResponse {
+  start: string;
+  end: string;
+  totals: { seconds: number; billable_seconds: number; amounts?: MoneyAmount[] };
+  clients: ReportRow[];
+  boards: ReportRow[];
+  budgets: BudgetStatus[];
 }
 
 export interface Client {
@@ -65,6 +119,8 @@ export interface Client {
   currency?: string;
   archived_at: string | null;
   board_count?: number;
+  /** A spending limit on this client (owner sets it), or null. */
+  budget?: BudgetSetting | null;
 }
 
 export interface Column {

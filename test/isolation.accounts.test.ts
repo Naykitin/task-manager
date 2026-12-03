@@ -31,6 +31,8 @@ type Probe = [label: string, method: string, path: () => string, body?: () => un
 const probes: Probe[] = [
   ["read board", "GET", () => `/api/boards/${A.boardId}`],
   ["rename board", "PATCH", () => `/api/boards/${A.boardId}`, () => ({ name: "pwned" })],
+  ["set a budget on a board", "PATCH", () => `/api/boards/${A.boardId}`, () => ({ budget: { kind: "hours", hours: 1 } })],
+  ["set a budget on a client", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ budget: { kind: "hours", hours: 1 } })],
   ["delete board", "DELETE", () => `/api/boards/${A.boardId}`],
   ["reorder columns", "PUT", () => `/api/boards/${A.boardId}/columns/order`, () => ({ column_ids: [A.columnId] })],
   ["add column to board", "POST", () => "/api/columns", () => ({ board_id: A.boardId, name: "pwned" })],
@@ -104,6 +106,8 @@ describe("lists and searches never include another account's data", () => {
     ["timesheet CSV", () => `/api/timesheet/export?${year}`],
     ["timesheet CSV filtered by A's client", () => `/api/timesheet/export?${year}&client_id=${A.clientId}`],
     ["time CSV backup", () => "/api/time-entries/export"],
+    ["report", () => `/api/reports?${year}`],
+    ["report filtered by A's client", () => `/api/reports?${year}&client_id=${A.clientId}`],
     ["OAuth grants", () => "/api/oauth/grants"],
     ["MCP activity", () => "/api/mcp/activity"],
     ["API keys", () => "/api/api-keys"],
