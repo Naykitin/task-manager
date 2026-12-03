@@ -25,6 +25,8 @@
   --cream: #f4efe6;
   --green: #2fbf8f;
   --paper: #efede8;
+  /* Orange for text on the light page (the scarf orange is too light for text there). */
+  --orange-ink: #a9531a;
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
   --display: "Questrial", "Urbanist", system-ui, sans-serif;
@@ -136,7 +138,7 @@ a { color: inherit; }
   font-family: var(--display);
   font-size: 12px;
   letter-spacing: 0.35em;
-  color: #7a756d;
+  color: #5f5a52;
   transform: translateX(var(--lx, 0px));
 }
 .panel__title {
@@ -158,7 +160,7 @@ a { color: inherit; }
   color: #55514b;
   transform: translateY(var(--py, 0px));
 }
-.panel__text em { font-style: normal; color: #d8731c; font-weight: 600; }
+.panel__text em { font-style: normal; color: var(--orange-ink); font-weight: 600; }
 
 .dashes {
   position: absolute;
@@ -483,7 +485,7 @@ a { color: inherit; }
   font-size: 12px;
   letter-spacing: 0.35em;
   text-transform: uppercase;
-  color: #7a756d;
+  color: #5f5a52;
   margin-bottom: 22px;
 }
 .mosaic h2 {
@@ -503,7 +505,7 @@ a { color: inherit; }
   letter-spacing: -0.03em;
   text-transform: uppercase;
 }
-.mark { color: #d8731c; }
+.mark { color: var(--orange-ink); }
 
 /* Design units: 1rem of the stage = 1 unit of the 1374 x 666 reference. */
 .stage {
@@ -753,7 +755,7 @@ a { color: inherit; }
   padding: calc(3 * var(--u)) calc(10 * var(--u));
   border-radius: 999px;
   background: #fff1e4;
-  color: #b0601d;
+  color: #8a4512;
   font-size: calc(11 * var(--u));
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -863,8 +865,8 @@ a { color: inherit; }
   font-size: 12px;
   font-weight: 700;
 }
-.versus__card--without { background: #e5e1da; color: #6f6a62; }
-.versus__card--without h3 { color: #8d877e; }
+.versus__card--without { background: #e5e1da; color: #57524a; }
+.versus__card--without h3 { color: #5f5a52; }
 .versus__card--without li::before { content: "✕"; background: rgba(11, 11, 11, 0.07); color: #8d877e; }
 .versus__card--with { background: #16181d; border-color: #16181d; color: #f1eee8; }
 .versus__card--with h3 { color: var(--scarf); }
@@ -935,6 +937,8 @@ a { color: inherit; }
   letter-spacing: -0.045em;
   color: rgba(11, 11, 11, 0.07);
 }
+/* Decoration, not text: the word comes from CSS so it is not read or contrast-checked. */
+.foot__big::before { content: "naykit"; }
 .foot__small { position: relative; z-index: 1; margin-top: 18px; font-size: 14px; color: #6f6a62; }
 .foot__legal {
   position: relative;
@@ -946,7 +950,7 @@ a { color: inherit; }
   margin-top: 10px;
   font-size: 13px;
 }
-.foot__legal a { color: #8d877e; text-decoration: none; }
+.foot__legal a { color: #615c54; text-decoration: none; }
 .foot__legal a:hover { color: var(--ink); }
 
 /* ---------------- Mosaic entrance (on scroll into view) ---------------- */

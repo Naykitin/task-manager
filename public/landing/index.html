@@ -8,10 +8,23 @@
       name="description"
       content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself."
     />
-    <meta name="theme-color" content="#1a1d24" />
+    <meta name="theme-color" content="#efede8" />
+    <!-- Draft: kept out of search engines until the launch on its own domain
+         (then: drop this line, add canonical, og:url and absolute image URLs). -->
+    <meta name="robots" content="noindex" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Naykit" />
+    <meta property="og:title" content="Naykit — the board your AI agent runs" />
+    <meta property="og:description" content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself." />
+    <meta property="og:image" content="/landing/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Naykit: Kanban + timer your AI agent runs, with the Naykit raccoon" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" href="/landing/fonts/questrial.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/landing/fonts/urbanist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/landing/media/raccoon-scrub.jpg" as="image" fetchpriority="high" />
     <link rel="stylesheet" href="/landing/landing.css" />
     <script type="module" src="/landing/landing.js"></script>
   </head>
@@ -59,7 +72,7 @@
           class="scene__video"
           data-src="/landing/media/raccoon-scrub.mp4"
           data-src-m="/landing/media/raccoon-scrub-m.mp4"
-          data-load="now"
+          data-load="first"
           poster="/landing/media/raccoon-scrub.jpg"
           muted
           playsinline
@@ -367,7 +380,7 @@
 
     <footer class="foot">
       <video class="foot__raccoon" data-src="/landing/media/foot-sleep.mp4" data-src-m="/landing/media/foot-sleep-m.mp4" poster="/landing/media/foot-sleep.jpg" muted playsinline preload="none" aria-label="The Naykit raccoon falling asleep"></video>
-      <p class="foot__big">naykit</p>
+      <div class="foot__big" aria-hidden="true"></div>
       <p class="foot__small">Made by a freelancer, for freelancers. <a href="https://github.com/Naykitin/task-manager">GitHub</a></p>
       <nav class="foot__legal" aria-label="Legal">
         <a href="/legal/terms">Terms</a>

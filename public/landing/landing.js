@@ -10,7 +10,8 @@ const burger = document.querySelector(".brand__menu");
 const menu = document.querySelector(".menu");
 const links = Array.from(menu.querySelectorAll("a"));
 
-const fitPill = () => menu.style.setProperty("--pill-w", `${brand.offsetWidth}px`);
+// Measured on the next frame, not while the script runs (no forced layout).
+const fitPill = () => requestAnimationFrame(() => menu.style.setProperty("--pill-w", `${brand.offsetWidth}px`));
 fitPill();
 addEventListener("resize", fitPill);
 document.fonts?.ready.then(fitPill);
@@ -68,16 +69,29 @@ const endProgress = (r) => {
 
 /* ---------- Video loading ----------
    Each clip has a full and a phone version (data-src / data-src-m). The hero
-   loads at once; the others only when they are about a screen away, so a visit
-   that never scrolls down costs one clip, not three. */
+   starts loading once the page has painted (its poster is the first screen) or
+   at the first scroll or touch, whichever comes first; the others only when they
+   are about a screen away, so a visit that never scrolls costs one clip. */
 const small = matchMedia("(max-width: 720px)").matches || navigator.connection?.saveData === true;
+// The clip is fetched whole and played from a blob: URL. Workers static assets
+// answer Range requests with a plain 200, and a video served that way cannot be
+// seeked (Chrome) or may not play at all (Safari); from memory it always can.
+// (CSP: connect-src 'self' covers the fetch, media-src allows blob:.)
 function loadVideo(vid) {
   if (vid.dataset.loaded) return;
   vid.dataset.loaded = "1";
-  vid.preload = "auto";
-  vid.src = (small && vid.dataset.srcM) || vid.dataset.src;
-  // Some browsers paint nothing until the video has played once.
-  vid.play().then(() => vid.pause()).catch(() => {});
+  const url = (small && vid.dataset.srcM) || vid.dataset.src;
+  fetch(url)
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((blob) => {
+      vid.preload = "auto";
+      vid.src = URL.createObjectURL(blob);
+      // Some browsers paint nothing until the video has played once.
+      vid.play().then(() => vid.pause()).catch(() => {});
+    })
+    .catch(() => {
+      // The poster stays in place of the clip; nothing else depends on it.
+    });
 }
 const nearScreen = new IntersectionObserver(
   (entries) => {
@@ -90,8 +104,38 @@ const nearScreen = new IntersectionObserver(
   { rootMargin: "100% 0px" },
 );
 for (const vid of document.querySelectorAll("video[data-src]")) {
-  if (vid.dataset.load === "now") loadVideo(vid);
-  else nearScreen.observe(vid);
+  if (vid.dataset.load !== "first") {
+    nearScreen.observe(vid);
+    continue;
+  }
+  const go = () => {
+    loadVideo(vid);
+    for (const ev of ["scroll", "wheel", "touchstart", "keydown"]) removeEventListener(ev, go);
+  };
+  for (const ev of ["scroll", "wheel", "touchstart", "keydown"]) addEventListener(ev, go, { passive: true, once: true });
+  const afterPaint = () => (window.requestIdleCallback ? requestIdleCallback(go, { timeout: 1200 }) : setTimeout(go, 300));
+  if (document.readyState === "complete") afterPaint();
+  else addEventListener("load", afterPaint, { once: true });
+}
+
+/* Runs fn on every animation frame, but only while el is within half a screen
+   of the viewport: three scenes would otherwise redraw 60 times a second
+   forever, even far off screen. */
+function whileNear(el, fn) {
+  let on = false;
+  const frame = () => {
+    if (!on) return;
+    fn();
+    requestAnimationFrame(frame);
+  };
+  new IntersectionObserver(
+    ([e]) => {
+      const was = on;
+      on = e.isIntersecting;
+      if (on && !was) requestAnimationFrame(frame);
+    },
+    { rootMargin: "50% 0px" },
+  ).observe(el);
 }
 
 function scrubber(section, vid, endAt, progressOf = stickyProgress) {
@@ -145,10 +189,8 @@ function tick() {
     fills[i].style.setProperty("--f", String(clamp((p - w.in) / (Math.min(w.out, 1) - w.in))));
   });
   dashes.style.setProperty("--dash-o", String(best));
-
-  requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
+whileNear(story, tick);
 
 /* ---------- Night: the raccoon crosses the fence with the scroll ---------- */
 const nightSec = document.querySelector(".night");
@@ -173,17 +215,12 @@ function nightTick() {
     el.style.setProperty("--py", `${(1 - e) * 20}px`);
     ticks[i].classList.toggle("is-on", p >= s0);
   });
-  requestAnimationFrame(nightTick);
 }
-requestAnimationFrame(nightTick);
+whileNear(nightSec, nightTick);
 
 /* ---------- Footer: the raccoon falls asleep as the page reaches its end ---------- */
-const footScrub = scrubber(document.querySelector(".foot__raccoon"), document.querySelector(".foot__raccoon"), 0.95, endProgress);
-function footTick() {
-  footScrub();
-  requestAnimationFrame(footTick);
-}
-requestAnimationFrame(footTick);
+const footRaccoon = document.querySelector(".foot__raccoon");
+whileNear(footRaccoon, scrubber(footRaccoon, footRaccoon, 0.95, endProgress));
 
 /* ---------- Tour: tabs (arrow keys move between them, as in a tablist) ---------- */
 const tourTabs = Array.from(document.querySelectorAll(".tour__tab"));
