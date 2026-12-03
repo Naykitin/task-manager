@@ -58,14 +58,6 @@ const stickyProgress = (r) => {
   const run = r.height - innerHeight;
   return run > 0 ? clamp(-r.top / run) : 0;
 };
-// Progress of an element near the end of the page: 0 once 45% of it is on the
-// screen (so the action starts in view), 1 when the page is at the very end.
-const endProgress = (r) => {
-  const start = innerHeight - r.height * 0.45;
-  const fromEnd = document.documentElement.scrollHeight - (r.top + scrollY); // its top, from the page end
-  const end = innerHeight - fromEnd; // where its top sits when the page is at the end
-  return start > end ? clamp((start - r.top) / (start - end)) : 1;
-};
 
 /* ---------- Video loading ----------
    Each clip has a full and a phone version (data-src / data-src-m). The hero
@@ -86,8 +78,11 @@ function loadVideo(vid) {
     .then((blob) => {
       vid.preload = "auto";
       vid.src = URL.createObjectURL(blob);
-      // Some browsers paint nothing until the video has played once.
-      vid.play().then(() => vid.pause()).catch(() => {});
+      // Some browsers paint nothing until the video has been started once. Pause
+      // in the same task: waiting for play() to resolve let Safari run a visible
+      // stretch of the clip, which the scrub then cut back ("restarts").
+      vid.play()?.catch(() => {});
+      vid.pause();
     })
     .catch(() => {
       // The poster stays in place of the clip; nothing else depends on it.
@@ -219,8 +214,8 @@ function nightTick() {
 whileNear(nightSec, nightTick);
 
 /* ---------- Footer: the raccoon falls asleep as the page reaches its end ---------- */
-const footRaccoon = document.querySelector(".foot__raccoon");
-whileNear(footRaccoon, scrubber(footRaccoon, footRaccoon, 0.95, endProgress));
+const foot = document.querySelector(".foot");
+whileNear(foot, scrubber(foot, document.querySelector(".foot__raccoon"), 0.95));
 
 /* ---------- Tour: tabs (arrow keys move between them, as in a tablist) ---------- */
 const tourTabs = Array.from(document.querySelectorAll(".tour__tab"));
