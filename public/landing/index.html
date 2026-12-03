@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>NayFlow — the board your AI agent runs</title>
+    <meta
+      name="description"
+      content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself."
+    />
+    <meta name="theme-color" content="#1a1d24" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/landing/fonts/questrial.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/landing/fonts/urbanist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/landing/landing.css" />
+    <script type="module" src="/landing/landing.js"></script>
+  </head>
+  <body>
+    <!-- ============ HERO ============ -->
+    <main class="hero" id="top">
+      <!-- Background video: drop the files into /landing/media/ (hero.mp4 + hero.jpg poster). -->
+      <video class="hero__video" autoplay muted loop playsinline preload="auto" poster="/landing/media/hero.jpg">
+        <source src="/landing/media/hero.mp4" type="video/mp4" />
+      </video>
+      <div class="hero__shade" aria-hidden="true"></div>
+
+      <div class="hero__mascot" aria-hidden="true">
+        <span class="raccoon" data-pose="laptop"></span>
+      </div>
+
+      <h1 class="headline">
+        <span>let the agent</span>
+        <span class="u">move the cards</span>
+        <span>you just</span>
+        <span class="u indent">do the work</span>
+      </h1>
+
+      <p class="hero__lede">
+        Kanban and a time tracker your AI agent runs over MCP. Honest hours, budgets that warn you, and a report
+        the client actually reads.
+      </p>
+      <div class="hero__ctas">
+        <a class="cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+        <a class="cta cta--ghost" href="#how">see how it works</a>
+      </div>
+
+      <div class="menu-backdrop" data-close></div>
+      <nav class="menu" id="menu" aria-label="Main menu">
+        <ul class="menu__list">
+          <li class="menu__item"><a class="menu__link" href="#how"><small>01</small>how it works<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#agents"><small>02</small>AI agents<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#pricing"><small>03</small>pricing<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#faq"><small>04</small>faq<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="/"><small>05</small>sign in<span class="arrow">&rarr;</span></a></li>
+        </ul>
+        <div class="menu__foot">
+          <a class="cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+          <div class="menu__social">
+            <a href="https://github.com/Naykitin/task-manager">github</a>
+          </div>
+        </div>
+      </nav>
+
+      <header class="nav">
+        <nav class="nav__links" aria-label="Sections">
+          <a href="#how">how it works</a>
+          <a href="#agents">agents</a>
+          <a class="hide-sm" href="#pricing">pricing</a>
+        </nav>
+        <div class="brand">
+          <span class="brand__logo"><img src="/favicon.svg" alt="" width="26" height="26" /></span>
+          <span class="brand__name">NAYFLOW</span>
+          <button class="brand__menu" aria-label="Open menu" aria-expanded="false" aria-controls="menu">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </header>
+    </main>
+
+    <!-- ============ MOSAIC ============ -->
+    <section class="mosaic" id="how" aria-label="What NayFlow does">
+      <div class="mosaic__intro">
+        <p class="eyebrow">for freelancers who bill clients</p>
+        <h2>One board. One timer.<br />One report the client gets <span class="mark">without you writing it.</span></h2>
+      </div>
+
+      <div class="stage">
+        <!-- Toast: forgotten timer -->
+        <article class="card notif" aria-label="Reminders">
+          <div class="toast-wrap">
+            <div class="toast-ledge"></div>
+            <div class="toast">
+              <span class="raccoon raccoon--sm" data-pose="alarm"></span>
+              <div class="toast__text">
+                <strong>Timer still running</strong>
+                <span>Fix the mobile bars · 3h 02m. Stop it if you are done.</span>
+              </div>
+              <time>18:40</time>
+            </div>
+          </div>
+          <p class="card__note">Forgot the timer? It tells you. Nothing tracked by six? It tells you that too.</p>
+        </article>
+
+        <!-- Agents -->
+        <article class="card connect" id="agents" aria-label="AI agents">
+          <h3>Your AI<br />runs the board.</h3>
+          <p class="sub">Connect once over MCP. Then just talk.</p>
+          <div class="chips">
+            <div class="chip-row r1"><span class="chip"><i class="dot dot--a"></i>Claude</span></div>
+            <div class="chip-row r2"><span class="chip"><i class="dot dot--b"></i>ChatGPT</span><span class="chip"><i class="dot dot--c"></i>Claude Code</span></div>
+            <div class="chip-row r3"><span class="chip"><i class="dot dot--d"></i>Cursor</span><span class="chip"><i class="dot dot--e"></i>any MCP client</span></div>
+          </div>
+          <span class="chip chip--tilt"><i class="dot dot--f"></i>OAuth, no keys</span>
+        </article>
+
+        <!-- Main -->
+        <article class="card automate" aria-label="Board and agent">
+          <div class="automate__copy">
+            <h3><span class="g">Say it.</span> The board<br />catches up.</h3>
+            <p class="sub">“Move the login fix to Done and log an hour twenty.” Done.</p>
+          </div>
+          <div class="illo" aria-hidden="true">
+            <div class="win win-back">
+              <div class="win__bar"><i></i><i></i><i></i></div>
+              <div class="board">
+                <div class="col"><b>To do</b><span class="tcard"></span><span class="tcard short"></span><span class="tcard"></span></div>
+                <div class="col"><b>Doing</b><span class="tcard live"></span></div>
+                <div class="col"><b>Done</b><span class="tcard done"></span><span class="tcard done short"></span></div>
+              </div>
+            </div>
+            <div class="win win-front">
+              <div class="win__bar"><i></i><i></i><i></i></div>
+              <div class="chat">
+                <p class="msg me">Move “Fix login” to Done and log 1h 20m.</p>
+                <p class="msg ai"><span class="tool">move_task</span><span class="tool">add_time_entry</span>Done. “Fix login” is in Done, 1h 20m logged to Acme.</p>
+              </div>
+            </div>
+            <div class="pill-wf"><span class="tick"></span>Moved by your agent</div>
+            <span class="raccoon raccoon--peek" data-pose="box"></span>
+          </div>
+        </article>
+
+        <!-- Report -->
+        <article class="card insights" aria-label="Report">
+          <span class="tag">This month · Acme</span>
+          <h3>38.5 h</h3>
+          <p class="sub">billable · €2,310 earned</p>
+          <div class="budget" aria-label="Budget 82% used">
+            <div class="budget__head"><span>Budget</span><span>41 of 50 h</span></div>
+            <div class="budget__bar"><span></span></div>
+          </div>
+          <div class="chart" aria-label="Hours per week: 6, 9, 11.5, 12">
+            <div class="day"><div class="qbar b1"><span>6h</span></div><div class="dl">W1</div></div>
+            <div class="day"><div class="qbar b2"><span>9h</span></div><div class="dl">W2</div></div>
+            <div class="day"><div class="qbar b3"><span>11.5h</span></div><div class="dl">W3</div></div>
+            <div class="day"><div class="qbar b4 hot"><span>12h</span></div><div class="dl">W4</div></div>
+          </div>
+        </article>
+
+        <!-- Client link -->
+        <article class="card search" aria-label="Client link">
+          <h3>Send a link,<br />not a spreadsheet.</h3>
+          <div class="linkbar">
+            <span class="linkbar__icon" aria-hidden="true"></span>
+            <span class="linkbar__url">naykit.com/r/acme-4f9c</span>
+            <span class="soon">soon</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ PRICING (draft) ============ -->
+    <section class="pricing" id="pricing" aria-label="Pricing">
+      <h2>Free while in beta.</h2>
+      <p class="lede">Everything is open while we build it with the first freelancers. Paid plans come later, and you will hear first.</p>
+      <div class="plans">
+        <div class="plan">
+          <h3>Free</h3>
+          <p class="price">€0</p>
+          <ul>
+            <li>Boards, timer, timesheet</li>
+            <li>Clients and rates</li>
+            <li>AI agents over MCP</li>
+            <li>Pomodoro and reminders</li>
+          </ul>
+        </div>
+        <div class="plan plan--pro">
+          <h3>Pro <span class="soon">later</span></h3>
+          <p class="price">TBD</p>
+          <ul>
+            <li>Client report links</li>
+            <li>Invoice drafts</li>
+            <li>Team members and roles</li>
+            <li>Budgets and alerts</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FAQ (draft) ============ -->
+    <section class="faq" id="faq" aria-label="Questions">
+      <h2>Questions</h2>
+      <details>
+        <summary>What is MCP and do I need it?</summary>
+        <p>MCP is how AI apps like Claude or ChatGPT use outside tools. You do not need it: NayFlow is a normal board and timer. With it, your agent can create tasks, move them and log time for you.</p>
+      </details>
+      <details>
+        <summary>Can my client see my board?</summary>
+        <p>Only if you invite them. A viewer sees the boards and hours of the clients you pick and changes nothing. Private boards stay yours.</p>
+      </details>
+      <details>
+        <summary>Where is my data?</summary>
+        <p>In the EU, on Cloudflare. You can export everything or delete your account in Settings at any time.</p>
+      </details>
+      <details>
+        <summary>Is it open source?</summary>
+        <p>Yes, under AGPL-3.0. The code is on GitHub.</p>
+      </details>
+    </section>
+
+    <footer class="foot">
+      <span class="raccoon raccoon--foot" data-pose="wave"></span>
+      <p class="foot__big">nayflow</p>
+      <p class="foot__small">Made by a freelancer, for freelancers. <a href="https://github.com/Naykitin/task-manager">GitHub</a></p>
+    </footer>
+  </body>
+</html>
