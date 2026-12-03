@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { TOAST_EVENT, type Toast } from "../notify.ts";
+import { Raccoon } from "./Raccoon.tsx";
 
 const SHOW_MS = 10_000;
 
@@ -20,6 +21,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className="toast">
+          {t.pose && <Raccoon pose={t.pose} size={52} />}
           <div className="toast-text">
             <strong>{t.title}</strong>
             <span>{t.body}</span>

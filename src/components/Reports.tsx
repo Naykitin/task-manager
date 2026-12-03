@@ -7,6 +7,7 @@ import { useAuth } from "../auth.tsx";
 import { formatAmounts, formatHours, formatMoney, monthRange } from "../format.ts";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { Raccoon } from "./Raccoon.tsx";
 
 // Reports: the period's total, billable time and money, a share-by-client ring, a
 // table by client or board, and every budget with how much of it is used.
@@ -136,7 +137,10 @@ export function Reports() {
               />
             </div>
             {total === 0 ? (
-              <div className="muted">No finished time in this period.</div>
+              <div className="empty-block with-mascot">
+                <Raccoon pose="clock" size={120} />
+                No finished time in this period.
+              </div>
             ) : (
               <div className="report-split">
                 <Ring rows={data.clients} total={total} />

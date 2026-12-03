@@ -3,6 +3,8 @@
 // notifications and the app is in the background, a system notification is shown too.
 // Checks run only while the app is open: push to a closed app and email come later.
 
+import type { RaccoonPose } from "./components/Raccoon.tsx";
+
 export interface NotifyPrefs {
   /** A budget reached `budgetAt` (e.g. 0.8) or was used up. */
   budgets: boolean;
@@ -77,13 +79,15 @@ export interface Toast {
   id: number;
   title: string;
   body: string;
+  /** Mascot pose shown next to the text in the app. */
+  pose?: RaccoonPose;
 }
 
 let nextId = 1;
 
 /** Shows a notice in the app, and a system notification when allowed and the app is in the background. */
-export function notify(title: string, body: string, tag?: string): void {
-  window.dispatchEvent(new CustomEvent<Toast>(TOAST_EVENT, { detail: { id: nextId++, title, body } }));
+export function notify(title: string, body: string, tag?: string, pose?: RaccoonPose): void {
+  window.dispatchEvent(new CustomEvent<Toast>(TOAST_EVENT, { detail: { id: nextId++, title, body, pose } }));
   if (document.visibilityState !== "visible") systemNotification(title, body, tag);
 }
 

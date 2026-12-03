@@ -5,6 +5,7 @@ import { CsvImport } from "./CsvImport.tsx";
 import { IconChevron, IconDownload, IconUpload } from "./Icons.tsx";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Popover } from "./Popover.tsx";
+import { Raccoon } from "./Raccoon.tsx";
 import { useLive } from "../live.ts";
 import { usePerms } from "../permissions.ts";
 import { useAuth } from "../auth.tsx";
@@ -331,7 +332,8 @@ export function Timesheet() {
           <div className="ts-panel">
             <h3>Day by day</h3>
             {data.days.length === 0 ? (
-              <div className="empty-block">
+              <div className="empty-block with-mascot">
+                <Raccoon pose="clock" size={120} />
                 No time tracked in this period.
               </div>
             ) : (

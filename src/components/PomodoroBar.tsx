@@ -1,6 +1,7 @@
 import { api } from "../api.ts";
 import { formatClock } from "../format.ts";
 import { PHASE_LABEL, usePomodoro } from "../status.tsx";
+import { Raccoon } from "./Raccoon.tsx";
 
 // The state, the ticker and the "phase ended" sound live in StatusProvider so
 // they survive layout changes; this is only the view.
@@ -62,7 +63,7 @@ export function PomodoroBar({ compact = false }: { compact?: boolean }) {
     <div className={`pomo-bar ${isBreak ? "break" : "focus"}`} role="status" aria-live="polite">
       <div className="pomo-main">
         <span className="pomo-phase">
-          {isBreak ? "☕" : "🍅"} {PHASE_LABEL[session.phase]}
+          <Raccoon pose={isBreak ? "wash" : "focus"} size={40} /> {PHASE_LABEL[session.phase]}
           {session.status === "paused" && " · paused"}
         </span>
         <span className="pomo-time">{formatClock(secs)}</span>
