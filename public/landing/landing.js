@@ -1,4 +1,4 @@
-// NayFlow landing (draft): the pill menu, the scroll-scrubbed scenes, the mosaic entrance.
+// Naykit landing (draft): the pill menu, the scroll-scrubbed scenes, the mosaic entrance.
 // Module script from 'self' only (CSP): no inline handlers, styles set through the CSSOM.
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;

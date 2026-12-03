@@ -131,13 +131,13 @@ function page(title: string, slug: string, body: string, draft: number): string 
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>${esc(title)} — NayFlow</title>
+<title>${esc(title)} — Naykit</title>
 ${draft ? '<meta name="robots" content="noindex, nofollow" />\n' : ""}<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="stylesheet" href="/landing/legal.css" />
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="/landing/"><img src="/favicon.svg" alt="" width="26" height="26" /><span>NAYFLOW</span></a>
+  <a class="brand" href="/landing/"><img src="/favicon.svg" alt="" width="26" height="26" /><span>NAYKIT</span></a>
   <a class="back" href="/landing/">&larr; back to the site</a>
 </header>
 <main class="doc">
