@@ -1,6 +1,6 @@
 {
-  "name": "NayFlow by Naykitin",
-  "short_name": "NayFlow",
+  "name": "Naykit",
+  "short_name": "Naykit",
   "description": "Private Kanban board with time tracking & voice inbox",
   "start_url": "/",
   "scope": "/",
