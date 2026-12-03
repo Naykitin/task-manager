@@ -46,7 +46,8 @@ export function periodWindow(url: URL): {
     throw new HttpError(400, "start and end must be YYYY-MM-DD");
   }
   if (start > end) throw new HttpError(400, "start must be on or before end");
-  const tzOffsetMin = Number(url.searchParams.get("tzOffset") ?? "0") || 0;
+  // Real offsets lie within -12h..+14h; clamp so a junk value cannot break the date maths.
+  const tzOffsetMin = Math.max(-840, Math.min(840, Number(url.searchParams.get("tzOffset") ?? "0") || 0));
   const [sy, sm, sd] = start.split("-").map(Number);
   const [ey, em, ed] = end.split("-").map(Number);
   const startBoundary = new Date(Date.UTC(sy, sm - 1, sd) - tzOffsetMin * 60_000).toISOString();

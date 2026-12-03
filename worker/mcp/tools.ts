@@ -342,7 +342,7 @@ export const TOOLS: Tool[] = [
       },
     },
     async handler(a, { who, env }) {
-      const tz = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
+      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
       const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
       const url = new URL("https://internal.invalid/api/reports");
       url.searchParams.set("start", optString(a.start) ?? `${today.slice(0, 8)}01`);
@@ -374,7 +374,7 @@ export const TOOLS: Tool[] = [
       },
     },
     async handler(a, { who, env }) {
-      const tz = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
+      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
       const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
       const start = optString(a.start) ?? today;
       const end = optString(a.end) ?? (optString(a.start) ? start : today);

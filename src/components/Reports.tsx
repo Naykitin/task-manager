@@ -96,11 +96,13 @@ export function Reports() {
               <span className="report-tile-label">Tracked</span>
               <strong>{hrs(total)}</strong>
             </div>
-            <div className="report-tile">
-              <span className="report-tile-label">Billable</span>
-              <strong>{hrs(billable)}</strong>
-              <span className="muted small">{total > 0 ? `${Math.round((billable / total) * 100)}% of the time` : "—"}</span>
-            </div>
+            {canSeeMoney && (
+              <div className="report-tile">
+                <span className="report-tile-label">Billable</span>
+                <strong>{hrs(billable)}</strong>
+                <span className="muted small">{total > 0 ? `${Math.round((billable / total) * 100)}% of the time` : "—"}</span>
+              </div>
+            )}
             {canSeeMoney && (
               <div className="report-tile">
                 <span className="report-tile-label">Earned</span>
@@ -193,7 +195,7 @@ function ReportTable({ rows, money, total }: { rows: ReportRow[]; money: boolean
           <tr>
             <th>Name</th>
             <th className="num">Hours</th>
-            <th className="num">Billable</th>
+            {money && <th className="num">Billable</th>}
             {money && <th className="num">Amount</th>}
           </tr>
         </thead>
@@ -205,7 +207,7 @@ function ReportTable({ rows, money, total }: { rows: ReportRow[]; money: boolean
                 <span className="muted small"> · {Math.round((row.seconds / total) * 100)}%</span>
               </td>
               <td className="num">{formatHours(row.seconds)}</td>
-              <td className="num">{formatHours(row.billable_seconds)}</td>
+              {money && <td className="num">{formatHours(row.billable_seconds ?? 0)}</td>}
               {money && <td className="num">{formatAmounts(row.amounts) || "—"}</td>}
             </tr>
           ))}

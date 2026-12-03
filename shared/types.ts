@@ -93,14 +93,15 @@ export interface ReportRow {
   client_id?: string | null;
   is_personal?: boolean;
   seconds: number;
-  billable_seconds: number;
+  /** Left out, like the amounts, for callers who may not see money. */
+  billable_seconds?: number;
   amounts?: MoneyAmount[];
 }
 
 export interface ReportResponse {
   start: string;
   end: string;
-  totals: { seconds: number; billable_seconds: number; amounts?: MoneyAmount[] };
+  totals: { seconds: number; billable_seconds?: number; amounts?: MoneyAmount[] };
   clients: ReportRow[];
   boards: ReportRow[];
   budgets: BudgetStatus[];

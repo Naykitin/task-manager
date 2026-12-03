@@ -69,6 +69,10 @@ describe("report", () => {
     expect(none.totals.seconds).toBe(1800);
   });
 
+  it("survives a junk timezone offset", async () => {
+    expect((await api(`/api/reports?${NOV}&tzOffset=1e15`, { as: A.owner })).status).toBe(200);
+  });
+
   it("validates the period", async () => {
     expect((await api("/api/reports?start=2026-11-30&end=2026-11-01", { as: A.owner })).status).toBe(400);
     expect((await api("/api/reports?start=bad&end=2026-11-01", { as: A.owner })).status).toBe(400);
@@ -77,7 +81,7 @@ describe("report", () => {
   it("hides money from a member who may not see it, keeps the hours", async () => {
     const r = await ok(`/api/reports?${NOV}`, { as: member });
     expect(r.totals.seconds).toBe(5400 + 3600 + 1800 + 3600);
-    expect(JSON.stringify(r)).not.toMatch(/amount_minor|"amounts"|"currency"|rate_minor/);
+    expect(JSON.stringify(r)).not.toMatch(/amount_minor|"amounts"|"currency"|rate_minor|billable_seconds/);
   });
 
   it("a member limited to one client sees only that client's time", async () => {
@@ -92,7 +96,7 @@ describe("budgets", () => {
   it("only the owner sets them; values are checked", async () => {
     expect((await api(`/api/clients/${A.clientId}`, { method: "PATCH", as: member, body: { budget: { kind: "hours", hours: 2 } } })).status).toBe(403);
     expect((await api(`/api/boards/${A.boardId}`, { method: "PATCH", as: member, body: { budget: { kind: "hours", hours: 2 } } })).status).toBe(403);
-    for (const bad of [{ kind: "days", hours: 1 }, { kind: "hours", hours: -1 }, { kind: "hours", hours: 1, period: "week" }, { kind: "money", amount_minor: 1.5 }, "x"]) {
+    for (const bad of [{ kind: "hours", hours: 0.0001 }, { kind: "days", hours: 1 }, { kind: "hours", hours: -1 }, { kind: "hours", hours: 1, period: "week" }, { kind: "money", amount_minor: 1.5 }, "x"]) {
       expect((await api(`/api/clients/${A.clientId}`, { method: "PATCH", as: A.owner, body: { budget: bad } })).status, JSON.stringify(bad)).toBe(400);
     }
     // A money budget on a board without a client has no currency to count in.

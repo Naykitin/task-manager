@@ -256,8 +256,8 @@ whether members and viewers get client rates (`rate_minor`, `currency` in
 `/api/clients`) and amounts (`amounts` in `/api/timesheet`, `AMOUNT` lines in its
 CSV). While it is off the server leaves those fields out of the response
 (client names stay); MCP `list_clients` and `get_timesheet` behave the same.
-The time-entry CSV and API never include money. In Reports, money budgets are
-left out for them and a money budget on a client shows only its kind and period.
+The time-entry CSV and API never include money. In Reports, billable time and money budgets are
+left out for them (billable time tells which clients have a rate) and a money budget on a client shows only its kind and period.
 
 **Reports and budgets.** Time → Report shows the period's tracked and billable
 time (a rate above 0 on a client that is not a personal project), money per

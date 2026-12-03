@@ -116,8 +116,15 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
     boards,
     budgets: await budgetStatuses(env, who, clientFilter, tzOffsetMin),
   };
+  // Billable time tells which clients have a rate: part of money, like the amounts.
+  if (!who.seesMoney) {
+    delete report.totals.billable_seconds;
+    for (const r of [...report.clients, ...report.boards]) delete r.billable_seconds;
+  }
   return redactMoney(who, report);
 }
+
+const MAX_BUDGETS = 100;
 
 /** First moment of the current local month, as a UTC ISO string. */
 function monthStart(tzOffsetMin: number): string {
@@ -174,7 +181,8 @@ async function budgetStatuses(
   for (const b of vb.results) targets.push({ scope: "board", ...b });
 
   const out: BudgetStatus[] = [];
-  for (const t of targets) {
+  // One query per budget: keep it bounded (D1 has a per-request query limit).
+  for (const t of targets.slice(0, MAX_BUDGETS)) {
     if (t.kind === "money" && (!who.seesMoney || !t.currency)) continue;
     const where = t.scope === "client" ? "b.client_id = ?" : "b.id = ?";
     const fromSql = t.period === "month" ? "AND te.started_at >= ?" : "";

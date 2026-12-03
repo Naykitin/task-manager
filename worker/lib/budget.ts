@@ -35,7 +35,9 @@ export function parseBudget(v: unknown): [string | null, number | null, string |
     if (typeof h !== "number" || !Number.isFinite(h) || h <= 0 || h > MAX_HOURS) {
       throw new HttpError(400, `budget.hours must be a number between 0 and ${MAX_HOURS}`);
     }
-    return ["hours", Math.round(h * 3600), period];
+    const seconds = Math.round(h * 3600);
+    if (seconds < 1) throw new HttpError(400, "budget.hours is too small");
+    return ["hours", seconds, period];
   }
   if (b.kind === "money") {
     const m = b.amount_minor;
