@@ -39,6 +39,7 @@ import { KebabMenu } from "./Popover.tsx";
 import { IconLock } from "./Icons.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { Modal } from "./Modal.tsx";
+import { Raccoon } from "./Raccoon.tsx";
 
 export const LAST_BOARD_KEY = "tm_last_board_id";
 
@@ -707,6 +708,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     (s, c) => s + c.tasks.reduce((ss, t) => ss + t.total_seconds, 0),
     0,
   );
+  // A board without a single task: the mascot shows up in the first column.
+  const boardEmpty = columns.every((c) => c.tasks.length === 0);
 
   return (
     <div className="board-wrap">
@@ -791,7 +794,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
       )}
 
       {!currentBoard ? (
-        <div className="empty-block">
+        <div className="empty-block with-mascot">
+          <Raccoon pose={canEdit ? "wave" : "box"} size={140} />
           {canEdit
             ? "No boards yet. Create your first board to get started."
             : "No boards are shared with you yet."}
@@ -813,10 +817,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
             strategy={horizontalListSortingStrategy}
           >
           <div className="columns" ref={columnsScrollRef}>
-            {columns.map((column) => (
+            {columns.map((column, i) => (
               <ColumnView
                 key={column.id}
                 column={column}
+                mascot={i === 0 && boardEmpty}
                 nowMs={nowMs}
                 busy={busy}
                 onAddTask={(columnId) => setModal({ mode: "create", columnId })}

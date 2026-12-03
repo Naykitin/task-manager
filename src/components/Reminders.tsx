@@ -40,6 +40,7 @@ export function Reminders() {
       "Timer still running",
       `${active.task_title} · ${formatDuration(elapsed)}. Stop it if you are done.`,
       `timer-${active.entry_id}`,
+      "alarm",
     );
   }, [prefs.timer, prefs.timerHours, active, elapsed]);
 
@@ -63,6 +64,7 @@ export function Reminders() {
           b.ratio >= 1 ? `Budget used up: ${b.name}` : `Budget at ${Math.round(b.ratio * 100)}%: ${b.name}`,
           `${fmt(b.spent)} of ${fmt(b.limit)}${b.period === "month" ? " this month" : ""}.`,
           `budget-${b.scope}-${b.id}`,
+          "jar",
         );
       }
     } catch {
@@ -94,7 +96,7 @@ export function Reminders() {
         const sheet = await api.timesheet(today, today, "", user.id);
         if (!firstTime(key)) return;
         if (sheet.total_seconds > 0 || sheet.in_progress_seconds > 0) return;
-        notify("Nothing tracked today", "Add what you worked on while you still remember it.", "nothing-today");
+        notify("Nothing tracked today", "Add what you worked on while you still remember it.", "nothing-today", "clock");
       } catch {
         // try again in a minute
       }

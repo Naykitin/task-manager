@@ -3100,3 +3100,88 @@ input[type="datetime-local"] {
 @media (prefers-reduced-motion: reduce) {
   .toast { animation: none; }
 }
+
+/* ---------- Mascot (components/Raccoon.tsx) ---------- */
+.raccoon {
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+}
+.raccoon svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+/* The light outline keeps the dark parts apart from a dark background; on a light
+   one it is not needed. */
+:root[data-theme="light"] .raccoon [data-part="outline"] { display: none; }
+
+.empty-block.with-mascot,
+.column-empty.with-mascot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.column-empty.with-mascot { padding: 14px 8px 16px; }
+.toast .raccoon { margin: -4px 0 -4px -6px; }
+.pomo-phase { display: inline-flex; align-items: center; gap: 6px; }
+.pomo-phase .raccoon { margin: -8px 0; }
+
+/* Small idle motions; none at all for reduced motion. Every moving part has a twin
+   in the outline group (outline-<part>) that has to move with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .raccoon :is([data-part="eye-l"], [data-part="eye-r"]) {
+    animation: raccoon-blink 5.5s infinite;
+  }
+  .raccoon :is([data-part="tail"], [data-part="outline-tail"]) {
+    animation: raccoon-tail 3.2s ease-in-out infinite alternate;
+  }
+  .raccoon-wave :is([data-part="paw-r"], [data-part="outline-paw-r"]) {
+    animation: raccoon-wave 1.4s ease-in-out infinite alternate;
+  }
+  .raccoon-wash :is([data-part="paw-l"], [data-part="paw-r"], [data-part="outline-paw-l"], [data-part="outline-paw-r"]) {
+    animation: raccoon-rub 0.9s ease-in-out infinite alternate;
+  }
+  .raccoon-wash :is([data-part="paw-r"], [data-part="outline-paw-r"]) { animation-delay: -0.45s; }
+  .raccoon-alarm :is([data-part="alarm"], [data-part="outline-alarm"]) {
+    animation: raccoon-shake 1.6s ease-in-out infinite;
+  }
+  .raccoon-alarm [data-part="ring"] { animation: raccoon-ring 0.8s steps(2) infinite; }
+  .raccoon-clock [data-part="hand-m"] { animation: raccoon-spin 12s linear infinite; }
+  .raccoon-focus [data-part="timer-hand"] { animation: raccoon-spin 20s linear infinite; }
+  .raccoon-celebrate [data-part^="confetti-"] { animation: raccoon-float 2.4s ease-in-out infinite alternate; }
+  .raccoon-celebrate [data-part="confetti-2"],
+  .raccoon-celebrate [data-part="confetti-5"] { animation-delay: -1.2s; }
+}
+@keyframes raccoon-blink {
+  0%, 94%, 100% { transform: none; }
+  96.5% { transform: scaleY(0.1); }
+}
+@keyframes raccoon-tail {
+  from { transform: rotate(-3deg); }
+  to { transform: rotate(4deg); }
+}
+@keyframes raccoon-wave {
+  from { transform: rotate(-8deg); }
+  to { transform: rotate(14deg); }
+}
+@keyframes raccoon-rub {
+  from { transform: translateY(-2px); }
+  to { transform: translateY(2px); }
+}
+@keyframes raccoon-shake {
+  0%, 40%, 100% { transform: none; }
+  5%, 15%, 25%, 35% { transform: rotate(-7deg); }
+  10%, 20%, 30% { transform: rotate(7deg); }
+}
+@keyframes raccoon-ring {
+  50% { opacity: 0.2; }
+}
+@keyframes raccoon-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes raccoon-float {
+  from { transform: translateY(-3px); }
+  to { transform: translateY(3px); }
+}
