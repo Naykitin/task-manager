@@ -451,14 +451,6 @@ input[type="datetime-local"] {
 .rail-nav .seg-thumb {
   border-radius: 10px;
 }
-.bottom-nav.seg-bare {
-  padding-bottom: env(safe-area-inset-bottom);
-}
-.bottom-nav .seg-thumb {
-  border-radius: 14px;
-  height: calc(var(--seg-h, 0px) - 8px);
-  margin-top: 4px;
-}
 .seg-btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -2671,4 +2663,158 @@ input[type="datetime-local"] {
 :root[data-skin="glass"][data-theme="light"] .seg-thumb {
   background: linear-gradient(180deg, #fff, rgba(255, 255, 255, 0.8));
   box-shadow: 0 4px 12px rgba(50, 70, 140, 0.2), inset 0 1px 0 #fff;
+}
+
+/* ---------- Floating bars: phone dock and phone top bar (every skin) ----------
+   Not full-width slabs: a rounded pill inset from the screen edges with one layer of
+   glass, the sliding thumb inside it (so no glass on glass), round chips on top. */
+:root {
+  --float-bg: rgba(26, 32, 43, 0.74);
+  --float-border: rgba(255, 255, 255, 0.1);
+  --float-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --float-thumb: rgba(255, 255, 255, 0.13);
+}
+:root[data-theme="light"] {
+  --float-bg: rgba(255, 255, 255, 0.8);
+  --float-border: rgba(20, 30, 50, 0.08);
+  --float-shadow: 0 10px 28px rgba(26, 35, 48, 0.16), inset 0 1px 0 #fff;
+  --float-thumb: rgba(20, 30, 50, 0.08);
+}
+:root[data-skin="glass"] {
+  --float-bg: rgba(255, 255, 255, 0.1);
+  --float-border: rgba(255, 255, 255, 0.22);
+  --float-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-hi);
+}
+:root[data-skin="glass"][data-theme="light"] {
+  --float-bg: rgba(255, 255, 255, 0.55);
+  --float-border: rgba(255, 255, 255, 0.85);
+}
+
+/* The dock itself is only a carrier now. */
+:root:root:root .dock {
+  background: none;
+  border: 0;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  background-image: none;
+  padding: 0 max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left));
+}
+/* Timer / Pomodoro: a card of its own above the pill. */
+:root .dock-status {
+  margin-bottom: 8px;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--float-bg);
+  border: 1px solid var(--float-border);
+  box-shadow: var(--float-shadow);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+}
+/* The pill. */
+:root .bottom-nav.seg.seg-bare {
+  min-height: 0;
+  padding: 5px;
+  gap: 2px;
+  border-radius: 999px;
+  background: var(--float-bg);
+  border: 1px solid var(--float-border);
+  box-shadow: var(--float-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  backdrop-filter: blur(18px) saturate(170%);
+}
+.bottom-nav-item {
+  min-height: 52px;
+  border-radius: 999px;
+  gap: 2px;
+}
+.bottom-nav .seg-thumb {
+  border-radius: 999px;
+  background: var(--float-thumb);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+:root[data-skin="glass"] .bottom-nav .seg-thumb {
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0) 70%),
+    rgba(255, 255, 255, 0.14);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+:root[data-skin="glass"][data-theme="light"] .bottom-nav .seg-thumb {
+  background: linear-gradient(180deg, #fff, rgba(255, 255, 255, 0.8));
+  box-shadow: 0 3px 10px rgba(50, 70, 140, 0.18), inset 0 1px 0 #fff;
+}
+
+/* Phone top bar: no slab, two round chips (brand, account) over the page. */
+:root:root:root .topbar.topbar-phone {
+  background: none;
+  background-image: none;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: calc(8px + env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 4px
+    max(14px, env(safe-area-inset-left));
+}
+.topbar-phone .brand,
+.topbar-phone .avatar-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--float-bg);
+  border: 1px solid var(--float-border);
+  box-shadow: var(--float-shadow);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+}
+.topbar-phone .brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.topbar-phone .brand-mark {
+  font-size: 16px;
+}
+/* Tablet: the top bar is a rounded bar inset from the edges too, and without the long email
+   (the account is in Settings). The Pomodoro bar sticks right under it. */
+@media (min-width: 760px) and (max-width: 1100px) {
+  :root:root:root .topbar:not(.topbar-phone) {
+    box-sizing: border-box;
+    min-height: 58px;
+    margin: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0
+      max(12px, env(safe-area-inset-left));
+    width: auto;
+    top: calc(8px + env(safe-area-inset-top));
+    padding: 7px 14px;
+    border: 1px solid var(--float-border);
+    border-radius: 26px;
+    background: var(--float-bg);
+    background-image: none;
+    box-shadow: var(--float-shadow);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
+  }
+  .topbar:not(.topbar-phone) .user-email,
+  .topbar:not(.topbar-phone) .member-badge {
+    display: none;
+  }
+  .pomo-bar {
+    top: calc(8px + env(safe-area-inset-top) + 58px + 8px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root .dock-status,
+  .topbar:not(.topbar-phone),
+  :root .bottom-nav.seg.seg-bare,
+  .topbar-phone .brand,
+  .topbar-phone .avatar-btn {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root {
+    --float-bg: rgba(26, 32, 43, 0.96);
+  }
+  :root[data-theme="light"] {
+    --float-bg: rgba(255, 255, 255, 0.97);
+  }
 }
