@@ -28,7 +28,7 @@ export function setupPrompt(url: string): string {
   Server name: ${SERVER_NAME}
   Transport: streamable HTTP. Sign-in is OAuth in my browser; no API key.
 
-1. Work out which app you are running in and add the server at user level (so it works in every project), keeping any servers already configured. If "${SERVER_NAME}" already exists, leave it.
+1. Work out which app you are running in and add the server at user level (so it works in every project), keeping any servers already configured. If a server with this URL is already configured under any name (for example "nayflow", the old name), it is already connected: leave it and do not add a second one.
    - Claude Code: run  claude mcp add --transport http --scope user ${SERVER_NAME} ${url}
    - Codex CLI: run  codex mcp add ${SERVER_NAME} --url ${url}  then  codex mcp login ${SERVER_NAME}
    - Gemini CLI: run  gemini mcp add --transport http --scope user ${SERVER_NAME} ${url}

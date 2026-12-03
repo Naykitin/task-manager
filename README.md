@@ -312,7 +312,7 @@ If your client only supports local `stdio` subprocesses instead of HTTP:
 ```json
 {
   "mcpServers": {
-    "task-manager": {
+    "naykit": {
       "command": "node",
       "args": ["scripts/mcp-stdio-bridge.mjs"],
       "env": {
