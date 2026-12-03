@@ -7,10 +7,12 @@ import { TermsGate } from "./components/TermsGate.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
-import { Timesheet } from "./components/Timesheet.tsx";
+import { TimeView } from "./components/TimeView.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
+import { Reminders } from "./components/Reminders.tsx";
+import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
@@ -80,7 +82,7 @@ export function App() {
               value={view === "board" || view === "timesheet" ? view : null}
               options={[
                 { id: "board", label: "Board" },
-                { id: "timesheet", label: "Timesheet" },
+                { id: "timesheet", label: "Time" },
               ]}
               onChange={setView}
             />
@@ -117,13 +119,15 @@ export function App() {
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
-        {view === "timesheet" && <Timesheet />}
+        {view === "timesheet" && <TimeView />}
         {view === "settings" && <Settings />}
       </main>
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
       {user.onboarding_pending && <Welcome />}
     </div>
+      <Reminders />
+      <Toasts />
     </StatusProvider>
   );
 }

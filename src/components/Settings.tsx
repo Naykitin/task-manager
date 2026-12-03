@@ -4,6 +4,8 @@ import { api, type AppSettings, type DeletionSummary, type MemberInput } from ".
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
+import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
 import { viewportInfo } from "../pwaViewport.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
@@ -14,7 +16,17 @@ import { PomodoroSettings } from "./PomodoroSettings.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
 
-type Section = "account" | "members" | "ai" | "time" | "pomodoro" | "clients" | "appearance" | "data" | "integrations";
+type Section =
+  | "account"
+  | "members"
+  | "ai"
+  | "time"
+  | "pomodoro"
+  | "notifications"
+  | "clients"
+  | "appearance"
+  | "data"
+  | "integrations";
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "account", label: "Account" },
@@ -22,6 +34,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "ai", label: "AI & Voice" },
   { id: "time", label: "Time tracking" },
   { id: "pomodoro", label: "Pomodoro" },
+  { id: "notifications", label: "Notifications" },
   { id: "clients", label: "Clients" },
   { id: "appearance", label: "Appearance" },
   { id: "data", label: "Data" },
@@ -762,6 +775,141 @@ function TimeSection() {
   );
 }
 
+// ----------------------------------------------------------- Notifications
+
+function NotificationsSection() {
+  const { canTrack } = usePerms();
+  const [prefs, setLocal] = useState<NotifyPrefs>(getPrefs);
+  const supported = "Notification" in window;
+  const [permission, setPermission] = useState(supported ? Notification.permission : "denied");
+  const update = (patch: Partial<NotifyPrefs>) => {
+    const next = { ...prefs, ...patch };
+    setLocal(next);
+    setNotifyPrefs(next);
+  };
+  return (
+    <div className="settings-card">
+      <h3>Notifications</h3>
+      <p className="muted">
+        Reminders and alerts while the app is open: a notice in the app, and a system notification
+        when the app is in the background and you allow it. Remembered on this device.
+      </p>
+      <div className="notify-permission">
+        <span>
+          System notifications:{" "}
+          <strong>
+            {!supported
+              ? "not supported here"
+              : permission === "granted"
+                ? "allowed"
+                : permission === "denied"
+                  ? "blocked in the browser settings"
+                  : "not allowed yet"}
+          </strong>
+        </span>
+        {supported && permission === "default" && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => void Notification.requestPermission().then(setPermission)}
+          >
+            Allow
+          </button>
+        )}
+      </div>
+
+      <label className="notify-row">
+        <input type="checkbox" checked={prefs.budgets} onChange={(e) => update({ budgets: e.target.checked })} />
+        <span>
+          <strong>Budgets</strong>
+          <small>When a client's or board's budget reaches</small>
+        </span>
+        <select
+          aria-label="Budget threshold"
+          value={prefs.budgetAt}
+          disabled={!prefs.budgets}
+          onChange={(e) => update({ budgetAt: Number(e.target.value) })}
+        >
+          {[0.7, 0.8, 0.9].map((v) => (
+            <option key={v} value={v}>
+              {Math.round(v * 100)}%
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {canTrack && (
+        <>
+          <label className="notify-row">
+            <input type="checkbox" checked={prefs.timer} onChange={(e) => update({ timer: e.target.checked })} />
+            <span>
+              <strong>Forgotten timer</strong>
+              <small>When a timer has been running for</small>
+            </span>
+            <select
+              aria-label="Timer running for"
+              value={prefs.timerHours}
+              disabled={!prefs.timer}
+              onChange={(e) => update({ timerHours: Number(e.target.value) })}
+            >
+              {[1, 2, 3, 4, 6, 8].map((h) => (
+                <option key={h} value={h}>
+                  {h} h
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="notify-row">
+            <input
+              type="checkbox"
+              checked={prefs.nothingToday}
+              onChange={(e) => update({ nothingToday: e.target.checked })}
+            />
+            <span>
+              <strong>Nothing tracked today</strong>
+              <small>A reminder at this time if you have tracked no time today</small>
+            </span>
+            <input
+              type="time"
+              aria-label="Reminder time"
+              value={prefs.nothingAt}
+              disabled={!prefs.nothingToday}
+              onChange={(e) => e.target.value && update({ nothingAt: e.target.value })}
+            />
+          </label>
+          <div className="notify-row notify-row-group">
+            <span>
+              <strong>Pomodoro</strong>
+              <small>At the end of each focus or break</small>
+            </span>
+            <div className="notify-checks">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={prefs.pomodoroSound}
+                  onChange={(e) => update({ pomodoroSound: e.target.checked })}
+                />
+                Sound
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={prefs.pomodoroSystem}
+                  onChange={(e) => update({ pomodoroSystem: e.target.checked })}
+                />
+                System notification
+              </label>
+            </div>
+          </div>
+        </>
+      )}
+      <p className="muted small">
+        Push to a closed app and email summaries are not here yet.
+      </p>
+    </div>
+  );
+}
+
 // -------------------------------------------------------------- Appearance
 
 function AppearanceSection() {
@@ -861,7 +1009,7 @@ export function Settings() {
   const sections = SECTIONS.filter((s) => {
     if (s.id === "members") return user?.role === "owner";
     // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
-    if (user?.role === "viewer") return ["account", "appearance", "integrations"].includes(s.id);
+    if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
     return true;
   });
   // The role may change while Settings is open: fall back to a section that still exists.
@@ -889,6 +1037,7 @@ export function Settings() {
         {current === "ai" && <AiSection />}
         {current === "time" && <TimeSection />}
         {current === "pomodoro" && <PomodoroSettings />}
+        {current === "notifications" && <NotificationsSection />}
         {current === "clients" && <Clients />}
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}

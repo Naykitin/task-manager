@@ -4,6 +4,7 @@ import { api } from "../api.ts";
 import { useLive } from "../live.ts";
 import { formatMoney, minorToInput, parseMoneyToMinor } from "../format.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
+import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { usePerms } from "../permissions.ts";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "RUB", "UAH", "KZT", "BYN", "PLN", "CZK", "CHF", "CAD", "AUD", "TRY", "AED", "CNY", "JPY"];
@@ -15,11 +16,24 @@ interface Draft {
   currency: string;
   personal: boolean;
   color: string;
+  budget: BudgetDraft;
 }
 
-const emptyDraft = (): Draft => ({ name: "", rate: "", currency: "USD", personal: false, color: PALETTE[0] });
+const emptyDraft = (): Draft => ({
+  name: "",
+  rate: "",
+  currency: "USD",
+  personal: false,
+  color: PALETTE[0],
+  budget: { kind: "", amount: "", period: "total" },
+});
 
 const OTHER = "__other__";
+
+function budgetLabel(b: NonNullable<Client["budget"]>, currency: string | undefined): string {
+  const amount = b.kind === "hours" ? `${b.hours} h` : b.amount_minor != null ? formatMoney(b.amount_minor, currency) : "money";
+  return `${amount}${b.period === "month" ? " / month" : ""}`;
+}
 
 function currencyLabel(code: string): string {
   try {
@@ -76,6 +90,7 @@ function ClientForm({
   submitLabel,
   busy,
   onCancel,
+  withBudget = false,
 }: {
   draft: Draft;
   setDraft: (d: Draft) => void;
@@ -83,7 +98,10 @@ function ClientForm({
   submitLabel: string;
   busy: boolean;
   onCancel?: () => void;
+  /** Show the budget fields (when editing an existing client). */
+  withBudget?: boolean;
 }) {
+  const budgetInvalid = withBudget && budgetOf(draft.budget, draft.currency) === undefined;
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   return (
     <form
@@ -132,8 +150,18 @@ function ClientForm({
           />
         ))}
       </div>
+      {withBudget && (
+        <label className="client-budget">
+          Budget
+          <BudgetFields
+            value={draft.budget}
+            currency={draft.currency.trim().toUpperCase() || undefined}
+            onChange={(budget) => set({ budget })}
+          />
+        </label>
+      )}
       <div className="client-form-actions">
-        <button className="btn primary sm" disabled={busy || !draft.name.trim()}>
+        <button className="btn primary sm" disabled={busy || !draft.name.trim() || budgetInvalid}>
           {submitLabel}
         </button>
         {onCancel && (
@@ -200,6 +228,7 @@ export function Clients() {
       currency: c.currency ?? "USD",
       personal: c.is_personal,
       color: c.color ?? PALETTE[0],
+      budget: draftOf(c.budget, c.currency),
     });
   }
 
@@ -228,9 +257,15 @@ export function Clients() {
                   setDraft={setEditDraft}
                   busy={busy}
                   submitLabel="Save"
+                  withBudget
                   onCancel={() => setEditId(null)}
                   onSubmit={() =>
-                    void run(() => api.updateClient(c.id, toBody(editDraft))).then(
+                    void run(() =>
+                      api.updateClient(c.id, {
+                        ...toBody(editDraft),
+                        budget: budgetOf(editDraft.budget, editDraft.currency.trim().toUpperCase()) ?? null,
+                      }),
+                    ).then(
                       (ok) => ok && setEditId(null),
                     )
                   }
@@ -252,6 +287,7 @@ export function Clients() {
                     {(c.is_personal || canSeeMoney) && " · "}
                     {c.board_count ?? 0} {c.board_count === 1 ? "board" : "boards"}
                     {c.archived_at ? " · archived" : ""}
+                    {c.budget ? ` · budget ${budgetLabel(c.budget, c.currency)}` : ""}
                   </span>
                 </div>
                 {canManageClients && (

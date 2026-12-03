@@ -3,7 +3,7 @@ import type { Board, Client, PomodoroSettings as Cfg } from "../../shared/types.
 import { api } from "../api.ts";
 import { useLive } from "../live.ts";
 import { clientGroupLabel } from "../format.ts";
-import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
+import { PomodoroSync } from "./PomodoroBar.tsx";
 
 interface Group {
   key: string;
@@ -113,7 +113,6 @@ export function PomodoroSettings() {
   if (!cfg) return msg ? <div className="auth-error">{msg.text}</div> : <div className="spinner" />;
 
   const groups = groupBoards(boards, clients);
-  const notifState = "Notification" in window ? Notification.permission : "unsupported";
 
   return (
     <div className="settings-card">
@@ -198,24 +197,9 @@ export function PomodoroSettings() {
           <input type="checkbox" checked={cfg.auto_start} onChange={(e) => void setAutoStart(e.target.checked)} />
           Start the next phase automatically (otherwise it waits for you to press Start)
         </label>
-        <div className="key-row">
-          <span className="muted">
-            Desktop notifications:{" "}
-            {notifState === "granted" ? "on" : notifState === "denied" ? "blocked in the browser" : notifState === "unsupported" ? "not supported" : "off"}
-          </span>
-          {notifState === "default" && (
-            <button
-              type="button"
-              className="btn ghost sm"
-              onClick={() => {
-                requestPomodoroNotifications();
-                setTimeout(() => setMsg({ ok: true, text: "Check your browser's permission prompt." }), 0);
-              }}
-            >
-              Enable notifications
-            </button>
-          )}
-        </div>
+        <p className="muted small">
+          The sound and the notification at the end of each phase are in Settings → Notifications.
+        </p>
       </div>
 
       {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}

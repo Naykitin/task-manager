@@ -46,13 +46,13 @@ async function exportWholeAccount(env: Env, accountId: string) {
     ),
     clients: await rows(
       env,
-      "SELECT id, name, color, is_personal, rate_minor, currency, archived_at, created_at FROM clients WHERE user_id = ?1 ORDER BY created_at",
+      "SELECT id, name, color, is_personal, rate_minor, currency, archived_at, budget_kind, budget_amount, budget_period, created_at FROM clients WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
     viewer_clients: await rows(env, `SELECT user_id, client_id FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS})`, a),
     boards: await rows(
       env,
-      "SELECT id, name, client_id, pomodoro_enabled, private, created_at FROM boards WHERE user_id = ?1 ORDER BY created_at",
+      "SELECT id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
     columns: await rows(
