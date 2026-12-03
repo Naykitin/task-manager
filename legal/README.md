@@ -12,6 +12,15 @@ not a template.
 | `cookies.md` | `/legal/cookies` | Cookie Policy (LSSI-CE art. 22): strictly necessary only |
 | `dpa.md` | `/legal/dpa` | Data Processing Agreement for business customers (GDPR art. 28) |
 
+## How they are served
+
+`scripts/legal-pages.ts` (run by the Vite config on every dev start and build)
+turns each file into `public/legal/<name>.html`, served at the path above and
+linked from the landing footer. While a text still has a `{{PLACEHOLDER}}` or a
+`VERIFY` note, its page shows a "Draft, not in effect" banner, highlights the
+open items and is kept out of search engines (`noindex`). Resolve them all and
+the page is published as final with the next deploy, with no other change.
+
 ## Before publishing
 
 1. Fill every `{{PLACEHOLDER}}` (list below).
