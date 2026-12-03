@@ -1,63 +1,7 @@
-// NayFlow landing (draft): raccoon poses, the pill menu, hero motion, mosaic entrance.
+// NayFlow landing (draft): the pill menu, the scroll-scrubbed scenes, the mosaic entrance.
 // Module script from 'self' only (CSP): no inline handlers, styles set through the CSSOM.
 
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-/* ---------- Raccoons: inline SVG rebuilt from an allowlist (same as the app) ---------- */
-const NS = "http://www.w3.org/2000/svg";
-const TAGS = new Set(["svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"]);
-const ATTRS = new Set([
-  "viewBox", "d", "cx", "cy", "r", "rx", "ry", "x", "y", "x1", "y1", "x2", "y2", "width", "height",
-  "points", "transform", "opacity", "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width",
-  "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-dashoffset",
-]);
-const cache = new Map();
-
-function load(pose) {
-  if (!cache.has(pose)) {
-    cache.set(
-      pose,
-      fetch(`/icons/raccoon-${pose}.svg`)
-        .then((r) => (r.ok ? r.text() : null))
-        .then((t) => (t ? new DOMParser().parseFromString(t, "image/svg+xml").documentElement : null))
-        .catch(() => null),
-    );
-  }
-  return cache.get(pose);
-}
-
-function build(src) {
-  if (!TAGS.has(src.localName)) return null;
-  const el = document.createElementNS(NS, src.localName);
-  for (const a of Array.from(src.attributes)) {
-    if (a.name === "id") el.setAttribute("data-part", a.value);
-    else if (a.name === "data-pivot") {
-      const [x, y] = a.value.trim().split(/\s+/).map(Number);
-      if (Number.isFinite(x) && Number.isFinite(y)) {
-        el.style.transformOrigin = `${x}px ${y}px`;
-        el.style.transformBox = "view-box";
-      }
-    } else if (ATTRS.has(a.name) && (src.localName !== "svg" || a.name === "viewBox")) {
-      el.setAttribute(a.name, a.value);
-    }
-  }
-  for (const c of Array.from(src.children)) {
-    const b = build(c);
-    if (b) el.appendChild(b);
-  }
-  return el;
-}
-
-for (const box of document.querySelectorAll(".raccoon[data-pose]")) {
-  load(box.dataset.pose).then((root) => {
-    const svg = root && root.localName === "svg" ? build(root) : null;
-    if (!svg) return;
-    svg.setAttribute("aria-hidden", "true");
-    svg.setAttribute("focusable", "false");
-    box.replaceChildren(svg);
-    box.closest(".hero__mascot")?.classList.add("is-ready");
-  });
-}
 
 /* ---------- Pill menu ---------- */
 const chrome = document.querySelector(".chrome");

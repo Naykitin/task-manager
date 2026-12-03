@@ -1,5 +1,5 @@
 /* NayFlow landing (draft). Hero after "autumn-fox", feature mosaic after "task-engine"
-   (MotionSites), rebuilt for NayFlow: the flat raccoon instead of a 3D fox, the app's
+   (MotionSites), rebuilt for NayFlow: a 3D raccoon clip instead of the 3D fox, the app's
    own palette, real features. CSP: no inline styles or scripts, fonts are local. */
 
 @font-face {
@@ -42,10 +42,6 @@ body {
   overflow-x: hidden;
 }
 a { color: inherit; }
-
-/* ---------------- Raccoon (inline SVG, see landing.js) ---------------- */
-.raccoon { display: inline-block; line-height: 0; }
-.raccoon svg { width: 100%; height: 100%; overflow: visible; }
 
 /* ---------------- STORY: scroll-scrubbed video ---------------- */
 .visually-hidden {
@@ -568,7 +564,8 @@ a { color: inherit; }
   background: #f7f5f1;
   box-shadow: 0 calc(3 * var(--u)) calc(10 * var(--u)) rgba(40, 30, 20, 0.08);
 }
-.raccoon--sm { width: calc(52 * var(--u)); height: calc(52 * var(--u)); flex: none; }
+/* 3D raccoon still: its studio white multiplies into the light toast. */
+.toast__face { width: calc(52 * var(--u)); height: auto; flex: none; border-radius: 50%; mix-blend-mode: multiply; }
 .toast__text { display: flex; flex-direction: column; gap: calc(3 * var(--u)); min-width: 0; }
 .toast__text strong { font-size: calc(11.5 * var(--u)); font-weight: 800; letter-spacing: -0.012em; }
 .toast__text span { font-size: calc(9.8 * var(--u)); line-height: 1.28; color: #2b2b2b; }
@@ -684,13 +681,6 @@ a { color: inherit; }
   border-width: 0 calc(1.9 * var(--u)) calc(1.9 * var(--u)) 0;
   transform: rotate(45deg);
 }
-.raccoon--peek {
-  position: absolute;
-  right: calc(-8 * var(--u)); bottom: calc(-10 * var(--u));
-  width: calc(150 * var(--u)); height: calc(150 * var(--u));
-  z-index: 4;
-}
-
 /* insights */
 .tag {
   align-self: flex-start;
@@ -795,37 +785,37 @@ a { color: inherit; }
 .foot {
   position: relative;
   margin-top: 60px;
-  padding: 80px 20px 40px;
+  padding: 40px 20px 40px;
   overflow: hidden;
-  background: var(--ink);
-  color: #fff;
+  background: var(--paper);
+  color: var(--ink);
   text-align: center;
+  border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
-.raccoon--foot { width: 160px; height: 160px; }
+/* The giant word sits behind the raccoon; its white multiplies into the page. */
+.foot__raccoon {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: min(300px, 60vw);
+  height: auto;
+  margin: 0 auto;
+  /* No mask here: a mask makes its own group and the blend stops reaching the page. */
+  mix-blend-mode: multiply;
+}
 .foot__big {
+  position: absolute;
+  z-index: 0;
+  left: 0;
+  right: 0;
+  bottom: 96px;
   font-family: var(--display);
-  font-size: clamp(80px, 18vw, 260px);
-  line-height: 0.85;
-  letter-spacing: -0.04em;
-  color: rgba(255, 255, 255, 0.08);
-  margin-top: -40px;
+  font-size: clamp(80px, 22vw, 330px);
+  line-height: 0.8;
+  letter-spacing: -0.045em;
+  color: rgba(11, 11, 11, 0.07);
 }
-.foot__small { margin-top: 24px; font-size: 14px; color: rgba(255, 255, 255, 0.6); }
-
-/* ---------------- Raccoon idle motion (same rules as the app) ---------------- */
-@media (prefers-reduced-motion: no-preference) {
-  .raccoon :is([data-part="eye-l"], [data-part="eye-r"]) { animation: r-blink 5.5s infinite; }
-  .raccoon :is([data-part="tail"], [data-part="outline-tail"]) { animation: r-tail 3.2s ease-in-out infinite alternate; }
-  .raccoon[data-pose="wave"] :is([data-part="paw-r"], [data-part="outline-paw-r"]) { animation: r-wave 1.4s ease-in-out infinite alternate; }
-  .raccoon[data-pose="alarm"] :is([data-part="alarm"], [data-part="outline-alarm"]) { animation: r-shake 1.6s ease-in-out infinite; }
-  .raccoon[data-pose="laptop"] :is([data-part="paw-l"], [data-part="paw-r"], [data-part="outline-paw-l"], [data-part="outline-paw-r"]) { animation: r-type 0.35s ease-in-out infinite alternate; }
-  .raccoon[data-pose="laptop"] :is([data-part="paw-r"], [data-part="outline-paw-r"]) { animation-delay: -0.17s; }
-}
-@keyframes r-blink { 0%, 94%, 100% { transform: none; } 96.5% { transform: scaleY(0.1); } }
-@keyframes r-tail { from { transform: rotate(-3deg); } to { transform: rotate(4deg); } }
-@keyframes r-wave { from { transform: rotate(-8deg); } to { transform: rotate(14deg); } }
-@keyframes r-shake { 0%, 40%, 100% { transform: none; } 5%, 15%, 25%, 35% { transform: rotate(-7deg); } 10%, 20%, 30% { transform: rotate(7deg); } }
-@keyframes r-type { from { transform: translateY(-1.5px); } to { transform: translateY(1.5px); } }
+.foot__small { position: relative; z-index: 1; margin-top: 18px; font-size: 14px; color: #6f6a62; }
 
 /* ---------------- Mosaic entrance (on scroll into view) ---------------- */
 @media (prefers-reduced-motion: no-preference) {
