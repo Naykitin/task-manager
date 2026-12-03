@@ -4,6 +4,7 @@
 // timers other people had running on it.
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { openEntry } from "../worker/routes/timer.ts";
 import {
   type AccountData,
   addMember,
@@ -12,6 +13,7 @@ import {
   createApiKey,
   ok,
   seedAccount,
+  seedAnthropicKey,
   type Session,
   snapshot,
 } from "./helpers.ts";
@@ -122,6 +124,12 @@ const writes: Write[] = [
   ["edit the task", "PATCH", () => `/api/tasks/${A.taskId}`, () => ({ title: "x" })],
   ["move the task", "PATCH", () => `/api/tasks/${A.taskId}/move`, () => ({ column_id: columnId, position: 0 })],
   ["tick the checklist item", "PATCH", () => `/api/checklist/${A.checklistItemId}`, () => ({ done: true })],
+  ["delete the task", "DELETE", () => `/api/tasks/${A.taskId}`],
+  ["delete the column", "DELETE", () => `/api/columns/${columnId}`],
+  ["reorder the columns", "PUT", () => `/api/boards/${A.boardId}/columns/order`, () => ({ column_ids: [columnId] })],
+  ["add a checklist item", "POST", () => `/api/tasks/${A.taskId}/checklist`, () => ({ text: "x" })],
+  ["delete the checklist item", "DELETE", () => `/api/checklist/${A.checklistItemId}`],
+  ["move a visible task into the private column", "PATCH", () => `/api/tasks/${A.otherTaskId}/move`, () => ({ column_id: columnId, position: 0 })],
   ["start a timer", "POST", () => `/api/tasks/${A.taskId}/timer/start`],
   ["start Pomodoro", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
   [
@@ -151,6 +159,9 @@ describe("through MCP", () => {
     ["get_task", "get_task", () => ({ task_id: A.taskId })],
     ["create_task by column name", "create_task", () => ({ title: "x", board_id: A.boardId, column: `Column ${A.marker}` })],
     ["update_board", "update_board", () => ({ board_id: A.boardId, name: "x" })],
+    ["link a visible task to a private one", "link_tasks", () => ({ from_task_id: A.otherTaskId, to_task_id: A.taskId, relation_type: "related" })],
+    ["move a private task by column name", "move_task", () => ({ task_id: A.taskId, column: `Other column ${A.marker}` })],
+    ["move a visible task into a private column by name", "move_task", () => ({ task_id: A.otherTaskId, column: `Column ${A.marker}` })],
   ] as const)("%s is not found", async (_label, tool, args) => {
     const r = await callTool(memberKey, tool, { ...args() });
     expect(r.rpcError, r.text).toBeUndefined();
@@ -247,5 +258,59 @@ describe("making a board private ends other people's timers on it", () => {
     const r = await ok("/api/pomodoro", { as: m });
     expect(JSON.stringify(r)).not.toContain(T.marker);
     expect(r.session ?? null).toBeNull();
+  });
+});
+
+describe("what is counted and what is written about a private board", () => {
+  it("the clients list does not count a private board for members and viewers", async () => {
+    const owner = await ok("/api/clients", { as: A.owner });
+    expect(owner.clients.find((c: { id: string }) => c.id === A.clientId).board_count).toBe(1);
+    for (const [name, who] of subjects) {
+      const r = await ok("/api/clients", { as: who });
+      const c = r.clients.find((x: { id: string }) => x.id === A.clientId);
+      if (c) expect(c.board_count, name).toBe(0);
+    }
+    const key = await createApiKey(subjects[0][1]);
+    const viaMcp = await callTool(key, "list_clients", {});
+    expect(viaMcp.text).toMatch(/"board_count":\s*0/);
+  });
+
+  it("voice notes: a member sees only their own, the owner sees all", async () => {
+    const member = subjects[0][1];
+    // A note the owner wrote (the seeded one has no author: the owner's) and one the member wrote.
+    const mine = await ok("/api/voice-notes", { method: "POST", as: member, body: { transcript: `member note ${A.marker}` } });
+    const ownerNote = await ok("/api/voice-notes", { method: "POST", as: A.owner, body: { transcript: `owner note ${A.marker}` } });
+
+    const memberList = await ok("/api/voice-notes", { as: member });
+    const memberIds = memberList.notes.map((n: { id: string }) => n.id);
+    expect(memberIds).toContain(mine.note.id);
+    expect(memberIds).not.toContain(ownerNote.note.id);
+    expect(memberIds).not.toContain(A.voiceNoteId);
+    expect(JSON.stringify(memberList)).not.toContain(`Voice ${A.marker}`);
+    expect(JSON.stringify(memberList)).not.toContain(`owner note ${A.marker}`);
+
+    const ownerIds = (await ok("/api/voice-notes", { as: A.owner })).notes.map((n: { id: string }) => n.id);
+    expect(ownerIds).toEqual(expect.arrayContaining([mine.note.id, ownerNote.note.id, A.voiceNoteId]));
+
+    await seedAnthropicKey(A.owner.id); // so structure reaches the note lookup (fetch is blocked anyway)
+    for (const id of [ownerNote.note.id, A.voiceNoteId]) {
+      const before = await snapshot(A.owner.id);
+      expect((await api(`/api/voice-notes/${id}/discard`, { method: "POST", as: member })).status).toBe(404);
+      expect((await api(`/api/voice-notes/${id}/structure`, { method: "POST", as: member, body: { board_id: A.otherBoardId } })).status).toBe(404);
+      expect(await snapshot(A.owner.id)).toEqual(before);
+    }
+  });
+
+  it("a timer cannot slip onto a board that turned private between the check and the insert", async () => {
+    const T = await seedAccount("private-race");
+    const m = await addMember(T.owner, "member-private-race@example.test", "member");
+    // The visibility check of the route already passed; the board flips before the insert.
+    await env.DB.prepare("UPDATE boards SET private = 1 WHERE id = ?").bind(T.boardId).run();
+    await expect(openEntry(env, m.id, T.taskId, new Date().toISOString())).rejects.toMatchObject({ status: 404 });
+    const open = await env.DB.prepare("SELECT COUNT(*) n FROM time_entries WHERE user_id = ?").bind(m.id).first<{ n: number }>();
+    expect(open?.n).toBe(0);
+    // The owner is unaffected.
+    const owned = await openEntry(env, T.owner.id, T.taskId, new Date().toISOString());
+    expect(owned.entry.task_id).toBe(T.taskId);
   });
 });

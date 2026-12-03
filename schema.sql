@@ -84,7 +84,10 @@ CREATE TABLE IF NOT EXISTS voice_notes (
   transcript   TEXT NOT NULL,
   status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'discarded')),
   created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  reviewed_at  TEXT
+  reviewed_at  TEXT,
+  -- Who wrote it (a login of the account); NULL = before migration 0018, the owner's.
+  -- The owner sees every note, anyone else only their own. No foreign key on purpose.
+  author_id    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_voice_notes_user_status ON voice_notes(user_id, status);
 

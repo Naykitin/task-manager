@@ -38,6 +38,22 @@ export async function boardInScope(env: Env, userId: string, boardId: string): P
   return row !== null;
 }
 
+/** Is the task on a board `userId` may see? (owners: always, within their account). */
+export async function taskInScope(env: Env, userId: string, taskId: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 FROM users u
+      WHERE u.id = ?1
+        AND (u.account_id IS NULL
+             OR EXISTS (SELECT 1 FROM tasks t
+                          JOIN columns c ON c.id = t.column_id
+                          JOIN boards b ON b.id = c.board_id
+                         WHERE t.id = ?2 AND NOT ${HIDDEN}))`,
+  )
+    .bind(userId, taskId)
+    .first();
+  return row !== null;
+}
+
 /**
  * When a member's or viewer's client list shrinks, a board changes client or
  * becomes private, a client is deleted or a task moves to another board, a

@@ -6,6 +6,7 @@ import { requireCan, visibleBoards } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
+import { taskInScope } from "../lib/scope.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -85,6 +86,14 @@ export async function openEntry(
   )
     .bind(id, taskId, userId, now, snap.rate_minor, snap.currency)
     .run();
+
+  // The caller's visibility was checked before this call; if the board turned private (or
+  // left their client list) in between, take the entry back instead of leaving a timer
+  // running on something they cannot see (and could not stop).
+  if (!(await taskInScope(env, userId, taskId))) {
+    await env.DB.prepare("DELETE FROM time_entries WHERE id = ?").bind(id).run();
+    throw new HttpError(404, "Task not found");
+  }
 
   const entry: TimeEntry = {
     id,
