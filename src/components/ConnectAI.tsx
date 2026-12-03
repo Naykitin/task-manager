@@ -17,8 +17,8 @@ import { Segmented } from "./Segmented.tsx";
 
 const KEY_PLACEHOLDER = "tm_…";
 /** Product name shown to the agent, and the MCP server name in configs. */
-export const BRAND = "NayFlow";
-export const SERVER_NAME = "nayflow";
+export const BRAND = "Naykit";
+export const SERVER_NAME = "naykit";
 
 /** The prompt that makes an agent connect itself. Keep in sync with the commands above. */
 export function setupPrompt(url: string): string {

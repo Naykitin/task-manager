@@ -225,20 +225,18 @@ textarea {
 }
 .auth-brand {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   color: var(--text);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
-.brand-mark {
-  color: var(--accent);
-}
-.brand-by {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-dim);
-  letter-spacing: 0.02em;
+/* The raccoon head (public/icons/raccoon-head.svg) is the mark. */
+.brand-logo {
+  display: inline-block;
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
 .auth-title {
   margin: 14px 0 4px;
@@ -374,8 +372,8 @@ input[type="datetime-local"] {
 }
 .brand {
   display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -2774,8 +2772,9 @@ input[type="datetime-local"] {
   align-items: center;
   justify-content: center;
 }
-.topbar-phone .brand-mark {
-  font-size: 16px;
+.topbar-phone .brand-logo {
+  width: 30px;
+  height: 30px;
 }
 /* Tablet: the top bar is a rounded bar inset from the edges too, and without the long email
    (the account is in Settings). The Pomodoro bar sticks right under it. */

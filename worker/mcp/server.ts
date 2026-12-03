@@ -17,7 +17,7 @@ import { notifyUser } from "../hub.ts";
 // ---------------------------------------------------------------------------
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "task-manager", version: pkg.version };
+const SERVER_INFO = { name: "naykit", version: pkg.version };
 const INSTRUCTIONS =
   "Kanban task manager with time tracking. Call list_boards first to get board ids, then get_board for columns/tasks. " +
   "Columns can be referenced by name (e.g. 'Done') when board_id is known. Prefer get_board with detail='summary' on large boards. " +

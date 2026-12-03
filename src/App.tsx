@@ -60,10 +60,8 @@ export function App() {
       ) : isPhone ? (
         <header className="topbar topbar-phone">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              ◆
-            </span>
-            <span className="sr-only">NayFlow</span>
+            <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" />
+            <span className="sr-only">Naykit</span>
           </div>
           <div className="topbar-right">
             <AccountMenu />
@@ -73,8 +71,7 @@ export function App() {
         <>
           <header className="topbar">
             <div className="brand">
-              <span className="brand-mark">◆</span> NayFlow
-              <span className="brand-by">by Naykitin</span>
+              <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
             </div>
             <Segmented
               kind="nav"
