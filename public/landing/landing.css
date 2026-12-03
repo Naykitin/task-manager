@@ -209,40 +209,67 @@ a { color: inherit; }
 }
 @keyframes nudge { 50% { transform: translateY(5px); } }
 
-/* ---------------- NIGHT interstitial ---------------- */
+/* ---------------- NIGHT: scroll-scrubbed, copy in beats ---------------- */
 .night {
   position: relative;
+  height: 360svh;
+  background: #120f0d;
+  color: #fff;
+}
+.night__stick {
+  position: sticky;
+  top: 0;
   height: 100svh;
   min-height: 560px;
   overflow: hidden;
   background: #120f0d url("/landing/media/night.jpg") center / cover no-repeat;
-  color: #fff;
 }
 .night__video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .night__shade {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(180deg, var(--paper) 0%, rgba(243, 241, 236, 0) 9%),
-    linear-gradient(0deg, rgba(10, 8, 6, 0.85) 0%, rgba(10, 8, 6, 0.2) 45%, rgba(10, 8, 6, 0) 70%);
+  background: linear-gradient(0deg, rgba(10, 8, 6, 0.88) 0%, rgba(10, 8, 6, 0.25) 48%, rgba(10, 8, 6, 0) 72%);
 }
 .night__copy {
   position: absolute;
   left: clamp(18px, 4vw, 64px);
   right: clamp(18px, 4vw, 64px);
   bottom: 9svh;
-  max-width: 760px;
 }
 .eyebrow--light { color: rgba(255, 255, 255, 0.6); }
+.beats { display: grid; }
+.beat {
+  grid-area: 1 / 1;
+  max-width: 760px;
+  opacity: 0;
+  visibility: hidden;
+}
+.beat.is-on { visibility: visible; }
 .night h2 {
   font-family: var(--display);
   font-weight: 400;
   font-size: clamp(40px, 6vw, 96px);
-  line-height: 0.95;
+  line-height: 0.98;
   letter-spacing: -0.03em;
 }
-.night h2 span { color: var(--scarf); }
-.night__copy > p:last-child { margin-top: 22px; max-width: 520px; font-size: 18px; line-height: 1.45; color: rgba(255, 255, 255, 0.82); }
+.beat .line > span { transform: translateY(var(--ty, 0%)); }
+.beat .line:nth-child(2) > span { transform: translateY(calc(var(--ty, 0%) * 1.25)); }
+.night .hot { color: var(--scarf); }
+.beat p {
+  margin-top: 22px;
+  max-width: 520px;
+  font-size: 18px;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.82);
+  transform: translateY(var(--py, 0px));
+}
+.night__ticks { display: flex; gap: 8px; margin-top: 30px; }
+.night__ticks i { width: 34px; height: 2px; background: rgba(255, 255, 255, 0.22); transition: background 0.3s; }
+.night__ticks i.is-on { background: var(--scarf); }
+@media (max-width: 720px) {
+  .night h2 { font-size: 40px; }
+  .beat p { font-size: 15.5px; }
+}
 
 /* Fixed chrome */
 .chrome { position: fixed; inset: 0 0 auto 0; z-index: 50; pointer-events: none; }

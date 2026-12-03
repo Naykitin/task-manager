@@ -101,14 +101,33 @@
       </div>
     </main>
 
-    <!-- ============ NIGHT: looping interstitial ============ -->
+    <!-- ============ NIGHT: scroll-scrubbed too, the copy changes in beats ============ -->
     <section class="night" aria-label="Reminders">
-      <video class="night__video" src="/landing/media/night.mp4" poster="/landing/media/night.jpg" muted loop playsinline preload="metadata" aria-hidden="true"></video>
-      <div class="night__shade" aria-hidden="true"></div>
-      <div class="night__copy">
-        <p class="eyebrow eyebrow--light">after hours</p>
-        <h2>hours sneak away.<br /><span>the timer doesn’t.</span></h2>
-        <p>A timer left running for hours, nothing tracked by six, a budget at 80%: NayFlow taps you on the shoulder before it turns into an awkward invoice.</p>
+      <div class="night__stick">
+        <video class="night__video" src="/landing/media/night.mp4" poster="/landing/media/night.jpg" muted playsinline preload="auto" aria-hidden="true"></video>
+        <div class="night__shade" aria-hidden="true"></div>
+        <div class="night__copy">
+          <p class="eyebrow eyebrow--light">after hours</p>
+          <div class="beats">
+            <div class="beat">
+              <h2><span class="line"><span>hours sneak away.</span></span><span class="line"><span class="hot">the timer doesn’t.</span></span></h2>
+              <p>Every minute lands on the right task and the right client, even the ones you would rather forget.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>left it running</span></span><span class="line"><span class="hot">all night?</span></span></h2>
+              <p>After a few hours NayFlow asks if you are still on it. Stop it, or fix the entry in two clicks.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>nothing tracked</span></span><span class="line"><span class="hot">by six?</span></span></h2>
+              <p>A gentle nudge at the time you choose, while you still remember what you worked on.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>budget at 80%?</span></span><span class="line"><span class="hot">you know first.</span></span></h2>
+              <p>Hours or money, per client or board. You hear about it before the client does.</p>
+            </div>
+          </div>
+          <div class="night__ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
       </div>
     </section>
 

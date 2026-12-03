@@ -104,33 +104,40 @@ const WINDOWS = [
 ];
 const F = 0.06;
 
-let duration = 0;
-let head = 0; // seconds
-let lastT = performance.now();
-video.addEventListener("loadedmetadata", () => (duration = video.duration || 0));
-if (video.readyState >= 1) duration = video.duration || 0;
-// Some browsers paint nothing until the video has played once.
-video.play().then(() => video.pause()).catch(() => {});
-
-function progress() {
-  const r = story.getBoundingClientRect();
-  const run = r.height - innerHeight;
-  return run > 0 ? clamp(-r.top / run) : 0;
+/* A section whose sticky video follows the scroll. Returns a function that
+   advances the eased playhead and gives the section progress (0..1); the
+   last frame is reached at `endAt` and held. */
+function scrubber(section, vid, endAt) {
+  let dur = 0;
+  let head = 0;
+  let last = performance.now();
+  const meta = () => (dur = vid.duration || 0);
+  vid.addEventListener("loadedmetadata", meta);
+  if (vid.readyState >= 1) meta();
+  // Some browsers paint nothing until the video has played once.
+  vid.play().then(() => vid.pause()).catch(() => {});
+  return () => {
+    const now = performance.now();
+    const dt = Math.min(64, now - last);
+    last = now;
+    const r = section.getBoundingClientRect();
+    const run = r.height - innerHeight;
+    const p = run > 0 ? clamp(-r.top / run) : 0;
+    // Seek only while the section is on or near the screen.
+    if (dur && r.bottom > -innerHeight && r.top < innerHeight * 2) {
+      const target = clamp(p / endAt) * (dur - 0.04);
+      const k = reduced ? 1 : 1 - Math.pow(1 - 0.18, dt / 16.7);
+      head += (target - head) * k;
+      if (Math.abs(target - head) < 0.004) head = target;
+      if (!vid.seeking && Math.abs(vid.currentTime - head) > 0.02) vid.currentTime = head;
+    }
+    return p;
+  };
 }
+const storyScrub = scrubber(story, video, 0.92);
 
-function tick(now) {
-  const dt = Math.min(64, now - lastT);
-  lastT = now;
-  const p = progress();
-
-  // Video playhead: reach the last frame at 92% of the run, then hold.
-  if (duration) {
-    const target = clamp(p / 0.92) * (duration - 0.04);
-    const k = reduced ? 1 : 1 - Math.pow(1 - 0.18, dt / 16.7);
-    head += (target - head) * k;
-    if (Math.abs(target - head) < 0.004) head = target;
-    if (!video.seeking && Math.abs(video.currentTime - head) > 0.02) video.currentTime = head;
-  }
+function tick() {
+  const p = storyScrub();
 
   // Intro: lifts and fades as the story starts.
   const out = clamp((p - 0.03) / 0.08);
@@ -159,13 +166,32 @@ function tick(now) {
 }
 requestAnimationFrame(tick);
 
-/* ---------- Night loop: plays only while on screen ---------- */
-const night = document.querySelector(".night__video");
-if (!reduced) {
-  new IntersectionObserver(([e]) => (e.isIntersecting ? night.play().catch(() => {}) : night.pause()), {
-    threshold: 0.15,
-  }).observe(night);
+/* ---------- Night: the raccoon crosses the fence with the scroll ---------- */
+const nightSec = document.querySelector(".night");
+const beats = Array.from(document.querySelectorAll(".beat"));
+const ticks = Array.from(document.querySelectorAll(".night__ticks i"));
+const nightScrub = scrubber(nightSec, document.querySelector(".night__video"), 0.96);
+function nightTick() {
+  const p = nightScrub();
+  // Four equal beats: each fades in over the first 30% of its slot and out over
+  // the last 15% (the first is there from the start, the last one stays).
+  const n = beats.length;
+  beats.forEach((el, i) => {
+    const s0 = i / n;
+    const s1 = (i + 1) / n;
+    const fin = i === 0 ? 1 : clamp((p - s0) / (0.3 / n));
+    const fout = i === n - 1 ? 0 : clamp((p - (s1 - 0.15 / n)) / (0.15 / n));
+    const a = fin * (1 - fout);
+    const e = reduced ? (a > 0.5 ? 1 : 0) : ease(a);
+    el.style.opacity = String(reduced ? e : a);
+    el.classList.toggle("is-on", a > 0.001);
+    el.style.setProperty("--ty", `${(1 - e) * 105}%`);
+    el.style.setProperty("--py", `${(1 - e) * 20}px`);
+    ticks[i].classList.toggle("is-on", p >= s0);
+  });
+  requestAnimationFrame(nightTick);
 }
+requestAnimationFrame(nightTick);
 
 /* ---------- Mosaic entrance ---------- */
 const stage = document.querySelector(".stage");
