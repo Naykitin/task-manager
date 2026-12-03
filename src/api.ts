@@ -163,7 +163,10 @@ export const api = {
       body: JSON.stringify({ name, client_id }),
     }),
   getBoard: (id: string) => request<{ board: BoardDetail }>(`/api/boards/${id}`),
-  updateBoard: (id: string, patch: { name?: string; client_id?: string | null; pomodoro_enabled?: boolean }) =>
+  updateBoard: (
+    id: string,
+    patch: { name?: string; client_id?: string | null; pomodoro_enabled?: boolean; private?: boolean },
+  ) =>
     request<{ board: Board }>(`/api/boards/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),

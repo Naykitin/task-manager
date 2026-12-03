@@ -945,6 +945,20 @@ input[type="datetime-local"] {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.board-private-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.board-lock {
+  display: inline-flex;
+  margin-left: 6px;
+  color: var(--text-faint);
+  flex: none;
+}
 .board-client-tag {
   min-width: 0;
   flex: 0 1000 auto;

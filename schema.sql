@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS boards (
   name       TEXT NOT NULL,
   client_id  TEXT REFERENCES clients(id) ON DELETE SET NULL,
   pomodoro_enabled INTEGER NOT NULL DEFAULT 0 CHECK (pomodoro_enabled IN (0, 1)),
+  -- 1 = visible to the account owner only (migrations/0018_private_boards.sql).
+  private    INTEGER NOT NULL DEFAULT 0 CHECK (private IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);

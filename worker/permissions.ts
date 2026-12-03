@@ -21,6 +21,7 @@ export type Action =
   | "content:write" // create/edit boards, columns, tasks, checklists, links, moves
   | "content:delete" // delete columns, tasks, checklist items
   | "board:delete"
+  | "board:private" // make a board private (owner only) or shared again
   | "client:manage" // create/edit/archive/delete clients, change rates
   | "time:track" // own timer, Pomodoro, manual entries, CSV import
   | "time:edit_any" // edit/delete other people's time entries
@@ -32,6 +33,7 @@ const ALLOWED: Record<Role, ReadonlySet<Action>> = {
     "content:write",
     "content:delete",
     "board:delete",
+    "board:private",
     "client:manage",
     "time:track",
     "time:edit_any",
@@ -61,20 +63,23 @@ export interface SqlFilter {
 
 /**
  * WHERE-fragment selecting the boards `who` may read (alias defaults to `b`).
- * Owners, and anyone with scope 'all': every board of the account. Viewers
+ * Owners: every board of the account. Everyone else never sees a private
+ * board. Anyone with scope 'all': every other board. Viewers
  * and members with scope 'selected': only boards whose client is in their
  * viewer_clients list; an empty list and boards without a client match
  * nothing. A subquery (not an IN list) keeps the bind count constant and
  * makes list changes effective at once.
  */
 export function visibleBoards(who: Identity, alias = "b"): SqlFilter {
+  // A private board belongs to the owner alone: nobody else sees it, whatever their scope.
+  const notPrivate = who.role === "owner" ? "" : ` AND ${alias}.private = 0`;
   if (isNarrowed(who)) {
     return {
-      sql: `${alias}.user_id = ? AND ${alias}.client_id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)`,
+      sql: `${alias}.user_id = ? AND ${alias}.client_id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?)${notPrivate}`,
       binds: [who.accountId, who.actorId],
     };
   }
-  return { sql: `${alias}.user_id = ?`, binds: [who.accountId] };
+  return { sql: `${alias}.user_id = ?${notPrivate}`, binds: [who.accountId] };
 }
 
 /** WHERE-fragment selecting the clients `who` may read (alias defaults to `c`). */
@@ -93,9 +98,9 @@ export function isNarrowed(who: Identity): boolean {
   return who.role !== "owner" && who.clientScope !== "all";
 }
 
-/** True when the caller sees every board of the account (no per-client narrowing). */
+/** True when the caller sees every board of the account: only the owner (private boards). */
 export function seesAllBoards(who: Identity): boolean {
-  return !isNarrowed(who);
+  return who.role === "owner";
 }
 
 /** Viewers' API keys and OAuth tokens never carry more than `read`. */

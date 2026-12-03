@@ -18,10 +18,22 @@ import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
+/**
+ * `private` on create or update: true or false. Only the account owner may set
+ * it (403 otherwise), and a board nobody but the owner can see is never in a
+ * member's view, so this never needs the client rules.
+ */
+function parsePrivate(v: unknown, who: Identity): boolean | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "boolean") throw new HttpError(400, "private must be true or false");
+  requireCan(who, "board:private");
+  return v;
+}
+
 export async function listBoards(who: Identity, env: Env): Promise<Response> {
   const f = visibleBoards(who, "b");
   const { results } = await env.DB.prepare(
-    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.created_at
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.created_at
        FROM boards b WHERE ${f.sql} ORDER BY b.created_at ASC`,
   )
     .bind(...f.binds)
@@ -35,8 +47,9 @@ export async function createBoard(
   env: Env,
 ): Promise<Response> {
   requireCan(who, "content:write");
-  const body = await readJson<{ name?: string; client_id?: string | null }>(req);
+  const body = await readJson<{ name?: string; client_id?: string | null; private?: unknown }>(req);
   const name = requireString(body.name, "name", { max: 100 });
+  const isPrivate = parsePrivate(body.private, who);
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
   if (clientId) await assertClientVisible(env, who, clientId);
   // A narrowed member only sees boards of their clients: a board without one
@@ -45,8 +58,8 @@ export async function createBoard(
     throw new HttpError(400, "Choose one of your clients for the new board");
   }
   const id = newId();
-  await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id) VALUES (?, ?, ?, ?)")
-    .bind(id, who.accountId, name, clientId)
+  await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
     .run();
   // Seed the usual three columns.
   const stmts = ["To Do", "In Progress", "Done"].map((n, i) =>
@@ -56,7 +69,7 @@ export async function createBoard(
   );
   await env.DB.batch(stmts);
   const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ?",
+    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, created_at FROM boards WHERE id = ?",
   )
     .bind(id)
     .first<Board>();
@@ -76,7 +89,9 @@ export async function updateBoard(
     name?: string;
     client_id?: string | null;
     pomodoro_enabled?: boolean;
+    private?: unknown;
   }>(req);
+  const isPrivate = parsePrivate(body.private, who);
   const sets: string[] = [];
   const binds: unknown[] = [];
   if (body.name !== undefined) {
@@ -102,6 +117,10 @@ export async function updateBoard(
     sets.push("pomodoro_enabled = ?");
     binds.push(body.pomodoro_enabled ? 1 : 0);
   }
+  if (isPrivate !== undefined) {
+    sets.push("private = ?");
+    binds.push(isPrivate ? 1 : 0);
+  }
   if (sets.length === 0) throw new HttpError(400, "Nothing to update");
   binds.push(boardId);
   await env.DB.prepare(`UPDATE boards SET ${sets.join(", ")} WHERE id = ?`)
@@ -110,9 +129,10 @@ export async function updateBoard(
   // Switching Pomodoro off ends a session running on this board.
   if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
   // A new client can hide the board from members who were working on it.
-  if (body.client_id !== undefined) await stopTimersOutsideScope(env, who.accountId);
+  // (also when the board turned private: members' timers on it end)
+  if (body.client_id !== undefined || isPrivate === true) await stopTimersOutsideScope(env, who.accountId);
   const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, created_at FROM boards WHERE id = ?",
+    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, created_at FROM boards WHERE id = ?",
   )
     .bind(boardId)
     .first<Board>();
@@ -181,7 +201,7 @@ export async function getBoard(
   await autoStopExpired(env, actorId);
   const f = visibleBoards(who, "b");
   const board = await env.DB.prepare(
-    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.created_at
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.created_at
        FROM boards b WHERE b.id = ? AND ${f.sql}`,
   )
     .bind(boardId, ...f.binds)

@@ -172,7 +172,7 @@ export const TOOLS: Tool[] = [
       const binds: unknown[] = [...vis.binds];
       if (clientId) binds.push(clientId);
       const { results } = await env.DB.prepare(
-        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.created_at,
+        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.private, b.created_at,
                 (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id
                   WHERE c.board_id = b.id) AS task_count
            FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
@@ -371,7 +371,11 @@ export const TOOLS: Tool[] = [
     action: "content:write",
     inputSchema: {
       type: "object",
-      properties: { name: str("Board name"), client: str("Optional client id or name") },
+      properties: {
+        name: str("Board name"),
+        client: str("Optional client id or name"),
+        private: { type: "boolean", description: "Owner only: make the board visible to the owner alone (default false)" },
+      },
       required: ["name"],
     },
     async handler(a, { who, env, actorId }) {
@@ -379,7 +383,7 @@ export const TOOLS: Tool[] = [
       const clientId = ref ? await clients.resolveClientRef(env, who, ref) : null;
       const created = await unwrap(
         await boards.createBoard(
-          syntheticReq("POST", { name: a.name, client_id: clientId }),
+          syntheticReq("POST", { name: a.name, client_id: clientId, private: a.private }),
           who,
           env,
         ),
@@ -691,6 +695,10 @@ export const TOOLS: Tool[] = [
           type: "boolean",
           description: "Allow Pomodoro sessions on this board (switching off ends one running there)",
         },
+        private: {
+          type: "boolean",
+          description: "Owner only: true = only the owner sees this board (members' timers on it stop); false = shared again",
+        },
       },
       required: ["board_id"],
     },
@@ -700,6 +708,7 @@ export const TOOLS: Tool[] = [
       const ref = optString(a.client);
       if (ref) patch.client_id = await clients.resolveClientRef(env, who, ref);
       if (typeof a.pomodoro_enabled === "boolean") patch.pomodoro_enabled = a.pomodoro_enabled;
+      if (a.private !== undefined) patch.private = a.private;
       return unwrap(
         await boards.updateBoard(
           syntheticReq("PATCH", patch),
