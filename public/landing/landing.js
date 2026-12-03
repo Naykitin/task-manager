@@ -92,12 +92,6 @@ function scrubber(section, vid, endAt, progressOf = stickyProgress) {
     return p;
   };
 }
-// Draft: "?b" shows the second raccoon clip, to compare the two on the page.
-const variantB = new URLSearchParams(location.search).has("b");
-if (variantB) {
-  video.poster = "/landing/media/raccoon-scrub-b.jpg";
-  video.src = "/landing/media/raccoon-scrub-b.mp4";
-}
 const storyScrub = scrubber(story, video, 0.92);
 
 function tick() {
@@ -157,36 +151,13 @@ function nightTick() {
 }
 requestAnimationFrame(nightTick);
 
-/* ---------- Footer raccoon ----------
-   Draft, three to compare: by default it falls asleep as the page reaches its
-   end (scrubbed by the scroll), "?f=clockout" stops a stopwatch the same way,
-   "?f=wave" loops the hero's wave while on screen. */
-const footRaccoon = document.querySelector(".foot__raccoon");
-const footMode = new URLSearchParams(location.search).get("f") ?? "sleep";
-if (footMode === "wave") {
-  if (variantB) footRaccoon.src = "/landing/media/raccoon-loop-b.mp4";
-  footRaccoon.loop = true;
-  if (reduced) {
-    footRaccoon.preload = "metadata";
-  } else {
-    new IntersectionObserver(([e]) => (e.isIntersecting ? footRaccoon.play().catch(() => {}) : footRaccoon.pause())).observe(
-      footRaccoon,
-    );
-  }
-} else {
-  const name = footMode === "clockout" ? "foot-clockout" : "foot-sleep";
-  footRaccoon.loop = false;
-  footRaccoon.preload = "auto";
-  footRaccoon.poster = `/landing/media/${name}.jpg`;
-  footRaccoon.src = `/landing/media/${name}.mp4`;
-  footRaccoon.classList.add("is-scrubbed");
-  const footScrub = scrubber(footRaccoon, footRaccoon, 0.95, endProgress);
-  const footTick = () => {
-    footScrub();
-    requestAnimationFrame(footTick);
-  };
+/* ---------- Footer: the raccoon falls asleep as the page reaches its end ---------- */
+const footScrub = scrubber(document.querySelector(".foot__raccoon"), document.querySelector(".foot__raccoon"), 0.95, endProgress);
+function footTick() {
+  footScrub();
   requestAnimationFrame(footTick);
 }
+requestAnimationFrame(footTick);
 
 /* ---------- Mosaic entrance ---------- */
 const stage = document.querySelector(".stage");

@@ -253,6 +253,16 @@ a { color: inherit; }
 .night__ticks i { width: 34px; height: 2px; background: rgba(255, 255, 255, 0.22); transition: background 0.3s; }
 .night__ticks i.is-on { background: var(--scarf); }
 @media (max-width: 720px) {
+  /* A portrait screen keeps only a quarter of the wide clip: show it shorter,
+     framed toward the raccoon's head, with the copy on the dark part below. */
+  .night__video {
+    height: 62%;
+    top: 3svh;
+    object-position: 68% 50%;
+    -webkit-mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 78%, transparent 100%);
+  }
+  .night__stick { background: #0e0b09; }
   .night h2 { font-size: 40px; }
   .beat p { font-size: 15.5px; }
 }
@@ -833,18 +843,17 @@ a { color: inherit; }
   text-align: center;
   border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
-/* The raccoon clip loops in front of the giant word; its white multiplies into the page. */
+/* The raccoon falls asleep in front of the giant word; its white multiplies into the page. */
 .foot__raccoon {
   position: relative;
   z-index: 1;
   display: block;
-  width: min(260px, 56vw);
+  width: min(300px, 62vw);
   height: auto;
-  aspect-ratio: 708 / 1040;
+  aspect-ratio: 708 / 1090;
   margin: 0 auto;
   mix-blend-mode: multiply;
 }
-.foot__raccoon.is-scrubbed { aspect-ratio: 708 / 1090; width: min(300px, 62vw); }
 .foot__big {
   position: absolute;
   z-index: 0;
