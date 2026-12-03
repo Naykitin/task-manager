@@ -5,6 +5,7 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
+import { boardInScope } from "../lib/scope.ts";
 import type { Identity } from "../auth.ts";
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,12 @@ async function loadRow(env: Env, userId: string): Promise<LoadedRow | null> {
   if (!row) return null;
   if (row.task_title === null) {
     // The task was deleted under the session.
+    await deleteRow(env, userId);
+    return null;
+  }
+  // The person was narrowed (or the board moved to another client) since the
+  // session started: it must not show, or auto-start a timer on, a hidden task.
+  if (row.board_id && !(await boardInScope(env, userId, row.board_id))) {
     await deleteRow(env, userId);
     return null;
   }

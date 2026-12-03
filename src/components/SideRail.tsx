@@ -4,6 +4,7 @@ import { AccountMenu } from "./AccountMenu.tsx";
 import { ActiveTimerPill } from "./ActiveTimerPill.tsx";
 import { IconBoard, IconClock, IconSettings } from "./Icons.tsx";
 import type { View } from "./MobileDock.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { PomodoroBar } from "./PomodoroBar.tsx";
 
 const ITEMS: { view: View; label: string; icon: ReactElement }[] = [
@@ -30,22 +31,16 @@ export function SideRail({ view, onView, onOpenBoard }: Props) {
   return (
     <aside className="rail">
       <AccountMenu side />
-      <nav className="rail-nav" aria-label="Main">
-        {ITEMS.map((it) => (
-          <button
-            key={it.view}
-            type="button"
-            className={view === it.view ? "rail-item active" : "rail-item"}
-            aria-current={view === it.view ? "page" : undefined}
-            aria-label={it.label}
-            title={it.label}
-            onClick={() => onView(it.view)}
-          >
-            {it.icon}
-            <span aria-hidden="true">{it.label}</span>
-          </button>
-        ))}
-      </nav>
+      <Segmented
+        kind="nav"
+        bare
+        label="Main"
+        className="rail-nav"
+        itemClassName="rail-item"
+        value={view}
+        options={ITEMS.map((it) => ({ id: it.view, label: it.label, icon: it.icon, ariaLabel: it.label, title: it.label }))}
+        onChange={onView}
+      />
       <div className="rail-status">
         {session ? <PomodoroBar compact /> : <ActiveTimerPill compact onOpenBoard={onOpenBoard} />}
       </div>

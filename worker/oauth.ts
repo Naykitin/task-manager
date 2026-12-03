@@ -241,7 +241,10 @@ button.primary{font-weight:600}code{word-break:break-all}.cf-turnstile{margin-to
       "cache-control": "no-store",
       "x-frame-options": "DENY",
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
-      "referrer-policy": "no-referrer",
+      // NOT "no-referrer": with it a browser sends `Origin: null` on the consent form's POST
+      // (Fetch spec), and authorizePost would refuse every real user as cross-origin.
+      // "same-origin" still sends no Referer to other sites (the redirect target, Turnstile).
+      "referrer-policy": "same-origin",
       ...extra,
     },
   });

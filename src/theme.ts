@@ -1,5 +1,7 @@
 // Light / dark / follow-the-system theme, remembered per device.
 
+import { syncGlassRefraction } from "./glassRefraction.ts";
+
 export type ThemeMode = "dark" | "light" | "system";
 const KEY = "tm_theme";
 
@@ -39,7 +41,36 @@ export function setThemeMode(mode: ThemeMode): void {
   applyTheme(mode);
 }
 
+// Skin = the look of the board (material), independent of light/dark.
+export type Skin = "default" | "glass";
+const SKIN_KEY = "tm_skin";
+
+export function getSkin(): Skin {
+  try {
+    if (localStorage.getItem(SKIN_KEY) === "glass") return "glass";
+  } catch {
+    // storage unavailable: default look
+  }
+  return "default";
+}
+
+function applySkin(skin: Skin = getSkin()): void {
+  if (skin === "default") delete document.documentElement.dataset.skin;
+  else document.documentElement.dataset.skin = skin;
+  syncGlassRefraction(skin);
+}
+
+export function setSkin(skin: Skin): void {
+  try {
+    localStorage.setItem(SKIN_KEY, skin);
+  } catch {
+    // not persisted, still applied for this session
+  }
+  applySkin(skin);
+}
+
 export function initTheme(): void {
+  applySkin();
   applyTheme();
   window
     .matchMedia("(prefers-color-scheme: light)")

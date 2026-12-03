@@ -73,22 +73,24 @@ async function resolveColumn(
   ref: string | undefined,
   boardId: string | undefined,
 ): Promise<string> {
-  const { env, userId } = ctx;
+  const { env, who } = ctx;
+  // Only boards the caller may see: a hidden column answers exactly like a missing one.
+  const vis = visibleBoards(who, "b");
   if (ref) {
     const byId = await env.DB.prepare(
       `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-        WHERE c.id = ? AND b.user_id = ?`,
+        WHERE c.id = ? AND ${vis.sql}`,
     )
-      .bind(ref, userId)
+      .bind(ref, ...vis.binds)
       .first<{ id: string }>();
     if (byId) return byId.id;
     if (boardId) {
       const byName = await env.DB.prepare(
         `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-          WHERE c.board_id = ? AND b.user_id = ? AND lower(c.name) = lower(?)
+          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) = lower(?)
           LIMIT 1`,
       )
-        .bind(boardId, userId, ref)
+        .bind(boardId, ...vis.binds, ref)
         .first<{ id: string }>();
       if (byName) return byName.id;
     }
@@ -102,10 +104,10 @@ async function resolveColumn(
   if (!boardId) throw new HttpError(400, "Provide column or board_id");
   const first = await env.DB.prepare(
     `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-      WHERE c.board_id = ? AND b.user_id = ?
+      WHERE c.board_id = ? AND ${vis.sql}
       ORDER BY c.position ASC LIMIT 1`,
   )
-    .bind(boardId, userId)
+    .bind(boardId, ...vis.binds)
     .first<{ id: string }>();
   if (!first) throw new HttpError(404, "Board not found or has no columns");
   return first.id;
@@ -170,7 +172,7 @@ export const TOOLS: Tool[] = [
       const binds: unknown[] = [...vis.binds];
       if (clientId) binds.push(clientId);
       const { results } = await env.DB.prepare(
-        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.created_at,
+        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.private, b.created_at,
                 (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id
                   WHERE c.board_id = b.id) AS task_count
            FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
@@ -369,7 +371,11 @@ export const TOOLS: Tool[] = [
     action: "content:write",
     inputSchema: {
       type: "object",
-      properties: { name: str("Board name"), client: str("Optional client id or name") },
+      properties: {
+        name: str("Board name"),
+        client: str("Optional client id or name"),
+        private: { type: "boolean", description: "Owner only: make the board visible to the owner alone (default false)" },
+      },
       required: ["name"],
     },
     async handler(a, { who, env, actorId }) {
@@ -377,7 +383,7 @@ export const TOOLS: Tool[] = [
       const clientId = ref ? await clients.resolveClientRef(env, who, ref) : null;
       const created = await unwrap(
         await boards.createBoard(
-          syntheticReq("POST", { name: a.name, client_id: clientId }),
+          syntheticReq("POST", { name: a.name, client_id: clientId, private: a.private }),
           who,
           env,
         ),
@@ -689,6 +695,10 @@ export const TOOLS: Tool[] = [
           type: "boolean",
           description: "Allow Pomodoro sessions on this board (switching off ends one running there)",
         },
+        private: {
+          type: "boolean",
+          description: "Owner only: true = only the owner sees this board (members' timers on it stop); false = shared again",
+        },
       },
       required: ["board_id"],
     },
@@ -698,6 +708,7 @@ export const TOOLS: Tool[] = [
       const ref = optString(a.client);
       if (ref) patch.client_id = await clients.resolveClientRef(env, who, ref);
       if (typeof a.pomodoro_enabled === "boolean") patch.pomodoro_enabled = a.pomodoro_enabled;
+      if (a.private !== undefined) patch.private = a.private;
       return unwrap(
         await boards.updateBoard(
           syntheticReq("PATCH", patch),

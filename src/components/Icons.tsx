@@ -87,6 +87,13 @@ export const IconUpload = ({ size = 16 }: { size?: number }) => (
   </Svg>
 );
 
+export const IconLock = ({ size = 13 }: { size?: number }) => (
+  <Svg size={size}>
+    <rect x="4.5" y="10.5" width="15" height="10" rx="2" />
+    <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+  </Svg>
+);
+
 export const IconBoard = () => (
   <Svg size={22}>
     <rect x="3" y="4" width="5" height="16" rx="1.5" />

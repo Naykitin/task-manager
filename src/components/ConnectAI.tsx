@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { api, type OAuthGrant } from "../api.ts";
+import { Segmented } from "./Segmented.tsx";
 
 // "Connect your AI assistant". The main path is a setup prompt: the person
 // pastes it into their agent, which adds our remote MCP server itself and
@@ -295,7 +296,6 @@ interface ConnectAIProps {
 export function ConnectAI({ origin, newKey, isViewer, onConnected }: ConnectAIProps) {
   const uid = useId();
   const [tab, setTab] = useState<TabId>("claude-code");
-  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const { watch, start } = useConnectionWatch(() => onConnected?.());
 
   const url = `${origin}/mcp`;
@@ -320,18 +320,6 @@ export function ConnectAI({ origin, newKey, isViewer, onConnected }: ConnectAIPr
     null,
     2,
   );
-
-  function onTabKey(e: React.KeyboardEvent, index: number) {
-    let next = index;
-    if (e.key === "ArrowRight") next = (index + 1) % TABS.length;
-    else if (e.key === "ArrowLeft") next = (index - 1 + TABS.length) % TABS.length;
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = TABS.length - 1;
-    else return;
-    e.preventDefault();
-    setTab(TABS[next].id);
-    tabRefs.current[TABS[next].id]?.focus();
-  }
 
   return (
     <section className="int-card">
@@ -368,26 +356,14 @@ export function ConnectAI({ origin, newKey, isViewer, onConnected }: ConnectAIPr
       <details className="int-advanced">
         <summary>Advanced: connect with an API key</summary>
         <p className="muted small">For clients without OAuth sign-in, scripts and CI. Create a key below; it is shown once.</p>
-        <div className="int-seg" role="tablist" aria-label="AI client">
-          {TABS.map((t, i) => (
-            <button
-              key={t.id}
-              role="tab"
-              id={`${uid}-tab-${t.id}`}
-              aria-selected={tab === t.id}
-              aria-controls={`${uid}-panel-${t.id}`}
-              tabIndex={tab === t.id ? 0 : -1}
-              ref={(el) => {
-                tabRefs.current[t.id] = el;
-              }}
-              className={`int-seg-btn${tab === t.id ? " active" : ""}`}
-              onClick={() => setTab(t.id)}
-              onKeyDown={(e) => onTabKey(e, i)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          kind="tabs"
+          label="AI client"
+          idPrefix={uid}
+          value={tab}
+          options={TABS}
+          onChange={setTab}
+        />
         <div role="tabpanel" id={`${uid}-panel-${tab}`} aria-labelledby={`${uid}-tab-${tab}`}>
           {tab === "claude-code" && <CopyBlock label="Terminal" what="claude mcp add command" text={commandText} />}
           {tab === "json" && (

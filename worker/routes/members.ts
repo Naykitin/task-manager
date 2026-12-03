@@ -5,11 +5,13 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 
 // Account members: extra logins that work inside the owner's account, as a
-// member (full working access) or a viewer (read-only, limited to some or all
-// clients). Every endpoint here is owner-only (anyone else gets 403).
+// member (works on the boards they may see) or a viewer (read-only). Either can
+// be limited to some clients (viewer_scope 'selected' + viewer_clients) or see
+// all of them; a member's NULL scope means "all", a viewer's means "selected". Every endpoint here is owner-only (anyone else gets 403).
 
 const MAX_CLIENT_IDS = 200;
 
@@ -43,13 +45,20 @@ async function loadMembers(env: Env, accountId: string, onlyId?: string): Promis
   }
   return results.map((r): AccountMember => {
     const viewer = r.role !== "member"; // fail closed, same as identityFromRow
+    const scope = viewer
+      ? r.viewer_scope === "all"
+        ? "all"
+        : "selected"
+      : r.viewer_scope === "selected"
+        ? "selected"
+        : "all";
     return {
       id: r.id,
       email: r.email,
       created_at: r.created_at,
       role: viewer ? "viewer" : "member",
-      viewer_scope: viewer ? (r.viewer_scope === "all" ? "all" : "selected") : null,
-      client_ids: viewer ? (byUser.get(r.id) ?? []) : [],
+      viewer_scope: scope,
+      client_ids: scope === "selected" ? (byUser.get(r.id) ?? []) : [],
     };
   });
 }
@@ -117,15 +126,13 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
   const password = requireString(body.password, "password", { min: 8, max: 200 });
   if (!EMAIL_RE.test(email)) throw new HttpError(400, "Please enter a valid email address");
   const role = body.role === undefined ? "member" : parseRole(body.role);
-  if (role === "member" && (body.viewer_scope !== undefined || body.client_ids !== undefined)) {
-    throw new HttpError(400, "viewer_scope and client_ids apply to viewers only");
-  }
+  // A viewer defaults to "selected" (nothing until clients are listed), a member to "all".
   const scope =
-    role === "viewer"
-      ? body.viewer_scope === undefined
+    body.viewer_scope === undefined
+      ? role === "viewer"
         ? "selected"
-        : parseScope(body.viewer_scope)
-      : null;
+        : "all"
+      : parseScope(body.viewer_scope);
   const clientIds =
     scope === "selected" && body.client_ids !== undefined
       ? await parseClientIds(env, who.accountId, body.client_ids)
@@ -141,7 +148,7 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
   await env.DB.batch([
     env.DB.prepare(
       "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(id, email, await hashPassword(password), who.accountId, role, scope),
+    ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
     ...clientLinkStmts(env, id, clientIds),
   ]);
 
@@ -173,19 +180,18 @@ export async function updateMember(
   if (!current) throw new HttpError(404, "Member not found");
 
   const role = body.role === undefined ? current.role : parseRole(body.role);
-  if (role === "member" && (body.viewer_scope !== undefined || body.client_ids !== undefined)) {
-    throw new HttpError(400, "viewer_scope and client_ids apply to viewers only");
-  }
   const becomesViewer = role === "viewer" && current.role === "member";
+  // The scope survives a role change; a member turned viewer starts with nothing
+  // unless told otherwise (a viewer is "selected" by default).
   const scope =
-    role === "member"
-      ? null
-      : body.viewer_scope !== undefined
-        ? parseScope(body.viewer_scope)
+    body.viewer_scope !== undefined
+      ? parseScope(body.viewer_scope)
+      : becomesViewer
+        ? "selected"
         : (current.viewer_scope ?? "selected");
   // The client list is replaced when given, or cleared when it no longer applies.
   let clientIds: string[] | null = null; // null = leave as is
-  if (role === "member" || scope === "all") clientIds = [];
+  if (scope === "all") clientIds = [];
   else if (body.client_ids !== undefined) {
     clientIds = await parseClientIds(env, who.accountId, body.client_ids);
   } else if (becomesViewer) clientIds = [];
@@ -193,7 +199,7 @@ export async function updateMember(
   await env.DB.batch([
     env.DB.prepare(
       "UPDATE users SET role = ?, viewer_scope = ? WHERE id = ? AND account_id = ?",
-    ).bind(role, scope, memberId, who.accountId),
+    ).bind(role, role === "member" && scope === "all" ? null : scope, memberId, who.accountId),
     ...(clientIds === null
       ? []
       : [
@@ -209,6 +215,9 @@ export async function updateMember(
     }
     await env.DB.prepare("DELETE FROM pomodoro_sessions WHERE user_id = ?").bind(memberId).run();
   }
+
+  // A narrower list must not leave a timer ticking on a board they can no longer see.
+  await stopTimersOutsideScope(env, who.accountId, memberId);
 
   const [member] = await loadMembers(env, who.accountId, memberId);
   return json({ member });

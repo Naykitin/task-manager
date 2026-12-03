@@ -100,8 +100,8 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   if (!row.onboarded_at) user.onboarding_pending = true;
   const pending = await pendingTerms(env, row.id);
   if (pending) user.terms_pending = pending;
-  if (who.role === "viewer") {
-    user.viewer_scope = who.viewerScope ?? "selected";
+  if (who.role !== "owner") {
+    user.viewer_scope = who.clientScope ?? "selected";
     if (user.viewer_scope === "selected") {
       const { results } = await env.DB.prepare(
         "SELECT client_id FROM viewer_clients WHERE user_id = ?",

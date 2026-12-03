@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS users (
   account_id    TEXT REFERENCES users(id),
   -- Role inside the account; NULL for an owner (migrations/0012_member_roles.sql).
   role          TEXT CHECK (role IN ('member', 'viewer')),
-  -- Viewers only: 'all' boards or 'selected' clients (see viewer_clients).
+  -- Which clients this login may see: 'all' boards or 'selected' clients (see viewer_clients).
+  -- Viewers and members; NULL = 'selected' for a viewer, 'all' for a member (no migration needed).
   viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected')),
   -- Welcome steps finished or skipped; NULL = show them (migrations/0017_onboarding.sql).
   onboarded_at  TEXT
@@ -44,7 +45,8 @@ CREATE TABLE IF NOT EXISTS clients (
 );
 CREATE INDEX IF NOT EXISTS idx_clients_user ON clients(user_id);
 
--- Clients a 'selected' viewer may see (migrations/0012_member_roles.sql).
+-- Clients a 'selected' viewer or member may see (migrations/0012_member_roles.sql).
+-- The name is historical: members use it too.
 CREATE TABLE IF NOT EXISTS viewer_clients (
   user_id   TEXT NOT NULL REFERENCES users(id)   ON DELETE CASCADE,
   client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
@@ -58,6 +60,8 @@ CREATE TABLE IF NOT EXISTS boards (
   name       TEXT NOT NULL,
   client_id  TEXT REFERENCES clients(id) ON DELETE SET NULL,
   pomodoro_enabled INTEGER NOT NULL DEFAULT 0 CHECK (pomodoro_enabled IN (0, 1)),
+  -- 1 = visible to the account owner only (migrations/0018_private_boards.sql).
+  private    INTEGER NOT NULL DEFAULT 0 CHECK (private IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);
@@ -80,7 +84,10 @@ CREATE TABLE IF NOT EXISTS voice_notes (
   transcript   TEXT NOT NULL,
   status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'discarded')),
   created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  reviewed_at  TEXT
+  reviewed_at  TEXT,
+  -- Who wrote it (a login of the account); NULL = before migration 0018, the owner's.
+  -- The owner sees every note, anyone else only their own. No foreign key on purpose.
+  author_id    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_voice_notes_user_status ON voice_notes(user_id, status);
 

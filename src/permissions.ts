@@ -10,6 +10,8 @@ export interface Perms {
   role: User["role"];
   isOwner: boolean;
   isViewer: boolean;
+  /** Limited to some clients: boards need a client of theirs, "no client" is not an option. */
+  isNarrowed: boolean;
   /** Create/edit boards, columns, tasks, steps, links; move and delete columns and tasks. */
   canEdit: boolean;
   canDeleteBoard: boolean;
@@ -29,12 +31,13 @@ export function permsFor(user: User | null): Perms {
     role,
     isOwner: role === "owner",
     isViewer,
+    isNarrowed: role !== "owner" && user?.viewer_scope === "selected",
     canEdit: !isViewer,
     canDeleteBoard: role === "owner",
     canManageClients: role === "owner",
     canTrack: !isViewer,
     canEditAnyTime: role === "owner",
-    canVoice: !isViewer,
+    canVoice: !isViewer && !(role !== "owner" && user?.viewer_scope === "selected"),
     canSeeMoney: user?.can_see_money === true,
   };
 }

@@ -2,7 +2,8 @@ import type { Env } from "../env.ts";
 import type { Client } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { assertClientVisible } from "../db.ts";
-import { redactMoney, requireCan, visibleClients } from "../permissions.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
+import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 interface ClientRow {
@@ -16,9 +17,16 @@ interface ClientRow {
   board_count: number;
 }
 
-const SELECT = `SELECT c.id, c.name, c.color, c.is_personal, c.rate_minor, c.currency, c.archived_at,
-                       (SELECT COUNT(*) FROM boards b WHERE b.client_id = c.id) AS board_count
-                  FROM clients c`;
+/** Boards counted per client are only those the caller may see (a private board is not counted). */
+function selectClients(who: Identity): { sql: string; binds: unknown[] } {
+  const vb = visibleBoards(who, "b");
+  return {
+    sql: `SELECT c.id, c.name, c.color, c.is_personal, c.rate_minor, c.currency, c.archived_at,
+                 (SELECT COUNT(*) FROM boards b WHERE b.client_id = c.id AND ${vb.sql}) AS board_count
+            FROM clients c`,
+    binds: vb.binds,
+  };
+}
 
 function toClient(r: ClientRow): Client {
   return { ...r, is_personal: r.is_personal === 1 };
@@ -51,8 +59,9 @@ function parseCurrency(v: unknown): string {
 
 async function getOne(env: Env, who: Identity, id: string): Promise<Client> {
   const f = visibleClients(who, "c");
-  const row = await env.DB.prepare(`${SELECT} WHERE c.id = ? AND ${f.sql}`)
-    .bind(id, ...f.binds)
+  const sel = selectClients(who);
+  const row = await env.DB.prepare(`${sel.sql} WHERE c.id = ? AND ${f.sql}`)
+    .bind(...sel.binds, id, ...f.binds)
     .first<ClientRow>();
   if (!row) throw new HttpError(404, "Client not found");
   return toClient(row);
@@ -61,10 +70,11 @@ async function getOne(env: Env, who: Identity, id: string): Promise<Client> {
 /** GET /api/clients */
 export async function listClients(who: Identity, env: Env): Promise<Response> {
   const f = visibleClients(who, "c");
+  const sel = selectClients(who);
   const { results } = await env.DB.prepare(
-    `${SELECT} WHERE ${f.sql} ORDER BY c.archived_at IS NOT NULL, c.created_at ASC`,
+    `${sel.sql} WHERE ${f.sql} ORDER BY c.archived_at IS NOT NULL, c.created_at ASC`,
   )
-    .bind(...f.binds)
+    .bind(...sel.binds, ...f.binds)
     .all<ClientRow>();
   // Names stay visible; rates only for callers who may see money.
   return json(redactMoney(who, { clients: results.map(toClient) }));
@@ -166,6 +176,8 @@ export async function deleteClient(clientId: string, who: Identity, env: Env): P
     ),
     env.DB.prepare("DELETE FROM clients WHERE id = ? AND user_id = ?").bind(clientId, userId),
   ]);
+  // Their boards just lost the client: timers of narrowed members on them stop.
+  await stopTimersOutsideScope(env, userId);
   return json({ ok: true });
 }
 

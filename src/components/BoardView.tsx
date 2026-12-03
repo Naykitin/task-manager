@@ -31,9 +31,12 @@ import { InputModal } from "./InputModal.tsx";
 import { TaskModal } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
+import { TaskCardContent } from "./TaskCard.tsx";
+import { SwingOverlay } from "./SwingOverlay.tsx";
 import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
+import { IconLock } from "./Icons.tsx";
 import { Modal } from "./Modal.tsx";
 
 export const LAST_BOARD_KEY = "tm_last_board_id";
@@ -65,6 +68,8 @@ export interface OpenBoardRequest {
   seq: number;
 }
 
+const noop = () => {};
+
 export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -75,7 +80,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { canEdit, canDeleteBoard, canVoice } = usePerms();
+  const perms = usePerms();
+  const { canEdit, canDeleteBoard, canVoice, isOwner } = perms;
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -108,7 +114,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         label: string;
         submitLabel: string;
         initial?: string;
-        onSubmit: (value: string) => Promise<void>;
+        choices?: { label: string; options: { id: string; name: string }[] };
+        onSubmit: (value: string, choice?: string) => Promise<void>;
       }
     | null
   >(null);
@@ -434,17 +441,25 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
   };
 
-  const onAddBoard = () =>
+  const onAddBoard = () => {
+    // Limited to some clients: the board must belong to one of them.
+    const mine = clients.filter((c) => !c.archived_at).map((c) => ({ id: c.id, name: c.name }));
+    if (perms.isNarrowed && mine.length === 0) {
+      setError("You have no clients to put a board under. Ask the owner to give you access to one.");
+      return;
+    }
     setInputModal({
       title: "New board",
       label: "Board name",
       submitLabel: "Create",
-      onSubmit: async (name) => {
-        const { board } = await api.createBoard(name);
+      choices: perms.isNarrowed ? { label: "Client", options: mine } : undefined,
+      onSubmit: async (name, choice) => {
+        const { board } = await api.createBoard(name, choice || null);
         setBoards((b) => [...b, board]);
         await switchBoard(board.id);
       },
     });
+  };
 
   const onRenameBoard = () => {
     const board = boards.find((b) => b.id === currentBoardId);
@@ -471,6 +486,30 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to change client");
     }
+  };
+
+  const onTogglePrivate = async () => {
+    const board = boards.find((b) => b.id === currentBoardId);
+    if (!board) return;
+    const makePrivate = board.private !== 1;
+    const apply = async () => {
+      try {
+        const { board: updated } = await api.updateBoard(board.id, { private: makePrivate });
+        setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to change the board");
+      }
+    };
+    if (!makePrivate) return void apply();
+    // Hiding a board takes it away from everyone else at once; say so first.
+    setConfirmModal({
+      title: "Make this board private?",
+      message: `Only you will see "${board.name}", its tasks and the time on it. Members and viewers lose access at once and any timer they have running on it stops (their tracked time stays).`,
+      onConfirm: () => {
+        closeConfirm();
+        void apply();
+      },
+    });
   };
 
   const onDeleteBoard = () => {
@@ -632,10 +671,13 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
   const currentBoard = boards.find((b) => b.id === currentBoardId);
 
-  // Boards grouped by client (personal projects marked), boards without a client last.
+  // Boards grouped by client (personal projects marked), boards without a client
+  // next, and the owner's private boards in a group of their own at the end.
+  const sharedBoards = boards.filter((b) => b.private !== 1);
+  const privateBoards = boards.filter((b) => b.private === 1);
   const boardGroups: { key: string; label: string; boards: Board[] }[] = [];
   for (const c of clients) {
-    const own = boards.filter((b) => b.client_id === c.id);
+    const own = sharedBoards.filter((b) => b.client_id === c.id);
     if (own.length === 0) continue;
     boardGroups.push({
       key: c.id,
@@ -644,14 +686,17 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
   }
   const known = new Set(clients.map((c) => c.id));
-  const unassigned = boards.filter((b) => !b.client_id || !known.has(b.client_id));
+  const unassigned = sharedBoards.filter((b) => !b.client_id || !known.has(b.client_id));
   if (unassigned.length > 0) {
     // With no clients at all, keep the plain flat list look.
     boardGroups.push({
       key: "none",
-      label: boardGroups.length === 0 ? "Boards" : "No client",
+      label: boardGroups.length === 0 && privateBoards.length === 0 ? "Boards" : "No client",
       boards: unassigned,
     });
+  }
+  if (privateBoards.length > 0) {
+    boardGroups.push({ key: "private", label: "Private", boards: privateBoards });
   }
 
   const currentClient = clients.find((c) => c.id === currentBoard?.client_id);
@@ -667,6 +712,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
         {currentBoard && (
           <>
+            {currentBoard.private === 1 && (
+              <span className="board-private-tag" title="Private: only you see this board">
+                <IconLock /> Private
+              </span>
+            )}
             {currentClient && (
               <span className="board-client-tag" title={`Client: ${currentClient.name}`}>
                 {currentClient.name}
@@ -692,6 +742,14 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                     label: `Client: ${currentClient?.name ?? "none"}`,
                     onSelect: () => setClientPicker(true),
                   },
+                  ...(isOwner
+                    ? [
+                        {
+                          label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
+                          onSelect: () => void onTogglePrivate(),
+                        },
+                      ]
+                    : []),
                   ...(canDeleteBoard
                     ? [{ label: "Delete board", onSelect: onDeleteBoard, danger: true }]
                     : []),
@@ -777,9 +835,25 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
           <DragOverlay>
             {activeTask ? (
-              <div className="card drag-overlay">
-                <div className="card-title">{activeTask.title}</div>
-              </div>
+              <SwingOverlay>
+                <TaskCardContent
+                  task={activeTask}
+                  nowMs={nowMs}
+                  busy
+                  handle={
+                    <span className="drag-handle">⠿</span>
+                  }
+                  pomodoroEnabled={false}
+                  onStart={noop}
+                  onStop={noop}
+                  onPomodoro={noop}
+                  onEdit={noop}
+                  onDelete={noop}
+                  onHistory={noop}
+                  onNavigateToTask={noop}
+                  onToggleChecklist={noop}
+                />
+              </SwingOverlay>
             ) : null}
           </DragOverlay>
         </DndContext>
@@ -810,6 +884,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           label={inputModal.label}
           submitLabel={inputModal.submitLabel}
           initial={inputModal.initial}
+          choices={inputModal.choices}
           onCancel={() => setInputModal(null)}
           onSubmit={inputModal.onSubmit}
         />
@@ -818,7 +893,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         <Modal title="Client" onClose={() => setClientPicker(false)}>
           <p className="muted client-picker-hint">Client this board's time is tracked for.</p>
           <div className="client-picker" role="radiogroup" aria-label="Client">
-            {[{ id: "", name: "— none —" }, ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
+            {[...(perms.isNarrowed ? [] : [{ id: "", name: "— none —" }]), ...clients.filter((c) => !c.archived_at || c.id === currentBoard.client_id)].map((c) => {
               const selected = (currentBoard.client_id ?? "") === c.id;
               return (
                 <button

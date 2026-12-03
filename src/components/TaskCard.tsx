@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
@@ -31,7 +31,47 @@ export function linkPrefix(link: TaskLinkView): string {
   return "duplicate of:";
 }
 
-export function TaskCard({
+export function TaskCard(props: Props) {
+  const { task } = props;
+  const { canEdit } = usePerms();
+  // A viewer sees the card but cannot drag it, track time on it or change its steps.
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: task.id, disabled: !canEdit });
+  const running = task.running_entry != null;
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`${running ? "card running" : "card"}`}
+    >
+      <TaskCardContent
+        {...props}
+        handle={
+          canEdit ? (
+            <button
+              className="drag-handle"
+              aria-label="Drag task"
+              {...attributes}
+              {...listeners}
+            >
+              ⠿
+            </button>
+          ) : null
+        }
+      />
+    </div>
+  );
+}
+
+/** The inside of a card. Also drawn (inert) in the drag overlay, so the whole card follows the pointer. */
+export function TaskCardContent({
   task,
   nowMs,
   busy,
@@ -44,13 +84,10 @@ export function TaskCard({
   onHistory,
   onNavigateToTask,
   onToggleChecklist,
-}: Props) {
+  handle,
+}: Props & { handle?: ReactNode }) {
   const [stepsOpen, setStepsOpen] = useState(false);
   const { canEdit, canTrack } = usePerms();
-  // A viewer sees the card but cannot drag it, track time on it or change its steps.
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id, disabled: !canEdit });
-
   const running = task.running_entry != null;
   const liveExtra = running
     ? Math.max(0, Math.floor((nowMs - new Date(task.running_entry!.started_at).getTime()) / 1000))
@@ -71,29 +108,10 @@ export function TaskCard({
       : []),
   ];
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.4 : 1,
-  };
-
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className={running ? "card running" : "card"}
-    >
+    <>
       <div className="card-head">
-        {canEdit && (
-          <button
-            className="drag-handle"
-            aria-label="Drag task"
-            {...attributes}
-            {...listeners}
-          >
-            ⠿
-          </button>
-        )}
+        {handle}
         <div className="card-title" onClick={() => onEdit(task)}>
           {task.title}
         </div>
@@ -189,6 +207,6 @@ export function TaskCard({
           ))}
         </ul>
       )}
-    </div>
+    </>
   );
 }

@@ -47,7 +47,7 @@ task-manager/
 ├── worker/               # Cloudflare Worker (API + static-asset host)
 │   ├── index.ts          # Router + auth middleware + error handling
 │   ├── auth.ts           # PBKDF2 hashing, JWT, session cookies
-│   ├── db.ts             # Visibility guards (every query scoped to the account and, for viewers, their clients)
+│   ├── db.ts             # Visibility guards (every query scoped to the account and, for limited logins, their clients)
 │   ├── permissions.ts    # The one place for roles: can(), visibleBoards(), effectiveScopes(), redactMoney()
 │   ├── env.ts            # Env/bindings type
 │   ├── util.ts           # HTTP helpers
@@ -78,7 +78,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key }` for the sign-in forms; each `null` when that feature is off |
 | POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
-| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
+| GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a member or viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |
 | POST | `/api/account/members` | **owner only** — `{ email, password, role?, viewer_scope?, client_ids? }`; `role` is `member` (default) or `viewer`; same password rules as register; rate-limited |
 | PATCH | `/api/account/members/:id` | **owner only** — `{ role?, viewer_scope?, client_ids? }` (see below) |
@@ -88,10 +88,10 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/account/terms` | `{ version }`: the caller accepts the current Terms (any role); recorded with the time |
 | POST | `/api/account/delete` | `{ password, confirm: "DELETE" }`; owner: deletes the whole account and all its members; member/viewer: deletes only their login (their time entries move to the owner). Clears the session cookie; rate-limited |
 | GET / PATCH | `/api/settings` | includes `members_see_money` (owner only; `PATCH { members_see_money: boolean }`) |
-| GET  | `/api/boards` | list boards |
-| POST | `/api/boards` | `{ name }` (seeds To Do / In Progress / Done) |
+| GET  | `/api/boards` | list boards (each has `private`: 1 = only the owner sees it) |
+| POST | `/api/boards` | `{ name, client_id?, private? }` (seeds To Do / In Progress / Done); `private` is owner only |
 | GET  | `/api/boards/:id` | board with columns + tasks (incl. `links`) + time totals |
-| PATCH | `/api/boards/:id` | `{ name }` — rename the board |
+| PATCH | `/api/boards/:id` | `{ name?, client_id?, pomodoro_enabled?, private? }`; `private` (owner only, 403 otherwise) hides the board from everyone but the owner |
 | DELETE | `/api/boards/:id` | delete board + everything under it |
 | POST | `/api/columns` | `{ board_id, name }` |
 | PATCH / DELETE | `/api/columns/:id` | rename / delete |
@@ -177,16 +177,17 @@ takes effect immediately.
 
 | | Owner | Member | Viewer |
 |---|---|---|---|
-| See boards, columns, tasks, checklists, links | all | all | boards of the selected clients, or all with scope `all` |
+| See boards, columns, tasks, checklists, links | all | all, or the boards of the selected clients | boards of the selected clients, or all with scope `all` |
 | Create / edit boards, columns, tasks, checklists, links; move tasks | yes | yes | no |
 | Delete boards; create, edit, archive, delete clients; change rates | yes | no | no |
+| Make a board private (only the owner sees it) or shared again | yes | no | no |
 | Delete columns and tasks | yes | yes | no |
 | Own timer, Pomodoro, manual time entries, CSV import | yes | yes | no |
 | Edit / delete other people's time entries | yes | no (own only) | no |
 | Timesheet and CSV export | everything | everything | hours of their clients only |
 | Money: client rates, amounts in Timesheet and CSV | yes | only if `members_see_money` | only if `members_see_money` |
 | Members, account-wide settings (Anthropic key, voice), `members_see_money` | yes | no | no |
-| Voice Inbox | yes | yes | no |
+| Voice Inbox | yes (every note of the account) | yes, own notes only (not when limited to some clients) | no |
 | Own password, sign out everywhere, own API keys | yes | yes | yes (keys are `read` only) |
 | MCP | all tools by key scope | all tools by key scope | read tools only, within their clients |
 
@@ -195,17 +196,42 @@ columns, tasks, checklist items, time entries of other clients) answer `404`,
 as if they did not exist; this includes links, so a task never reveals the
 title of a linked task on a hidden board.
 
-**Viewers and clients.** A viewer is created with `viewer_scope`:
+**Voice notes** have an author (`voice_notes.author_id`): the owner sees every note of
+the account, a member only the ones they wrote (notes from before the migration count as
+the owner's), so a transcript about a private board never reaches a member.
+
+**Private boards.** The owner can mark a board `private` (board menu: Make
+private, or `private: true` on create/update, MCP `update_board`). Nobody else
+sees it, whatever their role or client list: its board, columns, tasks,
+checklists, links, time entries, search hits, Timesheet rows and CSV rows all
+answer `404` or are left out, for the web app, the REST API and MCP alike. A
+member's tracked time on it stays in the database but is no longer visible to
+them. Turning a board private stops any timer or Pomodoro others have running
+on it. The flag is `boards.private` (migration `0018_private_boards.sql`, which also
+adds `voice_notes.author_id`), and the client list counts only the boards the caller
+may see. Private boards appear in the board list in a "Private" group with a lock.
+
+**Clients and visibility.** A member or viewer is created with `viewer_scope`:
 `all` (every board) or `selected` (only boards whose client is in `client_ids`).
-The default is strict: `selected` with an empty list sees nothing, and boards
-without a client are visible only with scope `all`. Deleting a client removes it
-from every viewer's list (its boards become client-less, so they disappear for
-`selected` viewers); an archived client stays in the list and its boards stay
-visible. In Timesheet a viewer does not see the Person list and the `user_id`
-filter is ignored.
+A **viewer** defaults to the strict `selected` (an empty list sees nothing); a
+**member** defaults to `all`, so existing members lose nothing. Boards without a
+client (personal boards) are visible only with scope `all`. Deleting a client
+removes it from every list (its boards become client-less, so they disappear
+for `selected` logins); an archived client stays in the list and its boards
+stay visible. In Timesheet a viewer does not see the Person list and the
+`user_id` filter is ignored.
+
+A member limited to some clients works on those boards only. Everything else
+(boards, columns, tasks, checklist items, time entries, links) answers `404` and
+changes nothing. They have no Voice Inbox. They can create a board only under one of their clients
+(`client_id` is required) and cannot detach a board from it; the time CSV
+import never creates boards for them and matches only visible ones. Narrowing
+the list, moving a board to another client, moving a task to another board or
+deleting a client **stops a timer** (and Pomodoro) they have running on a board they can no longer see; the
+time entry stays.
 
 **Changing a role** (`PATCH /api/account/members/:id`): `role`, `viewer_scope`
-and `client_ids` can be sent separately; `client_ids` replaces the list.
+and `client_ids` can be sent separately (for a member too); `client_ids` replaces the list.
 member to viewer stops their running timer and Pomodoro (like removal, but
 their time entries stay theirs). Their API keys are not deleted: a viewer's
 keys are clamped to `read` on every request (and cannot be created with

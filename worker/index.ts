@@ -341,17 +341,17 @@ async function authedRoute(
     return json({ error: "Voice Inbox is turned off (Settings > AI & Voice)" }, { status: 404 });
   }
   if (a === "voice-notes" && !b) {
-    if (method === "GET") return voice.listVoiceNotes(url, who.accountId, env);
-    if (method === "POST") return voice.createVoiceNote(req, who.accountId, env);
+    if (method === "GET") return voice.listVoiceNotes(url, who, env);
+    if (method === "POST") return voice.createVoiceNote(req, who, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
-    return voice.structureVoiceNote(req, b, who.accountId, env);
+    return voice.structureVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {
-    return voice.applyVoiceNote(req, b, who.accountId, env);
+    return voice.applyVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "discard" && method === "POST") {
-    return voice.discardVoiceNote(b, who.accountId, env);
+    return voice.discardVoiceNote(b, who, env);
   }
 
   // ---- Time entry backup (CSV) ----

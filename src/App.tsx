@@ -6,6 +6,7 @@ import { AuthPage } from "./components/AuthPage.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
 import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
+import { Segmented } from "./components/Segmented.tsx";
 import { Timesheet } from "./components/Timesheet.tsx";
 import { PomodoroBar } from "./components/PomodoroBar.tsx";
 import { Settings } from "./components/Settings.tsx";
@@ -73,22 +74,16 @@ export function App() {
               <span className="brand-mark">◆</span> NayFlow
               <span className="brand-by">by Naykitin</span>
             </div>
-            <nav className="tabs" aria-label="Main">
-              <button
-                className={view === "board" ? "tab active" : "tab"}
-                aria-current={view === "board" ? "page" : undefined}
-                onClick={() => setView("board")}
-              >
-                Board
-              </button>
-              <button
-                className={view === "timesheet" ? "tab active" : "tab"}
-                aria-current={view === "timesheet" ? "page" : undefined}
-                onClick={() => setView("timesheet")}
-              >
-                Timesheet
-              </button>
-            </nav>
+            <Segmented
+              kind="nav"
+              label="Main"
+              value={view === "board" || view === "timesheet" ? view : null}
+              options={[
+                { id: "board", label: "Board" },
+                { id: "timesheet", label: "Timesheet" },
+              ]}
+              onChange={setView}
+            />
             <div className="topbar-right">
               <button
                 className={view === "settings" ? "icon-btn gear active" : "icon-btn gear"}
