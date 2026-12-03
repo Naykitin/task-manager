@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types.ts";
 import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import { requireCan, visibleBoards } from "../permissions.ts";
+import { stopTimersOutsideScope } from "../lib/scope.ts";
 import {
   HttpError,
   json,
@@ -89,7 +90,7 @@ export async function createTask(
     originVoiceNoteId: null,
   }).run();
 
-  const task = await loadTask(env, id, actorId);
+  const task = await loadTask(env, id, actorId, who);
   return json({ task }, { status: 201 });
 }
 
@@ -127,7 +128,7 @@ export async function updateTask(
     .bind(...binds)
     .run();
 
-  const task = await loadTask(env, taskId, actorId);
+  const task = await loadTask(env, taskId, actorId, who);
   return json({ task });
 }
 
@@ -217,12 +218,16 @@ export async function moveTask(
   await assertColumnVisible(env, who, targetColumnId);
 
   const current = await env.DB.prepare(
-    "SELECT column_id FROM tasks WHERE id = ?",
+    `SELECT t.column_id, c.board_id AS source_board_id,
+            (SELECT board_id FROM columns WHERE id = ?) AS target_board_id
+       FROM tasks t JOIN columns c ON c.id = t.column_id WHERE t.id = ?`,
   )
-    .bind(taskId)
-    .first<{ column_id: string }>();
+    .bind(targetColumnId, taskId)
+    .first<{ column_id: string; source_board_id: string; target_board_id: string }>();
   if (!current) throw new HttpError(404, "Task not found");
   const sourceColumnId = current.column_id;
+  const sourceBoardId = current.source_board_id;
+  const targetBoardId = current.target_board_id;
 
   // Order of ids in the target column, excluding the moved task.
   const targetRows = await env.DB.prepare(
@@ -262,7 +267,9 @@ export async function moveTask(
   }
 
   await env.DB.batch(stmts);
-  const task = await loadTask(env, taskId, actorId);
+  // Moving to another board can take the task out of someone's client list.
+  if (sourceBoardId !== targetBoardId) await stopTimersOutsideScope(env, who.accountId);
+  const task = await loadTask(env, taskId, actorId, who);
   return json({ task });
 }
 
@@ -392,7 +399,7 @@ export async function loadTask(
   env: Env,
   taskId: string,
   actorId: string | null,
-  who: Identity | null = null,
+  who: Identity,
 ): Promise<Task> {
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,

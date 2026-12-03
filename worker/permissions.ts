@@ -43,6 +43,9 @@ const ALLOWED: Record<Role, ReadonlySet<Action>> = {
 };
 
 export function can(who: Identity, action: Action): boolean {
+  // The Voice Inbox is one account-wide list of transcripts, not tied to a client:
+  // a login limited to some clients would read everyone's notes.
+  if (action === "voice" && isNarrowed(who)) return false;
   return ALLOWED[who.role].has(action);
 }
 

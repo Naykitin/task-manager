@@ -2,10 +2,13 @@
 // and change only the boards of their clients: everything else answers 404 and
 // changes nothing, exactly as for a "selected" viewer, but they can still work.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:test";
 import {
   type AccountData,
   addMember,
   api,
+  callTool,
+  createApiKey,
   ok,
   seedAccount,
   type Session,
@@ -115,18 +118,6 @@ const hiddenWrites: Write[] = [
     () => ({ started_at: "2026-11-07T09:00:00.000Z", ended_at: "2026-11-07T10:00:00.000Z" }),
   ],
   ["start Pomodoro on hidden task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.otherTaskId })],
-  [
-    "voice note into a hidden column",
-    "POST",
-    () => `/api/voice-notes/${A.voiceNoteId}/apply`,
-    () => ({ new_tasks: [{ title: "x", column_id: otherColumnId }] }),
-  ],
-  [
-    "voice note linking a hidden task",
-    "POST",
-    () => `/api/voice-notes/${A.voiceNoteId}/apply`,
-    () => ({ new_tasks: [{ title: "x", column_id: A.columnId, links: [{ task_id: A.otherTaskId, relation_type: "related", direction: "this_blocks_that" }] }] }),
-  ],
 ];
 
 describe("member limited to one client: writes on hidden things", () => {
@@ -284,5 +275,130 @@ describe("the scope of a member is managed by the owner", () => {
       body: { email: "member-foreign@example.test", password: "correct horse battery staple", role: "member", viewer_scope: "selected", client_ids: [A.clientId] },
     });
     expect(r.status, r.text).toBe(404);
+  });
+});
+
+// ---- Gaps found by the security review ---------------------------------------
+
+describe("limited member: links, voice, Pomodoro and moved tasks", () => {
+  it("a task response never shows the title of a linked task on a hidden board", async () => {
+    const T = await seedAccount("scope-links");
+    const m = await addMember(T.owner, "member-scope-links@example.test", "member", {
+      scope: "selected",
+      clientIds: [T.clientId],
+    });
+    const ownerKey = await createApiKey(T.owner);
+    const link = await callTool(ownerKey, "link_tasks", {
+      from_task_id: T.taskId,
+      to_task_id: T.otherTaskId,
+      relation_type: "related",
+    });
+    expect(link.isError, link.text).toBe(false);
+    const col = await ok(`/api/boards/${T.boardId}`, { as: T.owner });
+    const hiddenTitle = `Other task ${T.marker}`;
+    for (const r of [
+      await api(`/api/tasks/${T.taskId}`, { method: "PATCH", as: m, body: { title: `Task ${T.marker}` } }),
+      await api(`/api/tasks/${T.taskId}/move`, {
+        method: "PATCH",
+        as: m,
+        body: { column_id: col.board.columns[0].id, position: 0 },
+      }),
+      await api("/api/tasks", { method: "POST", as: m, body: { column_id: col.board.columns[0].id, title: "x" } }),
+      await api(`/api/boards/${T.boardId}`, { as: m }),
+    ]) {
+      expect(r.status, r.text).toBeLessThan(300);
+      expect(r.text).not.toContain(hiddenTitle);
+    }
+  });
+
+  it("cannot use the Voice Inbox (it is one account-wide list of transcripts)", async () => {
+    const list = await api("/api/voice-notes", { as: mem });
+    expect([403, 404]).toContain(list.status);
+    expect(list.text).not.toContain(A.marker);
+    const avail = await api("/api/voice-notes/availability", { as: mem });
+    expect(avail.body).toEqual({ available: false });
+    expect((await api(`/api/voice-notes/${A.voiceNoteId}/structure`, { method: "POST", as: mem, body: { board_id: A.boardId } })).status).toBe(403);
+    const apply = await api(`/api/voice-notes/${A.voiceNoteId}/apply`, {
+      method: "POST",
+      as: mem,
+      body: { new_tasks: [{ title: "x", column_id: otherColumnId }] },
+    });
+    expect(apply.status).toBe(403);
+  });
+
+  it("a Pomodoro session in a break on a task that became hidden is dropped", async () => {
+    const T = await seedAccount("scope-pomo");
+    const m = await addMember(T.owner, "member-scope-pomo@example.test", "member");
+    // A session waiting for the next phase (no open time entry) on the other client's task.
+    await env.DB.prepare(
+      "INSERT INTO pomodoro_sessions (user_id, task_id, phase, status, remaining_ms, cycle) VALUES (?, ?, 'short_break', 'waiting', 300000, 1)",
+    )
+      .bind(m.id, T.otherTaskId)
+      .run();
+    const { members } = await ok("/api/account/members", { as: T.owner });
+    await ok(`/api/account/members/${members[0].id}`, {
+      method: "PATCH",
+      as: T.owner,
+      body: { viewer_scope: "selected", client_ids: [T.clientId] },
+    });
+    const left = await env.DB.prepare("SELECT COUNT(*) n FROM pomodoro_sessions WHERE user_id = ?").bind(m.id).first<{ n: number }>();
+    expect(left?.n).toBe(0);
+  });
+
+  it("a stale Pomodoro session is never shown to a limited member", async () => {
+    const T = await seedAccount("scope-pomo2");
+    const m = await addMember(T.owner, "member-scope-pomo2@example.test", "member", {
+      scope: "selected",
+      clientIds: [T.clientId],
+    });
+    await env.DB.prepare(
+      "INSERT INTO pomodoro_sessions (user_id, task_id, phase, status, remaining_ms, cycle) VALUES (?, ?, 'short_break', 'waiting', 300000, 1)",
+    )
+      .bind(m.id, T.otherTaskId)
+      .run();
+    const r = await ok("/api/pomodoro", { as: m });
+    expect(JSON.stringify(r)).not.toContain(T.marker);
+    expect(r.session ?? null).toBeNull();
+  });
+
+  it("moving a task to a hidden board stops the timer on it and hides the timer", async () => {
+    const T = await seedAccount("scope-move");
+    const m = await addMember(T.owner, "member-scope-move@example.test", "member", {
+      scope: "selected",
+      clientIds: [T.clientId],
+    });
+    await ok(`/api/tasks/${T.taskId}/timer/start`, { method: "POST", as: m });
+    expect((await ok("/api/timer/active", { as: m })).active).not.toBeNull();
+    const other = await ok(`/api/boards/${T.otherBoardId}`, { as: T.owner });
+    await ok(`/api/tasks/${T.taskId}/move`, {
+      method: "PATCH",
+      as: T.owner,
+      body: { column_id: other.board.columns[0].id, position: 0 },
+    });
+    const active = await ok("/api/timer/active", { as: m });
+    expect(active.active).toBeNull();
+    expect(JSON.stringify(active)).not.toContain(T.marker);
+    // Really stopped, not just hidden by the lookup.
+    const open = await env.DB.prepare("SELECT COUNT(*) n FROM time_entries WHERE user_id = ? AND ended_at IS NULL")
+      .bind(m.id)
+      .first<{ n: number }>();
+    expect(open?.n).toBe(0);
+  });
+
+  it("the active timer lookup itself ignores a timer on a hidden board", async () => {
+    const T = await seedAccount("scope-active");
+    const m = await addMember(T.owner, "member-scope-active@example.test", "member", {
+      scope: "selected",
+      clientIds: [T.clientId],
+    });
+    // A timer that slipped through (a race): the lookup must not show it.
+    await env.DB.prepare("INSERT INTO time_entries (id, task_id, user_id, started_at) VALUES (?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), T.otherTaskId, m.id, new Date().toISOString())
+      .run();
+    const r = await ok("/api/timer/active", { as: m });
+    expect(r.active).toBeNull();
+    const key = await createApiKey(m);
+    const viaMcp = await callTool(key, "get_active_timer", {});
+    expect(viaMcp.text).not.toContain(T.marker);
   });
 });

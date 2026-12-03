@@ -113,8 +113,8 @@ export async function discardVoiceNote(
 }
 
 /**
- * Resolves the board_id that owns a column, scoped to userId (404 if the
- * column doesn't exist or isn't owned by this user).
+ * Resolves the board_id that owns a column, among the boards the caller may
+ * see (404 if it doesn't exist or is hidden from them).
  */
 async function getColumnBoardId(
   env: Env,
@@ -135,8 +135,8 @@ async function getColumnBoardId(
 }
 
 /**
- * Resolves the board_id that owns a task, scoped to userId (404 if the task
- * doesn't exist or isn't owned by this user).
+ * Resolves the board_id that owns a task, among the boards the caller may see
+ * (404 if it doesn't exist or is hidden from them).
  */
 async function getTaskBoardId(
   env: Env,
@@ -333,6 +333,6 @@ export async function applyVoiceNote(
 
   await env.DB.batch(stmts);
 
-  const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null)));
+  const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null, who)));
   return json({ tasks });
 }

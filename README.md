@@ -186,7 +186,7 @@ takes effect immediately.
 | Timesheet and CSV export | everything | everything | hours of their clients only |
 | Money: client rates, amounts in Timesheet and CSV | yes | only if `members_see_money` | only if `members_see_money` |
 | Members, account-wide settings (Anthropic key, voice), `members_see_money` | yes | no | no |
-| Voice Inbox | yes | yes | no |
+| Voice Inbox | yes | yes (not when limited to some clients: it is one account-wide list) | no |
 | Own password, sign out everywhere, own API keys | yes | yes | yes (keys are `read` only) |
 | MCP | all tools by key scope | all tools by key scope | read tools only, within their clients |
 
@@ -207,12 +207,12 @@ stay visible. In Timesheet a viewer does not see the Person list and the
 
 A member limited to some clients works on those boards only. Everything else
 (boards, columns, tasks, checklist items, time entries, links, voice-note
-targets) answers `404` and changes nothing; the Voice Inbox sends Anthropic only
-the visible boards. They can create a board only under one of their clients
+targets) answers `404` and changes nothing. They have no Voice Inbox (its
+transcripts are not tied to a client). They can create a board only under one of their clients
 (`client_id` is required) and cannot detach a board from it; the time CSV
 import never creates boards for them and matches only visible ones. Narrowing
-the list, moving a board to another client or deleting a client **stops a
-timer** (and Pomodoro) they have running on a board they can no longer see; the
+the list, moving a board to another client, moving a task to another board or
+deleting a client **stops a timer** (and Pomodoro) they have running on a board they can no longer see; the
 time entry stays.
 
 **Changing a role** (`PATCH /api/account/members/:id`): `role`, `viewer_scope`

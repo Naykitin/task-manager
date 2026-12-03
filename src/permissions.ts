@@ -37,7 +37,7 @@ export function permsFor(user: User | null): Perms {
     canManageClients: role === "owner",
     canTrack: !isViewer,
     canEditAnyTime: role === "owner",
-    canVoice: !isViewer,
+    canVoice: !isViewer && !(role !== "owner" && user?.viewer_scope === "selected"),
     canSeeMoney: user?.can_see_money === true,
   };
 }
