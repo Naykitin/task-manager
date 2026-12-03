@@ -11,6 +11,7 @@ import {
 import type { PomodoroPhase } from "../shared/types.ts";
 import { api, type ActiveTimer, type PomodoroState } from "./api.ts";
 import { notifyLocal, useLive } from "./live.ts";
+import { getPrefs, systemNotification } from "./notify.ts";
 
 /**
  * Running timer and Pomodoro session, kept above the app shell. The views
@@ -34,6 +35,8 @@ export const TimerSync = {
 
 export function requestPomodoroNotifications(): void {
   try {
+    // Ask only if the person wants Pomodoro notifications (Settings → Notifications).
+    if (!getPrefs().pomodoroSystem) return;
     if ("Notification" in window && Notification.permission === "default") {
       void Notification.requestPermission();
     }
@@ -67,15 +70,11 @@ function beep(): void {
   }
 }
 
+/** End of a phase: a beep and/or a system notification, as chosen in Settings → Notifications. */
 function announce(title: string, body: string): void {
-  beep();
-  try {
-    if ("Notification" in window && Notification.permission === "granted") {
-      new Notification(title, { body });
-    }
-  } catch {
-    /* ignore */
-  }
+  const prefs = getPrefs();
+  if (prefs.pomodoroSound) beep();
+  if (prefs.pomodoroSystem) systemNotification(title, body, "pomodoro");
 }
 
 interface PomodoroValue {

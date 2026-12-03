@@ -877,9 +877,30 @@ function NotificationsSection() {
               onChange={(e) => e.target.value && update({ nothingAt: e.target.value })}
             />
           </label>
-          <p className="muted small">
-            Pomodoro has its own sound and notification at the end of each phase (Settings → Pomodoro).
-          </p>
+          <div className="notify-row notify-row-group">
+            <span>
+              <strong>Pomodoro</strong>
+              <small>At the end of each focus or break</small>
+            </span>
+            <div className="notify-checks">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={prefs.pomodoroSound}
+                  onChange={(e) => update({ pomodoroSound: e.target.checked })}
+                />
+                Sound
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={prefs.pomodoroSystem}
+                  onChange={(e) => update({ pomodoroSystem: e.target.checked })}
+                />
+                System notification
+              </label>
+            </div>
+          </div>
         </>
       )}
       <p className="muted small">

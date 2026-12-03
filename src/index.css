@@ -3012,6 +3012,25 @@ input[type="datetime-local"] {
 .notify-row small {
   color: var(--text-dim);
 }
+.notify-row-group {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+@media (max-width: 759.98px) {
+  .notify-row-group {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}
+.notify-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.notify-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .notify-row select,
 .notify-row input[type="time"] {
   width: auto;
