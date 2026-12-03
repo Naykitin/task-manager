@@ -60,7 +60,7 @@ for (const box of document.querySelectorAll(".raccoon[data-pose]")) {
 }
 
 /* ---------- Pill menu ---------- */
-const hero = document.querySelector(".hero");
+const chrome = document.querySelector(".chrome");
 const brand = document.querySelector(".brand");
 const burger = document.querySelector(".brand__menu");
 const menu = document.querySelector(".menu");
@@ -73,45 +73,99 @@ document.fonts?.ready.then(fitPill);
 links.forEach((a) => (a.tabIndex = -1));
 
 function toggle(open) {
-  hero.classList.toggle("is-menu-open", open);
+  chrome.classList.toggle("is-menu-open", open);
   burger.setAttribute("aria-expanded", String(open));
   burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
   links.forEach((a) => (a.tabIndex = open ? 0 : -1));
 }
-burger.addEventListener("click", () => toggle(!hero.classList.contains("is-menu-open")));
+burger.addEventListener("click", () => toggle(!chrome.classList.contains("is-menu-open")));
 document.querySelector("[data-close]").addEventListener("click", () => toggle(false));
 links.forEach((a) => a.addEventListener("click", () => toggle(false)));
 addEventListener("keydown", (e) => e.key === "Escape" && toggle(false));
 
-/* ---------- Hero raccoon: float + pointer parallax ---------- */
-const mascot = document.querySelector(".hero__mascot");
-const target = { x: 0, y: 0 };
-const look = { x: 0, y: 0 };
-addEventListener("pointermove", (e) => {
-  target.x = (e.clientX / innerWidth) * 2 - 1;
-  target.y = (e.clientY / innerHeight) * 2 - 1;
-});
-let heroVisible = true;
-new IntersectionObserver(([e]) => (heroVisible = e.isIntersecting)).observe(hero);
-function frame(ms) {
-  if (heroVisible) {
-    const t = ms / 1000;
-    look.x += (target.x - look.x) * 0.04;
-    look.y += (target.y - look.y) * 0.04;
-    const bob = reduced ? 0 : Math.sin(t * 2.2) * 8;
-    const tilt = reduced ? 0 : Math.sin(t * 2.2 + 0.6) * 1.4;
-    mascot.style.setProperty("--mx", `${look.x * 14}px`);
-    mascot.style.setProperty("--my", `${look.y * 8 + bob}px`);
-    mascot.style.setProperty("--mr", `${look.x * 3 + tilt}deg`);
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
+/* ---------- Story: the video follows the scroll ---------- */
+// The clip is encoded with every frame a keyframe, so seeking either way is cheap.
+// A playhead eases toward the scroll position and the video is seeked to it.
+const story = document.querySelector(".story");
+const video = document.querySelector(".scene__video");
+const wordmark = document.querySelector(".wordmark");
+const intro = document.querySelector(".intro");
+const panels = Array.from(document.querySelectorAll(".panel"));
+const dashes = document.querySelector(".dashes");
+const fills = Array.from(dashes.querySelectorAll("b"));
 
-/* ---------- Video: no autoplay without the file, keep the gradient ---------- */
-const video = document.querySelector(".hero__video");
-video.addEventListener("error", () => video.remove(), true);
-if (reduced) video.removeAttribute("autoplay"), video.pause();
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+// Panel windows in story progress: fade in over [in, in+f], out over [out, out+f].
+const WINDOWS = [
+  { in: 0.14, out: 0.36 },
+  { in: 0.42, out: 0.64 },
+  { in: 0.7, out: 2 },
+];
+const F = 0.06;
+
+let duration = 0;
+let head = 0; // seconds
+let lastT = performance.now();
+video.addEventListener("loadedmetadata", () => (duration = video.duration || 0));
+if (video.readyState >= 1) duration = video.duration || 0;
+// Some browsers paint nothing until the video has played once.
+video.play().then(() => video.pause()).catch(() => {});
+
+function progress() {
+  const r = story.getBoundingClientRect();
+  const run = r.height - innerHeight;
+  return run > 0 ? clamp(-r.top / run) : 0;
+}
+
+function tick(now) {
+  const dt = Math.min(64, now - lastT);
+  lastT = now;
+  const p = progress();
+
+  // Video playhead: reach the last frame at 92% of the run, then hold.
+  if (duration) {
+    const target = clamp(p / 0.92) * (duration - 0.04);
+    const k = reduced ? 1 : 1 - Math.pow(1 - 0.18, dt / 16.7);
+    head += (target - head) * k;
+    if (Math.abs(target - head) < 0.004) head = target;
+    if (!video.seeking && Math.abs(video.currentTime - head) > 0.02) video.currentTime = head;
+  }
+
+  // Intro: lifts and fades as the story starts.
+  const out = clamp((p - 0.03) / 0.08);
+  intro.style.opacity = String(1 - out);
+  intro.style.transform = `translateY(${-out * 40}px)`;
+  wordmark.style.setProperty("--wm-y", `${-p * 0.35 * innerHeight}px`);
+  wordmark.style.opacity = String(1 - clamp((p - 0.1) / 0.2) * 0.85);
+
+  // Panels.
+  let best = 0;
+  panels.forEach((el, i) => {
+    const w = WINDOWS[i];
+    const a = clamp((p - w.in) / F) * (1 - clamp((p - w.out) / F));
+    best = Math.max(best, a);
+    const e = reduced ? (a > 0.5 ? 1 : 0) : ease(a);
+    el.style.opacity = String(reduced ? e : a);
+    el.classList.toggle("is-on", a > 0.001);
+    el.style.setProperty("--ty", `${(1 - e) * 105}%`);
+    el.style.setProperty("--py", `${(1 - e) * 24}px`);
+    el.style.setProperty("--lx", `${(1 - e) * (el.dataset.side === "right" ? -16 : 16)}px`);
+    fills[i].style.setProperty("--f", String(clamp((p - w.in) / (Math.min(w.out, 1) - w.in))));
+  });
+  dashes.style.setProperty("--dash-o", String(best));
+
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------- Night loop: plays only while on screen ---------- */
+const night = document.querySelector(".night__video");
+if (!reduced) {
+  new IntersectionObserver(([e]) => (e.isIntersecting ? night.play().catch(() => {}) : night.pause()), {
+    threshold: 0.15,
+  }).observe(night);
+}
 
 /* ---------- Mosaic entrance ---------- */
 const stage = document.querySelector(".stage");

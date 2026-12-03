@@ -16,38 +16,12 @@
     <script type="module" src="/landing/landing.js"></script>
   </head>
   <body>
-    <!-- ============ HERO ============ -->
-    <main class="hero" id="top">
-      <!-- Background video: drop the files into /landing/media/ (hero.mp4 + hero.jpg poster). -->
-      <video class="hero__video" autoplay muted loop playsinline preload="auto" poster="/landing/media/hero.jpg">
-        <source src="/landing/media/hero.mp4" type="video/mp4" />
-      </video>
-      <div class="hero__shade" aria-hidden="true"></div>
-
-      <div class="hero__mascot" aria-hidden="true">
-        <span class="raccoon" data-pose="laptop"></span>
-      </div>
-
-      <h1 class="headline">
-        <span>let the agent</span>
-        <span class="u">move the cards</span>
-        <span>you just</span>
-        <span class="u indent">do the work</span>
-      </h1>
-
-      <p class="hero__lede">
-        Kanban and a time tracker your AI agent runs over MCP. Honest hours, budgets that warn you, and a report
-        the client actually reads.
-      </p>
-      <div class="hero__ctas">
-        <a class="cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
-        <a class="cta cta--ghost" href="#how">see how it works</a>
-      </div>
-
+    <!-- ============ FIXED CHROME: nav + pill menu ============ -->
+    <div class="chrome">
       <div class="menu-backdrop" data-close></div>
       <nav class="menu" id="menu" aria-label="Main menu">
         <ul class="menu__list">
-          <li class="menu__item"><a class="menu__link" href="#how"><small>01</small>how it works<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#story"><small>01</small>how it works<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#agents"><small>02</small>AI agents<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#pricing"><small>03</small>pricing<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#faq"><small>04</small>faq<span class="arrow">&rarr;</span></a></li>
@@ -63,7 +37,7 @@
 
       <header class="nav">
         <nav class="nav__links" aria-label="Sections">
-          <a href="#how">how it works</a>
+          <a href="#story">how it works</a>
           <a href="#agents">agents</a>
           <a class="hide-sm" href="#pricing">pricing</a>
         </nav>
@@ -75,7 +49,68 @@
           </button>
         </div>
       </header>
+    </div>
+
+    <!-- ============ STORY: one scroll-scrubbed video, panels on top ============ -->
+    <main class="story" id="top">
+      <div class="scene">
+        <p class="wordmark" aria-hidden="true">nayflow</p>
+        <video
+          class="scene__video"
+          src="/landing/media/raccoon-scrub.mp4"
+          poster="/landing/media/raccoon-scrub.jpg"
+          muted
+          playsinline
+          preload="auto"
+          aria-hidden="true"
+        ></video>
+
+        <div class="intro">
+          <h1 class="visually-hidden">NayFlow: Kanban and time tracking for freelancers who work with AI</h1>
+          <p class="copy copy--a">
+            <span class="line"><span><b>Kanban + timer</b> for</span></span>
+            <span class="line"><span>freelancers who</span></span>
+            <span class="line"><span>work with AI</span></span>
+          </p>
+          <p class="copy copy--b">
+            <span class="line"><span>your agent moves</span></span>
+            <span class="line"><span><b>the cards.</b> you do</span></span>
+            <span class="line"><span>the work.</span></span>
+          </p>
+          <a class="cta intro__cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+          <p class="scroll-hint" aria-hidden="true">scroll <span>&darr;</span></p>
+        </div>
+
+        <article class="panel panel--1" data-side="left">
+          <p class="panel__label">01 /</p>
+          <h2 class="panel__title"><span class="line"><span>say it.</span></span><span class="line"><span>the board moves.</span></span></h2>
+          <p class="panel__text">Connect Claude or ChatGPT over MCP once. Then <em>“move the login fix to Done”</em> is all it takes, and the cards follow.</p>
+        </article>
+        <article class="panel panel--2" data-side="right">
+          <p class="panel__label">02 /</p>
+          <h2 class="panel__title"><span class="line"><span>honest hours,</span></span><span class="line"><span>no guessing.</span></span></h2>
+          <p class="panel__text">One click starts the timer on a task. Forgot to stop it? NayFlow <em>tells you</em>, and nothing slips into tomorrow.</p>
+        </article>
+        <article class="panel panel--3" data-side="left">
+          <p class="panel__label">03 /</p>
+          <h2 class="panel__title"><span class="line"><span>the client sees</span></span><span class="line"><span>what you did.</span></span></h2>
+          <p class="panel__text">Hours by client and board, budgets that warn you at 80%, and <em>a report you never had to write</em>.</p>
+        </article>
+
+        <div class="dashes" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
+      </div>
     </main>
+
+    <!-- ============ NIGHT: looping interstitial ============ -->
+    <section class="night" aria-label="Reminders">
+      <video class="night__video" src="/landing/media/night.mp4" poster="/landing/media/night.jpg" muted loop playsinline preload="metadata" aria-hidden="true"></video>
+      <div class="night__shade" aria-hidden="true"></div>
+      <div class="night__copy">
+        <p class="eyebrow eyebrow--light">after hours</p>
+        <h2>hours sneak away.<br /><span>the timer doesn’t.</span></h2>
+        <p>A timer left running for hours, nothing tracked by six, a budget at 80%: NayFlow taps you on the shoulder before it turns into an awkward invoice.</p>
+      </div>
+    </section>
 
     <!-- ============ MOSAIC ============ -->
     <section class="mosaic" id="how" aria-label="What NayFlow does">
