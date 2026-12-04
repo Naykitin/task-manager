@@ -169,8 +169,12 @@ async function route(
     const origin = req.headers.get("Origin");
     if (origin && origin !== url.origin) return error(403, "Origin not allowed");
     if (!env.USER_HUB) return error(503, "Live sync is not available");
-    // One room per ACCOUNT, so members see each other's changes live.
-    return env.USER_HUB.getByName(who.accountId).fetch(req);
+    // One room per ACCOUNT, so members see each other's changes live. The socket is
+    // tagged with the login (header set here, any from the browser replaced) so a
+    // change of its access can close it.
+    const headers = new Headers(req.headers);
+    headers.set("x-actor-id", who.actorId);
+    return env.USER_HUB.getByName(who.accountId).fetch(new Request(req, { headers }));
   }
 
   const res = await authedRoute(req, env, url, who, [a, b, c, d]);
@@ -373,6 +377,8 @@ async function authedRoute(
     if (method === "POST") return voice.createVoiceNote(req, who, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
+    // Each call spends the owner's Anthropic key: 10 a minute per login.
+    if (!(await allow(env.AUTH_LIMITER, `ai:${who.actorId}`))) return tooManyRequests();
     return voice.structureVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {

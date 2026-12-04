@@ -123,11 +123,13 @@ export async function discardVoiceNote(
   env: Env,
 ): Promise<Response> {
   await assertVoiceNoteOwner(env, who, noteId);
-  await env.DB.prepare(
-    "UPDATE voice_notes SET status = 'discarded', reviewed_at = ? WHERE id = ?",
+  // Only a pending note, like apply: one decision per note.
+  const res = await env.DB.prepare(
+    "UPDATE voice_notes SET status = 'discarded', reviewed_at = ? WHERE id = ? AND status = 'pending'",
   )
     .bind(nowIso(), noteId)
     .run();
+  if (!res.meta.changes) throw new HttpError(409, "This note was already applied or discarded");
   return json({ ok: true });
 }
 
@@ -352,14 +354,27 @@ export async function applyVoiceNote(
     }
   }
 
-  stmts.push(
-    env.DB.prepare("UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ?").bind(
-      nowIso(),
-      noteId,
-    ),
-  );
-
-  await env.DB.batch(stmts);
+  // Claim the note first: only a pending note is applied, once. A second apply (double
+  // click, two tabs) finds it reviewed and creates nothing.
+  const claimedAt = nowIso();
+  const claimed = await env.DB.prepare(
+    "UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ? AND status = 'pending'",
+  )
+    .bind(claimedAt, noteId)
+    .run();
+  if (!claimed.meta.changes) throw new HttpError(409, "This note was already applied or discarded");
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    // Nothing of the batch was written: give the note back to the inbox.
+    // Only our own claim, untouched since.
+    await env.DB.prepare(
+      "UPDATE voice_notes SET status = 'pending', reviewed_at = NULL WHERE id = ? AND status = 'reviewed' AND reviewed_at = ?",
+    )
+      .bind(noteId, claimedAt)
+      .run();
+    throw e;
+  }
 
   const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null, who)));
   return json({ tasks });

@@ -13,6 +13,7 @@ import {
 import { HttpError, isUniqueViolation, json, newId, readJson, requireString } from "../util.ts";
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
+import { allowLoginAttempt } from "../ratelimit.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -194,6 +195,9 @@ export async function login(req: Request, env: Env): Promise<Response> {
   const password = requireString(body.password, "password", { max: 200 });
   // Before the password hash: no PBKDF2 work for bots.
   await requireTurnstile(env, req, body.turnstile_token, "login");
+  if (!(await allowLoginAttempt(env, email))) {
+    throw new HttpError(429, "Too many sign-in attempts for this email. Wait a minute and try again.");
+  }
 
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}

@@ -12,7 +12,7 @@
     "build:staging": "tsc -b && vite build --mode staging",
     "deploy:staging": "npm run build:staging && wrangler deploy",
     "db:staging:migrate": "wrangler d1 migrations apply task-manager-db-staging --remote --env staging",
-    "test": "vitest run",
+    "test": "vitest run && node --experimental-transform-types --no-warnings scripts/check-admin-import.mjs",
     "test:watch": "vitest",
     "cf-typegen": "wrangler types",
     "db:local": "wrangler d1 execute task-manager-db-eu --local --file=./schema.sql",

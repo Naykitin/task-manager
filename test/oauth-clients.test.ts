@@ -170,3 +170,26 @@ describe("approved but not yet exchanged apps count too", () => {
     expect(tokens?.n).toBe(0);
   });
 });
+
+describe("the consent page CSP", () => {
+  it("allows its one stylesheet by hash, no inline styles otherwise", async () => {
+    const { CONSENT_STYLE, CONSENT_STYLE_HASH } = await import("../worker/oauth.ts");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(CONSENT_STYLE));
+    expect(CONSENT_STYLE_HASH).toBe(`sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}`);
+    const reg = await registerClient();
+    const q = new URLSearchParams({
+      client_id: reg.body.client_id as string,
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+    });
+    const page = await api(`/oauth/authorize?${q}`);
+    const csp = page.headers.get("content-security-policy")!;
+    expect(csp).toContain(`style-src '${CONSENT_STYLE_HASH}'`);
+    expect(csp).not.toContain("unsafe-inline");
+    // Exactly the hashed text between the tags: the browser hashes the whole element content.
+    expect(page.text).toContain(`<style>${CONSENT_STYLE}</style>`);
+    expect(page.headers.get("permissions-policy")).toContain("camera=()");
+  });
+});
