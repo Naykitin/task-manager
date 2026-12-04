@@ -309,9 +309,8 @@ async function sessionUser(
 }
 
 /**
- * Viewers and Free accounts are offered (and granted) the read scope only, so
- * a later plan change never widens a token without a new consent. The real
- * limit is still effectiveScopes() when the token is used.
+ * Viewers are offered (and granted) the read scope only. The real limit is
+ * effectiveScopes() when the token is used.
  */
 async function isReadOnlyUser(env: Env, userId: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`)

@@ -79,7 +79,7 @@ function CreateApiKeyForm({ onCreated, onError }: CreateFormProps) {
 }
 
 export function Integrations() {
-  const { isViewer, hasPro } = usePerms();
+  const { isViewer } = usePerms();
   const [keys, setKeys] = useState<ApiKeyInfo[]>([]);
   const [grants, setGrants] = useState<OAuthGrant[]>([]);
   const [activity, setActivity] = useState<McpActivity[]>([]);
@@ -157,12 +157,6 @@ export function Integrations() {
   return (
     <div className="integrations">
       {error && <div className="banner-error">{error}</div>}
-      {!hasPro && !isViewer && (
-        <div className="settings-note" role="note">
-          On Free, AI assistants and API keys can read your boards and time. Creating and changing things through them is
-          part of Pro, which is invitation-only during the beta.
-        </div>
-      )}
 
       <ConnectAI origin={origin} newKey={newKey} isViewer={isViewer} onConnected={() => void load()} />
 

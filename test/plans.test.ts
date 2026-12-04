@@ -45,7 +45,6 @@ describe("Free account", () => {
 
   const refused: [string, string, () => string, () => unknown][] = [
     ["a second board", "POST", () => "/api/boards", () => ({ name: "Second" })],
-    ["a client", "POST", () => "/api/clients", () => ({ name: "Acme", rate_minor: 5000, currency: "EUR" })],
     ["a member", "POST", () => "/api/account/members", () => ({ email: "m-free@example.test", password: "correct horse battery staple", role: "member" })],
     ["a board budget", "PATCH", () => `/api/boards/${firstBoard}`, () => ({ budget: { kind: "hours", amount: 36000, period: "month" } })],
   ];
@@ -109,12 +108,23 @@ describe("Free account", () => {
     expect(into.imported).toBe(1);
   });
 
-  it("MCP is read-only, whatever scopes the key was given", async () => {
-    const key = await createApiKey(free, ["read", "write", "delete"]);
+  it("keeps one client with its rate; a second one is Pro", async () => {
+    const c = await ok("/api/clients", { method: "POST", as: free, body: { name: "Acme", rate_minor: 5000, currency: "EUR" } });
+    await ok(`/api/clients/${c.client.id}`, { method: "PATCH", as: free, body: { rate_minor: 6000 } });
+    const before = await snapshot(free.id);
+    const r = await api("/api/clients", { method: "POST", as: free, body: { name: "Globex" } });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("plan_required");
+    expect(await snapshot(free.id)).toEqual(before);
+  });
+
+  it("AI assistants can write over MCP, within the same limits", async () => {
+    const key = await createApiKey(free, ["read", "write"]);
     const names = await toolNames(key);
-    expect(names).toContain("list_boards");
-    expect(names).not.toContain("create_task");
-    expect(names).not.toContain("create_board");
+    expect(names).toContain("create_task");
+    const boardId = (await ok("/api/boards", { as: free })).boards[0].id;
+    const made = await callTool(key, "create_task", { title: "via MCP", board_id: boardId });
+    expect(made.isError, made.text).toBe(false);
     const before = await snapshot(free.id);
     const r = await callTool(key, "create_board", { name: "Via MCP" });
     expect(r.isError).toBe(true);
@@ -196,9 +206,10 @@ describe("losing the plan", () => {
     expect((await ok("/api/clients", { as: owner })).clients.map((c: { name: string }) => c.name)).toContain("Kept");
   });
 
-  it("refuses more boards and client edits, allows deleting a client", async () => {
+  it("refuses more boards and clients, still edits and deletes the client it has", async () => {
     expect((await api("/api/boards", { method: "POST", as: owner, body: { name: "Third" } })).status).toBe(403);
-    expect((await api(`/api/clients/${clientId}`, { method: "PATCH", as: owner, body: { name: "x" } })).status).toBe(403);
+    expect((await api("/api/clients", { method: "POST", as: owner, body: { name: "Another" } })).status).toBe(403);
+    await ok(`/api/clients/${clientId}`, { method: "PATCH", as: owner, body: { name: "Kept, renamed" } });
     await ok(`/api/clients/${clientId}`, { method: "DELETE", as: owner });
   });
 

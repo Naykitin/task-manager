@@ -28,8 +28,9 @@ export interface Perms {
   hasPro: boolean;
 }
 
-/** Free keeps to this many boards (FREE_BOARD_LIMIT in worker/plan.ts). */
+/** Free keeps to this many boards and clients (worker/plan.ts). */
 export const FREE_BOARD_LIMIT = 1;
+export const FREE_CLIENT_LIMIT = 1;
 
 export function permsFor(user: User | null): Perms {
   const role = user?.role ?? "viewer";
@@ -43,8 +44,8 @@ export function permsFor(user: User | null): Perms {
     isNarrowed: role !== "owner" && user?.viewer_scope === "selected",
     canEdit: !isViewer,
     canDeleteBoard: role === "owner",
-    // Free: existing clients stay readable, editing them is Pro.
-    canManageClients: role === "owner" && hasPro,
+    // Free keeps one client (FREE_CLIENT_LIMIT); adding more is Pro, editing is not.
+    canManageClients: role === "owner",
     canTrack: !isViewer,
     canEditAnyTime: role === "owner",
     canVoice: !isViewer && !(role !== "owner" && user?.viewer_scope === "selected"),
