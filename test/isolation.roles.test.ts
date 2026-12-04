@@ -80,6 +80,7 @@ const contentWrites: Write[] = [
   ["start Pomodoro", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
   ["add member", "POST", () => "/api/account/members", () => ({ email: "x@example.test", password: "long enough pw" })],
   ["allow money for members", "PATCH", () => "/api/settings", () => ({ members_see_money: true })],
+  ["hide colleagues' activity from members", "PATCH", () => "/api/settings", () => ({ members_see_activity: false })],
   ["turn Voice Inbox off", "PATCH", () => "/api/settings", () => ({ voice_enabled: false })],
   ["save Anthropic key", "PUT", () => "/api/settings/anthropic-key", () => ({ key: "sk-ant-xxxxxxxxxxxxxxxxxxxxxxxx" })],
   ["delete Anthropic key", "DELETE", () => "/api/settings/anthropic-key"],
