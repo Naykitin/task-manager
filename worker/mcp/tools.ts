@@ -546,7 +546,8 @@ export const TOOLS: Tool[] = [
   {
     name: "create_task",
     description:
-      "Create a task. Give board_id (and optionally a column name, default first column), or give column as a column id.",
+      "Create a task. Give board_id (and optionally a column name, default first column), or give column as a column id. " +
+      "The description is Markdown; put actionable sub-tasks in steps (a checklist people tick off), not as '- [ ]' in the description.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -557,12 +558,23 @@ export const TOOLS: Tool[] = [
         board_id: str("Board id; needed when column is a name or omitted"),
         column: str("Column name (e.g. 'To Do') or column id"),
         assignee: ASSIGNEE,
+        steps: {
+          type: "array",
+          maxItems: 50,
+          items: { type: "string" },
+          description: "Optional checklist steps, in order (max 50)",
+        },
       },
       required: ["title"],
     },
     async handler(a, ctx) {
+      if (a.steps !== undefined && (!Array.isArray(a.steps) || a.steps.length > 50)) {
+        throw new HttpError(400, "steps must be an array of up to 50 strings");
+      }
+      // Checked before the task exists, so a bad step never leaves a task without its steps.
+      if (Array.isArray(a.steps)) for (const t of a.steps) requireString(t, "step", { max: checklist.MAX_TEXT });
       const columnId = await resolveColumn(ctx, optString(a.column), optString(a.board_id));
-      return unwrap(
+      const created = await unwrap(
         await tasks.createTask(
           syntheticReq("POST", {
             column_id: columnId,
@@ -575,6 +587,11 @@ export const TOOLS: Tool[] = [
           ctx.actorId,
         ),
       );
+      if (Array.isArray(a.steps) && a.steps.length > 0) {
+        // The same path as add_checklist_items: visibility, limits and validation.
+        created.task.checklist = await checklist.addItems(ctx.env, ctx.who, created.task.id, a.steps);
+      }
+      return created;
     },
   },
   {
@@ -664,7 +681,7 @@ export const TOOLS: Tool[] = [
   {
     name: "update_task",
     description:
-      "Change a task's title, description and/or assignee. Pass an empty description to clear it, an empty assignee to unassign.",
+      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description.",
     scope: "write",
     action: "content:write",
     inputSchema: {

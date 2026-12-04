@@ -358,7 +358,7 @@ function DescriptionField({ value, onChange }: { value: string; onChange: (v: st
             onChange={(e) => onChange(e.target.value)}
           />
           <p className="desc-hint muted">
-            <code>**bold**</code> <code>*italic*</code> <code># Heading</code> <code>- list</code> <code>- [ ] to do</code>{" "}
+            <code>**bold**</code> <code>*italic*</code> <code># Heading</code> <code>- list</code>{" "}
             <code>[link](https://…)</code>
           </p>
         </>
