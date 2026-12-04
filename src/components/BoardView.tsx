@@ -20,7 +20,8 @@ import {
 } from "@dnd-kit/sortable";
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
 import { api, ApiError } from "../api.ts";
-import { usePerms } from "../permissions.ts";
+import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
+import { PRO_NOTE } from "./ProGate.tsx";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
@@ -445,6 +446,10 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   };
 
   const onAddBoard = () => {
+    if (!perms.hasPro && boards.length >= FREE_BOARD_LIMIT) {
+      setError(`More than one board is part of Pro. ${PRO_NOTE}`);
+      return;
+    }
     // Limited to some clients: the board must belong to one of them.
     const mine = clients.filter((c) => !c.archived_at).map((c) => ({ id: c.id, name: c.name }));
     if (perms.isNarrowed && mine.length === 0) {
@@ -741,7 +746,10 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                   </div>
                 }
                 items={[
-                  { label: "New board", onSelect: onAddBoard },
+                  {
+                    label: !perms.hasPro && boards.length >= FREE_BOARD_LIMIT ? "New board · Pro" : "New board",
+                    onSelect: onAddBoard,
+                  },
                   { label: "Rename board", onSelect: onRenameBoard },
                   {
                     label: `Client: ${currentClient?.name ?? "none"}`,
@@ -750,10 +758,15 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                   ...(isOwner
                     ? [
                         {
-                          label: currentBoard.budget
+                          label: !perms.hasPro
+                            ? "Set a budget · Pro"
+                            : currentBoard.budget
                             ? `Budget: ${currentBoard.budget.kind === "hours" ? `${currentBoard.budget.hours} h` : formatMoney(currentBoard.budget.amount_minor ?? null, currentClient?.currency)}${currentBoard.budget.period === "month" ? " / month" : ""}`
                             : "Set a budget",
-                          onSelect: () => setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency)),
+                          onSelect: () =>
+                            perms.hasPro
+                              ? setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency))
+                              : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
                         },
                         {
                           label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",

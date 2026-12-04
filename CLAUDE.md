@@ -32,7 +32,7 @@ npm run build:staging   # build for the staging Worker (Vite mode staging -> .en
 # Staging deploys/migrations (deploy:staging, db:staging:migrate) are run by the user.
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
-npm run admin -- <find|stats|delete|log> --local   # operator CLI (scripts/admin);
+npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator CLI (scripts/admin);
                    # --staging/--prod are run by the user, not by Claude
 ```
 
@@ -85,6 +85,12 @@ npm run admin -- <find|stats|delete|log> --local   # operator CLI (scripts/admin
   (`resolveColumn`) go through `visibleBoards` too; money fields go through `redactMoney()`; API keys and
   OAuth tokens of viewers are cut down by `effectiveScopes()`. Nothing else
   compares roles.
+- **`worker/plan.ts` is the same for plans** (Free / Pro / Team, per account):
+  `requirePlan(who, feature)` (403 `code: "plan_required"`), `requireBoardSlot()`;
+  `Identity.plan` comes from `plan_grants` in `IDENTITY_COLUMNS`, and
+  `effectiveScopes()` makes Free keys read-only. A new Pro feature goes in
+  `NEEDS` there and gets a probe in `test/plans.test.ts`. Losing a plan never
+  deletes data. Tests: `register()` grants Pro unless `{ plan: "free" }`.
 - **Private boards** (`boards.private = 1`): `visibleBoards()` hides them from
   everyone except the owner, so every query that goes through it (and the
   `assert*Visible` guards) skips them; setting the flag needs `board:private`

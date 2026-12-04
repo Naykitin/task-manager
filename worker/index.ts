@@ -84,7 +84,7 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
   try {
     return await route(req, env, url, ctx);
   } catch (e) {
-    if (e instanceof HttpError) return error(e.status, e.message);
+    if (e instanceof HttpError) return error(e.status, e.message, e.code);
     console.error("Unhandled error:", e);
     reportError(e, "api");
     return error(500, "Internal server error");

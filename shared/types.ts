@@ -15,6 +15,8 @@ export interface User {
   account_email: string | null;
   /** False when rates and amounts are hidden from this person (members_see_money). */
   can_see_money: boolean;
+  /** The account's plan (worker/plan.ts). Members and viewers use the owner's. */
+  plan: "free" | "pro" | "team";
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
   /** Members and viewers with scope "selected": the client ids they may see. */

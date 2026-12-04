@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
+import { requirePlan } from "../plan.ts";
 import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
@@ -115,6 +116,7 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
  */
 export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
   requireCan(who, "account:manage");
+  requirePlan(who, "members");
   const body = await readJson<{
     email?: string;
     password?: string;

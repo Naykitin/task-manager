@@ -72,10 +72,30 @@ function cookieFrom(res: ApiResult): string {
   return raw.split(";")[0];
 }
 
-export async function register(email: string): Promise<Session> {
+/**
+ * Registers an owner. Most tests exercise roles and isolation, not plans, so
+ * the account gets a Pro grant unless `plan: "free"` is asked for (plans.test.ts).
+ */
+export async function register(email: string, opts: { plan?: "free" | "pro" | "team" } = {}): Promise<Session> {
   const r = await api("/api/auth/register", { method: "POST", body: { email, password: PASSWORD, terms_version: TERMS } });
   if (r.status !== 201) throw new Error(`register ${email} -> ${r.status}: ${r.text}`);
-  return { id: r.body.user.id, email, cookie: cookieFrom(r) };
+  const id: string = r.body.user.id;
+  const plan = opts.plan ?? "pro";
+  if (plan !== "free") await grantPlan(id, plan);
+  return { id, email, cookie: cookieFrom(r) };
+}
+
+/** What `npm run admin -- grant` does: a plan grant for an account. */
+export async function grantPlan(
+  accountId: string,
+  plan: "pro" | "team",
+  opts: { expiresAt?: string; reason?: string } = {},
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO plan_grants (id, account_id, plan, reason, expires_at) VALUES (?, ?, ?, ?, ?)")
+    .bind(id, accountId, plan, opts.reason ?? "tester", opts.expiresAt ?? null)
+    .run();
+  return id;
 }
 
 export async function login(email: string): Promise<Session> {

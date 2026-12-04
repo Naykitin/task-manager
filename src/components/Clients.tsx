@@ -175,7 +175,7 @@ function ClientForm({
 }
 
 export function Clients() {
-  const { canManageClients, canSeeMoney } = usePerms();
+  const { canManageClients, canSeeMoney, isOwner, hasPro } = usePerms();
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -238,7 +238,9 @@ export function Clients() {
       <p className="muted">
         {canManageClients
           ? "Group boards by customer to track time and earnings separately. Assign a board to a client from the board toolbar. Your own project can be marked as not billed. Changing a rate only affects time you track afterwards."
-          : "Boards are grouped by client. Only the account owner can add, change or remove clients."}
+          : isOwner && !hasPro
+            ? "Clients you already have stay here and keep their boards and time; adding and changing clients is part of Pro."
+            : "Boards are grouped by client. Only the account owner can add, change or remove clients."}
       </p>
 
       {error && <div className="auth-error">{error}</div>}

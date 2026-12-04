@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import type { Env } from "./env.ts";
 import { HttpError } from "./util.ts";
+import { PLAN_SQL, parsePlan, type Plan } from "./plan.ts";
 
 // ---------------------------------------------------------------------------
 // Password hashing — PBKDF2 via the Web Crypto API (works natively in Workers,
@@ -110,6 +111,7 @@ export type Role = "owner" | "member" | "viewer";
  *               only the boards of clients listed in viewer_clients (a column
  *               name from the viewer days). Owners: null, they see everything
  *  - seesMoney: rates and amounts may be shown (owner, or members_see_money)
+ *  - plan:      the ACCOUNT's plan (plan.ts: hasFeature / requirePlan)
  * Everything is read from the database on every request (never from the JWT),
  * so removing a member or changing a role takes effect immediately.
  */
@@ -119,6 +121,7 @@ export interface Identity {
   role: Role;
   clientScope: "all" | "selected" | null;
   seesMoney: boolean;
+  plan: Plan;
 }
 
 /**
@@ -127,13 +130,15 @@ export interface Identity {
  */
 export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
   COALESCE((SELECT s.members_see_money FROM user_settings s
-             WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money`;
+             WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money,
+  ${PLAN_SQL} AS plan`;
 
 export interface IdentityRow {
   account_id: string | null;
   role: string | null;
   viewer_scope: string | null;
   members_see_money: number;
+  plan: string | null;
 }
 
 /**
@@ -142,14 +147,15 @@ export interface IdentityRow {
  * treated as a viewer with nothing selected.
  */
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
+  const plan = parsePlan(row.plan);
   if (!row.account_id) {
-    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true };
+    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, plan };
   }
   const flag = row.members_see_money === 1;
   if (row.role === "member") {
     // A member sees everything unless the owner narrowed them; NULL means "all".
     const clientScope = row.viewer_scope === "selected" ? "selected" : "all";
-    return { actorId, accountId: row.account_id, role: "member", clientScope, seesMoney: flag };
+    return { actorId, accountId: row.account_id, role: "member", clientScope, seesMoney: flag, plan };
   }
   return {
     actorId,
@@ -157,6 +163,7 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
     role: "viewer",
     clientScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
     seesMoney: flag,
+    plan,
   };
 }
 
