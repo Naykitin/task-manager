@@ -116,3 +116,19 @@ describe("a login that has not accepted the current version", () => {
     expect(r.status).toBe(401);
   });
 });
+
+describe("MCP while new Terms are pending", () => {
+  it("lists tools but refuses to call them until the login accepts", async () => {
+    const { callTool, createApiKey, mcp, ok, register, TERMS } = await import("./helpers.ts");
+    const me = await register("terms-mcp@example.test");
+    const key = await createApiKey(me);
+    // New Terms: this login's acceptance is for an older version.
+    await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
+    expect((await mcp(key, "tools/list")).result.tools.length).toBeGreaterThan(0);
+    const refused = await callTool(key, "list_boards", {});
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Terms of Service");
+    await ok("/api/account/terms", { method: "POST", as: me, body: { version: TERMS } });
+    expect((await callTool(key, "list_boards", {})).isError).toBe(false);
+  });
+});

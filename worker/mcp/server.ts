@@ -8,6 +8,7 @@ import { TOOLS, type Tool } from "./tools.ts";
 import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
+import { pendingTerms } from "../lib/terms.ts";
 
 // ---------------------------------------------------------------------------
 // Minimal stateless MCP server over Streamable HTTP (JSON responses only).
@@ -382,6 +383,18 @@ export async function handleMcp(
     return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, cors);
   }
 
+  // Like the REST API: until this login accepts the current Terms, tools are refused
+  // (connecting and listing still work, so the assistant can show why).
+  const termsPending = (await pendingTerms(env, principal.actorId)) !== null;
+  const handle = (m: RpcMessage) =>
+    termsPending && m?.method === "tools/call"
+      ? Promise.resolve({
+          jsonrpc: "2.0",
+          id: m.id ?? null,
+          error: { code: -32001, message: "Open the app and accept the updated Terms of Service to continue" },
+        })
+      : handleMessage(m, env, principal, ctx);
+
   if (Array.isArray(body)) {
     // Clamped batch size to prevent CPU/memory exhaustion
     if (body.length === 0 || body.length > 15) {
@@ -394,7 +407,7 @@ export async function handleMcp(
     const workers = Array.from({ length: Math.min(concurrency, body.length) }, async () => {
       while (idx < body.length) {
         const i = idx++;
-        out[i] = await handleMessage(body[i] as RpcMessage, env, principal, ctx);
+        out[i] = await handle(body[i] as RpcMessage);
       }
     });
     await Promise.all(workers);
@@ -402,6 +415,6 @@ export async function handleMcp(
     return filtered.length ? plain(200, filtered, cors) : new Response(null, { status: 202, headers: cors });
   }
 
-  const res = await handleMessage(body as RpcMessage, env, principal, ctx);
+  const res = await handle(body as RpcMessage);
   return res ? plain(200, res, cors) : new Response(null, { status: 202, headers: cors });
 }
