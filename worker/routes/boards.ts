@@ -20,7 +20,7 @@ import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
-import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
+import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 /**
  * `private` on create or update: true or false. Only the account owner may set
@@ -177,26 +177,37 @@ export async function updateBoard(
     });
   }
   if (writes.length === 0) throw new HttpError(400, "Nothing to update");
-  const r = await casUpdate(env, { table: "boards", id: boardId, writes, force: body.force === true });
+  const r = await casUpdate(env, {
+    table: "boards",
+    id: boardId,
+    writes,
+    force: body.force === true,
+    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+  });
   if (!r.ok) {
-    const current = await env.DB.prepare(
-      "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
-    )
-      .bind(boardId)
-      .first<BoardRow>();
-    return json(conflictBody(r.conflicts, { board: current && withBudget(current, who) }), { status: 409 });
+    // Re-read through visibleBoards: the change that caused the conflict may have hidden it.
+    const current = await readVisibleBoard(env, who, boardId);
+    return json(conflictBody(r.conflicts, { board: withBudget(current, who) }), { status: 409 });
   }
   // Switching Pomodoro off ends a session running on this board.
   if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
   // A new client can hide the board from members who were working on it.
   // (also when the board turned private: members' timers on it end)
   if (body.client_id !== undefined || isPrivate === true) await stopTimersOutsideScope(env, who.accountId);
-  const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
+  return json({ board: withBudget(await readVisibleBoard(env, who, boardId), who) });
+}
+
+/** A board after a write, only if the caller still sees it (deleted or hidden: 404). */
+async function readVisibleBoard(env: Env, who: Identity, boardId: string): Promise<BoardRow> {
+  const f = visibleBoards(who, "b");
+  const row = await env.DB.prepare(
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.budget_kind, b.budget_amount, b.budget_period, b.created_at
+       FROM boards b WHERE b.id = ? AND ${f.sql}`,
   )
-    .bind(boardId)
+    .bind(boardId, ...f.binds)
     .first<BoardRow>();
-  return json({ board: board && withBudget(board, who) });
+  if (!row) throw new HttpError(404, "Board not found");
+  return row;
 }
 
 /** DELETE /api/boards/:id — removes the board and everything under it. */

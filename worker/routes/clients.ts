@@ -7,7 +7,7 @@ import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
-import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
+import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 interface ClientRow {
   id: string;
@@ -157,13 +157,17 @@ export async function updateClient(
   const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
     const name = requireString(body.name, "name", { max: 100 });
-    const dup = await env.DB.prepare(
-      "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?) AND id <> ?",
-    )
-      .bind(userId, name, clientId)
-      .first();
-    if (dup) throw new HttpError(409, "A client with this name already exists");
-    writes.push({ field: "name", cols: ["name"], values: [name], base: baseFor("name", (v) => [requireString(v, "name")]) });
+    const nameBase = baseFor("name", (v) => [requireString(v, "name")]);
+    // An unchanged name (equal to the form's base) is not written: no duplicate check.
+    if (nameBase?.[0] !== name) {
+      const dup = await env.DB.prepare(
+        "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?) AND id <> ?",
+      )
+        .bind(userId, name, clientId)
+        .first();
+      if (dup) throw new HttpError(409, "A client with this name already exists");
+    }
+    writes.push({ field: "name", cols: ["name"], values: [name], base: nameBase });
   }
   if (body.color !== undefined) {
     writes.push({ field: "color", cols: ["color"], values: [parseColor(body.color)], base: baseFor("color", (v) => [parseColor(v)]) });
@@ -193,7 +197,13 @@ export async function updateClient(
     });
   }
   if (writes.length === 0) throw new HttpError(400, "Nothing to update");
-  const r = await casUpdate(env, { table: "clients", id: clientId, writes, force: body.force === true });
+  const r = await casUpdate(env, {
+    table: "clients",
+    id: clientId,
+    writes,
+    force: body.force === true,
+    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+  });
   if (!r.ok) {
     return json(conflictBody(r.conflicts, { client: await getOne(env, who, clientId) }), { status: 409 });
   }

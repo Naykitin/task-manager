@@ -219,6 +219,38 @@ describe("client edit conflicts (the client form sends every field)", () => {
   });
 });
 
+describe("edit conflict edge cases", () => {
+  it("an hours budget set with finer precision is not a false conflict against the rounded base", async () => {
+    const b = await ok("/api/boards", { method: "POST", as: A.owner, body: { name: "Fine budget", client_id: A.clientId } });
+    const id = b.board.id;
+    const set = await ok(`/api/boards/${id}`, { method: "PATCH", as: A.owner, body: { budget: { kind: "hours", hours: 1.3889, period: "total" } } });
+    // The API shows it rounded (what the dialog starts from).
+    const shown = set.board.budget;
+    const r = await api(`/api/boards/${id}`, {
+      method: "PATCH",
+      as: A.owner,
+      body: { budget: { kind: "hours", hours: 3, period: "total" }, base: { budget: shown } },
+    });
+    expect(r.status).toBe(200);
+  });
+
+  it("an unchanged client name is not checked for duplicates", async () => {
+    const one = (await ok("/api/clients", { method: "POST", as: A.owner, body: { name: "Name A", currency: "EUR" } })).client;
+    const two = (await ok("/api/clients", { method: "POST", as: A.owner, body: { name: "Name B", currency: "EUR" } })).client;
+    // Meanwhile: client one becomes X, client two takes the name A.
+    await ok(`/api/clients/${one.id}`, { method: "PATCH", as: A.owner, body: { name: "Name X" } });
+    await ok(`/api/clients/${two.id}`, { method: "PATCH", as: A.owner, body: { name: "Name A" } });
+    // The stale form of client one still holds "Name A" and changes only the colour.
+    const r = await api(`/api/clients/${one.id}`, {
+      method: "PATCH",
+      as: A.owner,
+      body: { name: "Name A", color: "#10b981", base: { name: "Name A", color: one.color } },
+    });
+    expect(r.status).toBe(200);
+    expect(r.body.client.name).toBe("Name X");
+  });
+});
+
 describe("board and checklist edit conflicts", () => {
   it("renaming a board renamed meanwhile conflicts; one-click actions do not", async () => {
     const b = await ok("/api/boards", { method: "POST", as: A.owner, body: { name: "Conflict board", client_id: A.clientId } });

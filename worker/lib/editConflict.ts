@@ -89,6 +89,15 @@ export async function casUpdate(env: Env, o: CasOptions): Promise<CasResult> {
   return { ok: false, conflicts: [], current: {} };
 }
 
+/**
+ * Comparable form of a budget [kind, amount, period]: hours budgets on the 2-decimal
+ * grid the API shows (an editor's base of 1.39 h must match a stored 5000 s).
+ */
+export function normBudget(values: readonly unknown[]): readonly unknown[] {
+  const [kind, amount, period] = values;
+  return [kind ?? null, kind === "hours" && typeof amount === "number" ? Math.round(amount / 36) : (amount ?? null), period ?? null];
+}
+
 /** The `base` object of a request body, or null. */
 export function baseOf(body: { base?: unknown }): Record<string, unknown> | null {
   return body.base && typeof body.base === "object" && !Array.isArray(body.base)

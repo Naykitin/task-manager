@@ -102,8 +102,9 @@ export async function updateItem(
   const row = await env.DB.prepare(`SELECT ${COLS} FROM task_checklist_items WHERE id = ?`)
     .bind(itemId)
     .first<Omit<ChecklistItem, "done"> & { done: number }>();
-  if (!r.ok) return json(conflictBody(r.conflicts, { item: row && toItem(row) }), { status: 409 });
-  return json({ item: toItem(row!) });
+  if (!row) throw new HttpError(404, "Item not found"); // deleted meanwhile
+  if (!r.ok) return json(conflictBody(r.conflicts, { item: toItem(row) }), { status: 409 });
+  return json({ item: toItem(row) });
 }
 
 /** DELETE /api/checklist/:id */
