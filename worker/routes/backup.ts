@@ -254,9 +254,10 @@ export async function importTimeEntriesCsv(
   )
     .bind(...vis.binds)
     .all<{ id: string; title: string; column_id: string; board_id: string }>();
-  // Duplicates are detected among the entries the importer can see; entry ids
-  // are unique across the whole account, so a colliding id (maybe on a hidden
-  // board) just gets a fresh one instead of being reported as a duplicate.
+  // Duplicates are detected among the entries the importer can see (by entry_id
+  // or by task + start + end). The file's entry_id is never stored: every
+  // imported entry gets a new id, so dedupe by id holds only for a backup of
+  // this same account.
   const entryRows = await env.DB.prepare(
     `SELECT te.id, te.task_id, te.started_at, te.ended_at FROM time_entries te
        JOIN tasks t ON t.id = te.task_id
