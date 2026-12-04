@@ -6,6 +6,8 @@ import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
 import { ProBadge, ProGate } from "./ProGate.tsx";
+import { getTeamMode, setTeamMode, useFeatures, type TeamMode } from "../features.ts";
+import { PERMISSIONS_EVENT } from "../api.ts";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
@@ -497,6 +499,7 @@ function MembersSection() {
       setMsg({ ok: true, text: `${member.email} can now sign in as ${member.role}.` });
       setFormKey((k) => k + 1); // clears the add form
       await load();
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // team size changed: team features may appear
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     } finally {
@@ -526,6 +529,7 @@ function MembersSection() {
       await api.deleteMember(member.id);
       setMsg({ ok: true, text: `${member.email} was removed. Their tracked time stays in your Timesheet.` });
       await load();
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT));
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     }
@@ -938,6 +942,8 @@ function NotificationsSection() {
 // -------------------------------------------------------------- Appearance
 
 function AppearanceSection() {
+  const { user } = useAuth();
+  const [teamMode, setTeamModeState] = useState<TeamMode>(getTeamMode());
   const [mode, setMode] = useState<ThemeMode>(getThemeMode());
   const [skin, setSkinState] = useState<Skin>(getSkin());
   const skins: { id: Skin; label: string }[] = [
@@ -973,6 +979,31 @@ function AppearanceSection() {
           }}
         />
       </div>
+      {user?.role === "owner" && (
+        <div className="team-mode">
+          <h4>Team features</h4>
+          <Segmented
+            label="Team features"
+            value={teamMode}
+            options={[
+              { id: "auto", label: "Auto" },
+              { id: "show", label: "Always" },
+              { id: "hide", label: "Off" },
+            ]}
+            onChange={(id) => {
+              setTeamModeState(id);
+              setTeamMode(id);
+            }}
+          />
+          <p className="muted small">
+            {teamMode === "auto"
+              ? "Shown once someone else joins your account; working alone keeps the interface simple."
+              : teamMode === "show"
+                ? "Always shown, even while you work alone."
+                : "Hidden while you work alone, Members included. Nothing is deleted or locked; switch back any time."}
+          </p>
+        </div>
+      )}
       <details className="display-info">
         <summary className="muted">Display info</summary>
         <DisplayInfo />
@@ -1030,10 +1061,11 @@ const SOURCE_URL = "https://github.com/Naykitin/task-manager";
 export function Settings() {
   const { user } = useAuth();
   const perms = usePerms();
+  const features = useFeatures();
   const [section, setSection] = useState<Section>("account");
-  // Members is owner-only; a member never sees the tab.
+  // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
   const sections = SECTIONS.filter((s) => {
-    if (s.id === "members") return user?.role === "owner";
+    if (s.id === "members") return features.membersTab;
     // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
     if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
     return true;

@@ -97,6 +97,10 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
     account_email: row.account_id ? row.owner_email : null,
     can_see_money: who.seesMoney,
     plan: who.plan,
+    team_size:
+      1 +
+      ((await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE account_id = ?").bind(who.accountId).first<{ n: number }>())
+        ?.n ?? 0),
   };
   if (!row.onboarded_at) user.onboarding_pending = true;
   const pending = await pendingTerms(env, row.id);

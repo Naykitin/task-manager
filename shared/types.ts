@@ -17,6 +17,8 @@ export interface User {
   can_see_money: boolean;
   /** The account's plan (worker/plan.ts). Members and viewers use the owner's. */
   plan: "free" | "pro" | "team";
+  /** Logins in the account, the owner included (1 = working alone). Shows team features (src/features.ts). */
+  team_size: number;
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
   /** Members and viewers with scope "selected": the client ids they may see. */

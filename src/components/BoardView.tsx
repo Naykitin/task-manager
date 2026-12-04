@@ -22,6 +22,7 @@ import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts
 import { api, ApiError } from "../api.ts";
 import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
 import { PRO_NOTE } from "./ProGate.tsx";
+import { useFeatures } from "../features.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
@@ -85,6 +86,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [busy, setBusy] = useState(false);
   const perms = usePerms();
   const { canEdit, canDeleteBoard, canVoice, isOwner } = perms;
+  const features = useFeatures();
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -768,10 +770,16 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                               ? setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency))
                               : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
                         },
-                        {
-                          label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
-                          onSelect: () => void onTogglePrivate(),
-                        },
+                        // Private only means something with other people around; an already
+                        // private board can always be made shared again.
+                        ...(features.team || currentBoard.private === 1
+                          ? [
+                              {
+                                label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
+                                onSelect: () => void onTogglePrivate(),
+                              },
+                            ]
+                          : []),
                       ]
                     : []),
                   ...(canDeleteBoard
