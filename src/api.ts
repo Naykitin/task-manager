@@ -1,4 +1,5 @@
 import type {
+  Person,
   AccountMember,
   ApplyNewTaskInput,
   Board,
@@ -228,12 +229,12 @@ export const api = {
     request<PomodoroState>(`/api/pomodoro/${action}`, { method: "POST", body: "{}" }),
 
   // ---- Tasks ----
-  createTask: (column_id: string, title: string, description?: string) =>
+  createTask: (column_id: string, title: string, description?: string, assignee_id?: string | null) =>
     request<{ task: Task }>("/api/tasks", {
       method: "POST",
-      body: JSON.stringify({ column_id, title, description }),
+      body: JSON.stringify({ column_id, title, description, assignee_id }),
     }),
-  updateTask: (id: string, patch: { title?: string; description?: string }) =>
+  updateTask: (id: string, patch: { title?: string; description?: string; assignee_id?: string | null }) =>
     request<{ task: Task }>(`/api/tasks/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -351,6 +352,8 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  people: (boardId?: string) =>
+    request<{ people: Person[] }>(`/api/account/people${boardId ? `?board_id=${encodeURIComponent(boardId)}` : ""}`),
   createMember: (input: MemberInput & { email: string; password: string }) =>
     request<{ member: AccountMember }>("/api/account/members", {
       method: "POST",

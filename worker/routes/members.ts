@@ -287,6 +287,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     ).bind(memberId),
     env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
     env.DB.prepare("UPDATE pomodoro_done SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
+    env.DB.prepare("UPDATE tasks SET assignee_id = NULL WHERE assignee_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM api_keys WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?").bind(memberId),

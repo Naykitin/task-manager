@@ -252,7 +252,7 @@ export async function getBoard(
   // Tasks for the whole board, each with summed completed time.
   const tasks = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
-            t.created_at, t.updated_at, t.source, t.origin_voice_note_id,
+            t.created_at, t.updated_at, t.source, t.origin_voice_note_id, t.assignee_id,
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
             (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id) AS pomodoro_count
        FROM tasks t

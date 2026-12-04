@@ -26,6 +26,8 @@ import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
+import { listPeople } from "./lib/assignee.ts";
+import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
 const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
@@ -299,6 +301,12 @@ async function authedRoute(
   if (a === "account" && b === "members" && c && !d) {
     if (method === "PATCH") return members.updateMember(req, c, who, env);
     if (method === "DELETE") return members.deleteMember(c, who, env);
+  }
+  if (a === "account" && b === "people" && !c && method === "GET") {
+    // Everyone in the caller's account, for assignee pickers and card initials.
+    const boardId = url.searchParams.get("board_id");
+    if (boardId) await assertBoardVisible(env, who, boardId);
+    return json({ people: await listPeople(env, who, boardId) });
   }
   if (a === "account" && b === "onboarding" && !c && method === "POST") {
     return authRoutes.finishOnboarding(actorId, env);

@@ -3553,3 +3553,54 @@ select {
     justify-content: center;
   }
 }
+
+/* ---- Assignees (team features) ---- */
+.card-assignee {
+  margin-left: auto;
+  display: inline-flex;
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #1a1d24;
+  user-select: none;
+}
+.avatar-sm {
+  width: 26px;
+  height: 26px;
+  font-size: 10.5px;
+}
+.avatar-md {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+/* Six soft tones that read on both themes (dark text on a light fill). */
+.avatar-a { background: #f6c89f; }
+.avatar-b { background: #b9c8ff; }
+.avatar-c { background: #a8e3cd; }
+.avatar-d { background: #f3b8c7; }
+.avatar-e { background: #e6d79a; }
+.avatar-f { background: #cdbcf2; }
+/* "My tasks": the rest of the board steps back. */
+.card.not-mine {
+  opacity: 0.38;
+  transition: opacity 0.2s;
+}
+.card.not-mine:hover,
+.card.not-mine:focus-within {
+  opacity: 0.85;
+}
+.mine-toggle.on {
+  background: var(--solid);
+  border-color: var(--solid);
+  color: var(--solid-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.not-mine { transition: none; }
+}

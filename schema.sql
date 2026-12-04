@@ -110,9 +110,12 @@ CREATE TABLE IF NOT EXISTS tasks (
   created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   source               TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'ai_voice')),
-  origin_voice_note_id TEXT REFERENCES voice_notes(id) ON DELETE SET NULL
+  origin_voice_note_id TEXT REFERENCES voice_notes(id) ON DELETE SET NULL,
+  -- Owner or member of the account who can see the board (migrations/0021_task_assignee.sql)
+  assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_column ON tasks(column_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
 
 -- Relations between tasks (blocks / related / duplicate), surfaced on task
 -- cards. Populated manually or via the voice-note apply step.

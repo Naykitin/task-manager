@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import type { Task } from "../../shared/types.ts";
+import type { Person, Task } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
@@ -11,13 +11,15 @@ interface Props {
   initial?: Task;
   onCancel: () => void;
   /** `steps` is only used when creating; in edit mode steps save immediately. */
-  onSubmit: (values: { title: string; description: string; steps: string[] }) => Promise<void>;
+  onSubmit: (values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) => Promise<void>;
   /** Called after a step was added/changed/removed on an existing task. */
   onChecklistChanged?: () => void;
   /** View mode (viewers): nothing can be changed. */
   readOnly?: boolean;
   onNavigateToTask?: (taskId: string) => void;
   onTimeLog?: (task: Task) => void;
+  /** People of the account (team features on); empty = no assignee field. */
+  people?: Person[];
 }
 
 export function TaskModal({
@@ -29,7 +31,10 @@ export function TaskModal({
   readOnly = false,
   onNavigateToTask,
   onTimeLog,
+  people = [],
 }: Props) {
+  const [assignee, setAssignee] = useState<string>(initial?.assignee_id ?? "");
+  const assigneePerson = people.find((p) => p.id === initial?.assignee_id);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [busy, setBusy] = useState(false);
@@ -102,6 +107,7 @@ export function TaskModal({
         title: title.trim(),
         description: description.trim(),
         steps: taskId ? [] : steps.map((s) => s.text),
+        ...(people.length > 0 && assignee !== (initial?.assignee_id ?? "") ? { assignee_id: assignee || null } : {}),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
@@ -116,6 +122,7 @@ export function TaskModal({
       <Modal title="Task" onClose={onCancel}>
         <div className="task-view">
           <h4 className="task-view-title">{task.title}</h4>
+          {assigneePerson && <p className="muted small">Assigned to {assigneePerson.email}</p>}
           {task.description ? (
             <p className="task-view-desc">{task.description}</p>
           ) : (
@@ -200,6 +207,22 @@ export function TaskModal({
             onChange={(e) => setDescription(e.target.value)}
           />
         </label>
+        {people.length > 0 && (
+          <label className="field">
+            <span>Assignee</span>
+            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
+              <option value="">Nobody</option>
+              {people
+                .filter((p) => p.assignable || p.id === initial?.assignee_id)
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.email}
+                    {p.role === "owner" ? " (owner)" : ""}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         <ChecklistEditor items={steps} {...stepOps} />
         {error && <div className="auth-error">{error}</div>}
         <div className="modal-actions">

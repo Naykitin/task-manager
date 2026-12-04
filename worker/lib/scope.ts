@@ -61,6 +61,9 @@ export async function taskInScope(env: Env, userId: string, taskId: string): Pro
  * not keep ticking on something hidden from them. Stops every such timer in the
  * account (or only `onlyUserId`'s) and drops their Pomodoro session, like
  * removing a member does. Time entries stay, they just end.
+ *
+ * For the same reason it unassigns tasks from people who can no longer see
+ * them, or who became viewers (a viewer cannot work on a task).
  */
 export async function stopTimersOutsideScope(
   env: Env,
@@ -99,6 +102,17 @@ export async function stopTimersOutsideScope(
             JOIN boards b ON b.id = c.board_id
             JOIN users u ON u.id = pomodoro_sessions.user_id
            WHERE t.id = pomodoro_sessions.task_id AND ${HIDDEN})`,
+  )
+    .bind(...binds)
+    .run();
+  await env.DB.prepare(
+    `UPDATE tasks SET assignee_id = NULL
+      WHERE assignee_id IN (SELECT u.id FROM users u WHERE u.account_id = ?1 ${onlyUserId ? "AND u.id = ?2" : ""})
+        AND EXISTS (
+          SELECT 1 FROM columns c
+            JOIN boards b ON b.id = c.board_id
+            JOIN users u ON u.id = tasks.assignee_id
+           WHERE c.id = tasks.column_id AND (u.role IS NOT 'member' OR ${HIDDEN}))`,
   )
     .bind(...binds)
     .run();
