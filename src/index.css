@@ -3246,3 +3246,165 @@ input[type="datetime-local"] {
   to { transform: translateY(3px); }
 }
 
+/* ---- Pomodoro chip in the top bar (desktop and tablet) ---- */
+.pomo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 3px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+}
+.pomo-chip.focus {
+  border-color: rgba(var(--live-rgb), 0.45);
+  background: rgba(var(--live-rgb), 0.1);
+}
+.pomo-chip.break {
+  border-color: rgba(47, 191, 143, 0.45);
+  background: rgba(47, 191, 143, 0.1);
+}
+.pomo-chip.idle {
+  border-color: var(--border);
+  background: var(--bg-elev);
+}
+.pomo-chip-main {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.pomo-chip-main:hover {
+  background: rgba(127, 127, 127, 0.1);
+}
+.pomo-chip-time {
+  font-family: var(--mono);
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pomo-chip.focus:not(.idle) .pomo-chip-time {
+  color: var(--live);
+}
+.pomo-chip.break:not(.idle) .pomo-chip-time {
+  color: var(--emerald);
+}
+:root[data-theme="light"] .pomo-chip.break:not(.idle) .pomo-chip-time {
+  color: #0b6b4d;
+}
+.pomo-chip-task {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 1.2;
+}
+/* Progress: a ring around the play/pause button, filling clockwise from the top. */
+.pomo-chip-ring {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.pomo-chip-ring > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.pomo-ring-track,
+.pomo-ring-bar {
+  fill: none;
+  stroke-width: 2.5;
+}
+.pomo-ring-track {
+  stroke: rgba(127, 127, 127, 0.22);
+}
+.pomo-ring-bar {
+  stroke: var(--text-faint);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 1s linear;
+}
+.pomo-chip.focus:not(.idle) .pomo-ring-bar { stroke: var(--live); }
+.pomo-chip.break:not(.idle) .pomo-ring-bar { stroke: var(--emerald); }
+@media (prefers-reduced-motion: reduce) {
+  .pomo-ring-bar { transition: none; }
+}
+.pomo-chip-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--solid);
+  color: var(--solid-text);
+  line-height: 0;
+  cursor: pointer;
+}
+.pomo-chip-btn:hover { filter: brightness(1.08); }
+.pomo-chip-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+/* Little room (tablet, narrow window): time only. */
+@media (max-width: 1100px) {
+  .pomo-chip-task { display: none; }
+  .user-email { display: none; }
+}
+.pomo-panel {
+  width: 300px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pomo-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pomo-panel-text {
+  display: flex;
+  flex-direction: column;
+}
+.pomo-panel-phase {
+  font-family: var(--display);
+  font-size: 15px;
+}
+.pomo-panel-time {
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.pomo-panel-task {
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pomo-panel-cycle {
+  font-size: 13px;
+}
+.pomo-panel .pomo-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
