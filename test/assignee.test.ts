@@ -89,6 +89,20 @@ describe("assigning", () => {
     expect((await api(`/api/tasks/search?assignee=${"x".repeat(101)}`, { as: A.owner })).status).toBe(400);
   });
 
+  it("MCP create_task takes steps, and a bad step creates nothing", async () => {
+    const key = await createApiKey(A.owner);
+    const r = await callTool(key, "create_task", { title: "with steps", board_id: A.boardId, steps: ["one", "two"] });
+    expect(r.isError, r.text).toBe(false);
+    const task = JSON.parse(r.text).task;
+    expect(task.checklist.map((i: { text: string }) => i.text)).toEqual(["one", "two"]);
+
+    const count = async () =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE title = 'bad steps'").first<{ n: number }>())?.n;
+    const bad = await callTool(key, "create_task", { title: "bad steps", board_id: A.boardId, steps: ["ok", ""] });
+    expect(bad.isError).toBe(true);
+    expect(await count()).toBe(0);
+  });
+
   it("MCP assigns by email and by me, and lists people", async () => {
     const key = await createApiKey(A.owner);
     const r = await callTool(key, "update_task", { task_id: A.otherTaskId, assignee: "asg-member@example.test" });
