@@ -94,7 +94,7 @@ export async function createTask(
     originVoiceNoteId: null,
   }).run();
   // Assignee and author of the last change (shown in an edit conflict).
-  await env.DB.prepare("UPDATE tasks SET assignee_id = ?, updated_by = ? WHERE id = ?")
+  await env.DB.prepare("UPDATE tasks SET assignee_id = ?, updated_by = (SELECT id FROM users WHERE id = ?) WHERE id = ?")
     .bind(assignee, who.actorId, id)
     .run();
 
@@ -200,7 +200,9 @@ export async function updateTask(
     const sets = [...writes.keys()].map((f) => `${f} = ?`);
     const guards = [...writes.keys()].map((f) => `${f} IS ?`);
     const res = await env.DB.prepare(
-      `UPDATE tasks SET ${sets.join(", ")}, updated_at = ?, updated_by = ?
+      // updated_by through users: a login removed while this request was in flight
+      // leaves NULL, not a dangling id.
+      `UPDATE tasks SET ${sets.join(", ")}, updated_at = ?, updated_by = (SELECT id FROM users WHERE id = ?)
         WHERE id = ? AND ${guards.join(" AND ")}`,
     )
       .bind(
