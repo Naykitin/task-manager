@@ -8,7 +8,7 @@ import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
 import { TimeView } from "./components/TimeView.tsx";
-import { PomodoroBar } from "./components/PomodoroBar.tsx";
+import { PomodoroChip } from "./components/PomodoroChip.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
@@ -83,6 +83,7 @@ export function App() {
               ]}
               onChange={setView}
             />
+            <PomodoroChip />
             <div className="topbar-right">
               <button
                 className={view === "settings" ? "icon-btn gear active" : "icon-btn gear"}
@@ -100,8 +101,6 @@ export function App() {
               </button>
             </div>
           </header>
-
-          <PomodoroBar />
         </>
       )}
 

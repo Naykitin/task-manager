@@ -4,6 +4,7 @@ import { api, type AppSettings, type DeletionSummary, type MemberInput } from ".
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
@@ -40,6 +41,20 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "data", label: "Data" },
   { id: "integrations", label: "Integrations" },
 ];
+
+// The raccoon under the section list takes a pose that fits the section.
+const SECTION_POSE: Record<Section, RaccoonPose> = {
+  account: "tools",
+  members: "celebrate",
+  ai: "laptop",
+  time: "clock",
+  pomodoro: "focus",
+  notifications: "alarm",
+  clients: "jar",
+  appearance: "sit",
+  data: "box",
+  integrations: "peek",
+};
 
 function useSettings() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -1016,16 +1031,19 @@ export function Settings() {
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (
     <div className="settings">
-      <Segmented
-        kind="nav"
-        bare
-        label="Settings sections"
-        className="settings-nav"
-        itemClassName="settings-tab"
-        value={current}
-        options={sections}
-        onChange={setSection}
-      />
+      <div className="settings-side">
+        <Segmented
+          kind="nav"
+          bare
+          label="Settings sections"
+          className="settings-nav"
+          itemClassName="settings-tab"
+          value={current}
+          options={sections}
+          onChange={setSection}
+        />
+        <Raccoon pose={SECTION_POSE[current]} size={132} className="settings-raccoon" />
+      </div>
       <div className="settings-body">
         {current === "account" && (
           <>
