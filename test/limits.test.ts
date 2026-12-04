@@ -39,14 +39,16 @@ describe("voice note audio_url", () => {
 });
 
 describe("REST writes per login", () => {
-  it("are limited to 120 a minute; reads are not", async () => {
+  it("are limited per login; reads are not, nor are other logins", async () => {
     const A = await seedAccount("limits-rate");
-    const results = [];
-    for (let i = 0; i < 130; i++) {
-      results.push((await api(`/api/tasks/${A.taskId}`, { method: "PATCH", as: A.owner, body: { title: `t${i}` } })).status);
-    }
-    expect(results).toContain(429);
-    expect(results.filter((s) => s === 200).length).toBeLessThanOrEqual(120);
+    const B = await seedAccount("limits-rate-other");
+    // Use up this login's budget at once (the window is a minute; 130 slow requests
+    // could straddle its end), then one more write must be refused.
+    const limiter = (env as unknown as { MCP_LIMITER: RateLimit }).MCP_LIMITER;
+    for (let i = 0; i < 125; i++) await limiter.limit({ key: `write:${A.owner.id}` });
+    const r = await api(`/api/tasks/${A.taskId}`, { method: "PATCH", as: A.owner, body: { title: "one more" } });
+    expect(r.status).toBe(429);
     expect((await api("/api/boards", { as: A.owner })).status).toBe(200);
+    expect((await api(`/api/tasks/${B.taskId}`, { method: "PATCH", as: B.owner, body: { title: "other login" } })).status).toBe(200);
   });
 });
