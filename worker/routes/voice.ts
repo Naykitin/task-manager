@@ -269,7 +269,11 @@ export async function applyVoiceNote(
   if (!Array.isArray(body.new_tasks) || body.new_tasks.length === 0) {
     throw new HttpError(400, "new_tasks must be a non-empty array");
   }
-  const newTasks = body.new_tasks.map(validateApplyNewTask);
+  // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
+  // The same list is checked below and written further down, so nothing unchecked is written.
+  const newTasks = body.new_tasks
+    .map(validateApplyNewTask)
+    .map((t) => ({ ...t, links: hasFeature(who, "links") ? (t.links ?? []) : [] }));
 
   // Verify ownership of every target column, resolve which board each one
   // belongs to, and — critically — verify every linked existing task
@@ -283,8 +287,7 @@ export async function applyVoiceNote(
   }
   for (const t of newTasks) {
     const targetBoardId = boardIdByColumn.get(t.column_id)!;
-    // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
-    for (const link of hasFeature(who, "links") ? (t.links ?? []) : []) {
+    for (const link of t.links) {
       const linkedTaskBoardId = await getTaskBoardId(env, who, link.task_id);
       if (linkedTaskBoardId !== targetBoardId) {
         throw new HttpError(
@@ -328,12 +331,13 @@ export async function applyVoiceNote(
       }),
     );
 
-    for (const link of t.links ?? []) {
+    for (const link of t.links) {
       const [fromTaskId, toTaskId] =
         link.direction === "that_blocks_this" ? [link.task_id, id] : [id, link.task_id];
       stmts.push(
         env.DB.prepare(
-          "INSERT INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
+          // OR IGNORE: the same link proposed twice is one link, not a 500.
+          "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
         ).bind(newId(), fromTaskId, toTaskId, link.relation_type),
       );
     }

@@ -174,7 +174,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
   } catch (e) {
     // The same email registered at the same moment (double submit): the unique index
     // refused the whole batch, nothing was written.
-    if (isUniqueViolation(e)) throw new HttpError(409, "An account with that email already exists");
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
     throw e;
   }
 

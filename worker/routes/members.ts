@@ -158,7 +158,7 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     ]);
   } catch (e) {
     // The same email added at the same moment: the unique index refused the batch.
-    if (isUniqueViolation(e)) throw new HttpError(409, "An account with that email already exists");
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
     throw e;
   }
 

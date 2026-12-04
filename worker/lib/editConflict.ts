@@ -21,11 +21,17 @@ export interface FieldWrite {
   values: readonly unknown[];
   /** The values the editor started from, in stored form; undefined = no check. */
   base?: readonly unknown[];
+  /**
+   * Extra WHERE condition added only when this field is written (e.g. "no other client
+   * has this name"), so the rule holds in the same statement as the write. When it
+   * fails, casUpdate answers { ok: false, conflicts: [] , guard: field }.
+   */
+  guard?: { sql: string; binds: unknown[] };
 }
 
 export type CasResult =
   | { ok: true; wrote: boolean }
-  | { ok: false; conflicts: string[]; current: Record<string, unknown> };
+  | { ok: false; conflicts: string[]; current: Record<string, unknown>; guard?: string };
 
 export interface CasOptions {
   /** Table name: a literal from the caller. */
@@ -74,17 +80,29 @@ export async function casUpdate(env: Env, o: CasOptions): Promise<CasResult> {
     const cols = toWrite.flatMap((w) => w.cols);
     const sets = cols.map((c) => `${c} = ?`);
     if (o.extraSets) sets.push(o.extraSets.sql);
+    const guards = toWrite.filter((w) => w.guard);
     const res = await env.DB.prepare(
-      `UPDATE ${o.table} SET ${sets.join(", ")} WHERE id = ? AND ${cols.map((c) => `${c} IS ?`).join(" AND ")}`,
+      `UPDATE ${o.table} SET ${sets.join(", ")} WHERE id = ? AND ${[
+        ...cols.map((c) => `${c} IS ?`),
+        ...guards.map((w) => `(${w.guard!.sql})`),
+      ].join(" AND ")}`,
     )
       .bind(
         ...toWrite.flatMap((w) => w.values),
         ...(o.extraSets?.binds ?? []),
         o.id,
         ...cols.map((c) => current[c]),
+        ...guards.flatMap((w) => w.guard!.binds),
       )
       .run();
     if (res.meta.changes) return { ok: true, wrote: true };
+    // A failed guard is not a lost race: retrying would fail the same way.
+    for (const w of guards) {
+      const ok = await env.DB.prepare(`SELECT 1 FROM ${o.table} WHERE id = ? AND (${w.guard!.sql})`)
+        .bind(o.id, ...w.guard!.binds)
+        .first();
+      if (!ok) return { ok: false, conflicts: [], current, guard: w.field };
+    }
   }
   return { ok: false, conflicts: [], current: {} };
 }

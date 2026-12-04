@@ -63,7 +63,11 @@ export function requireString(
   return trimmed;
 }
 
-/** D1 surfaces SQLite's constraint errors only as text. */
-export function isUniqueViolation(e: unknown): boolean {
-  return e instanceof Error && /UNIQUE constraint failed/i.test(e.message);
+/**
+ * D1 surfaces SQLite's constraint errors only as text. `column` ("users.email") narrows
+ * it to one constraint, so another unique index in the same batch is not misreported.
+ */
+export function isUniqueViolation(e: unknown, column?: string): boolean {
+  if (!(e instanceof Error) || !/UNIQUE constraint failed/i.test(e.message)) return false;
+  return !column || e.message.includes(column);
 }

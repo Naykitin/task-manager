@@ -136,3 +136,41 @@ describe("OAuth refresh token used twice at once", () => {
     for (const r of rs) expect([200, 400]).toContain(r.status);
   });
 });
+
+describe("renaming a client to a taken name", () => {
+  it("the name rule holds inside the UPDATE itself (not only in the check before it)", async () => {
+    const { casUpdate } = await import("../worker/lib/editConflict.ts");
+    const owner = await register("race-rename@example.test");
+    const a = (await ok("/api/clients", { method: "POST", as: owner, body: { name: "Rename A" } })).client.id;
+    await ok("/api/clients", { method: "POST", as: owner, body: { name: "Rename B" } });
+    // What a request that passed the check just before the other rename landed would run.
+    const r = await casUpdate(env as never, {
+      table: "clients",
+      id: a,
+      writes: [
+        {
+          field: "name",
+          cols: ["name"],
+          values: ["rename b"],
+          guard: {
+            sql: "NOT EXISTS (SELECT 1 FROM clients d WHERE d.user_id = ? AND lower(d.name) = lower(?) AND d.id <> ?)",
+            binds: [owner.id, "rename b", a],
+          },
+        },
+      ],
+    });
+    expect(r).toMatchObject({ ok: false, guard: "name" });
+    const n = await env.DB.prepare("SELECT COUNT(*) n FROM clients WHERE user_id = ? AND lower(name) = 'rename b'")
+      .bind(owner.id)
+      .first<{ n: number }>();
+    expect(n?.n).toBe(1);
+  });
+
+  it("over the API it answers 409", async () => {
+    const owner = await register("race-rename-api@example.test");
+    const a = (await ok("/api/clients", { method: "POST", as: owner, body: { name: "Api A" } })).client.id;
+    await ok("/api/clients", { method: "POST", as: owner, body: { name: "Api B" } });
+    const r = await api(`/api/clients/${a}`, { method: "PATCH", as: owner, body: { name: "API B" } });
+    expect(r.status).toBe(409);
+  });
+});

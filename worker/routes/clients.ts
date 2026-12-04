@@ -169,7 +169,17 @@ export async function updateClient(
         .first();
       if (dup) throw new HttpError(409, "A client with this name already exists");
     }
-    writes.push({ field: "name", cols: ["name"], values: [name], base: nameBase });
+    writes.push({
+      field: "name",
+      cols: ["name"],
+      values: [name],
+      base: nameBase,
+      // Also in the UPDATE itself: two renames to one name at the same moment.
+      guard: {
+        sql: "NOT EXISTS (SELECT 1 FROM clients d WHERE d.user_id = ? AND lower(d.name) = lower(?) AND d.id <> ?)",
+        binds: [userId, name, clientId],
+      },
+    });
   }
   if (body.color !== undefined) {
     writes.push({ field: "color", cols: ["color"], values: [parseColor(body.color)], base: baseFor("color", (v) => [parseColor(v)]) });
@@ -207,6 +217,7 @@ export async function updateClient(
     normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
   });
   if (!r.ok) {
+    if (r.guard === "name") throw new HttpError(409, "A client with this name already exists");
     return json(conflictBody(r.conflicts, { client: await getOne(env, who, clientId) }), { status: 409 });
   }
   return json({ client: await getOne(env, who, clientId) });
