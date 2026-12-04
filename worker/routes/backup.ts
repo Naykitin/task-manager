@@ -254,9 +254,10 @@ export async function importTimeEntriesCsv(
   )
     .bind(...vis.binds)
     .all<{ id: string; title: string; column_id: string; board_id: string }>();
-  // Duplicates are detected among the entries the importer can see; entry ids
-  // are unique across the whole account, so a colliding id (maybe on a hidden
-  // board) just gets a fresh one instead of being reported as a duplicate.
+  // Duplicates are detected among the entries the importer can see (by entry_id
+  // or by task + start + end). The file's entry_id is never stored: every
+  // imported entry gets a new id, so dedupe by id holds only for a backup of
+  // this same account.
   const entryRows = await env.DB.prepare(
     `SELECT te.id, te.task_id, te.started_at, te.ended_at FROM time_entries te
        JOIN tasks t ON t.id = te.task_id
@@ -266,15 +267,6 @@ export async function importTimeEntriesCsv(
   )
     .bind(...vis.binds)
     .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
-  const allIds = await env.DB.prepare(
-    `SELECT te.id FROM time_entries te
-       JOIN tasks t ON t.id = te.task_id
-       JOIN columns c ON c.id = t.column_id
-       JOIN boards b ON b.id = c.board_id
-      WHERE b.user_id = ?`,
-  )
-    .bind(userId)
-    .all<{ id: string }>();
 
   const norm = (s: string) => s.trim().toLowerCase();
   const boardByName = new Map(boardRows.results.map((b) => [norm(b.name), b.id]));
@@ -298,7 +290,6 @@ export async function importTimeEntriesCsv(
 
   const seen = new Set<string>();
   const seenIds = new Set(entryRows.results.map((e) => e.id));
-  const takenIds = new Set(allIds.results.map((e) => e.id));
   for (const e of entryRows.results) {
     if (e.ended_at) {
       seen.add(
@@ -387,10 +378,12 @@ export async function importTimeEntriesCsv(
       continue;
     }
     seen.add(k);
-    // Keep the original id when it is free, so a restore round-trips exactly.
-    const entryId = e.entryId && !takenIds.has(e.entryId) ? e.entryId : newId();
-    seenIds.add(entryId);
-    takenIds.add(entryId);
+    // Always a new id: the file's entry_id only tells a duplicate of an entry already in
+    // this account (skipped above). Reusing it would fail on an id held by another
+    // account, and checking the whole database for it would tell the importer whether
+    // that id exists somewhere.
+    const entryId = newId();
+    if (e.entryId) seenIds.add(e.entryId);
     const duration = Math.max(
       0,
       Math.round((new Date(e.endedAt).getTime() - new Date(e.startedAt).getTime()) / 1000),

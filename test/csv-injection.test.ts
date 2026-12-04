@@ -1,6 +1,7 @@
 // CSV formula injection (CWE-1236): names written by a member, an AI agent or an import
 // must not run as formulas when the owner opens the timesheet or backup CSV in a
 // spreadsheet. The `'` prefix must survive an export -> import round trip unchanged.
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { csvCell, fromCsvCell } from "../worker/lib/csv.ts";
 import { parseCsv } from "../worker/routes/backup.ts";
@@ -101,11 +102,10 @@ describe("CSV exports", () => {
 
     // Round trip: import the backup into a fresh account; the names come back as written
     // (the column is not: a new board gets the default columns).
-    // Without entry_id: keeping an id that another account already holds is a separate
-    // issue (see private/security-and-concurrency-plan.md).
+    // With the original entry_ids, which belong to the first account: the import gives
+    // the entries new ids instead of failing on them.
     const other = await register("csv-injection-import@example.test");
-    const csv = backup.text.replace(/^[^,\n]*,/gm, ",").replace(/^,/, "entry_id,");
-    const res = await ok("/api/time-entries/import", { method: "POST", as: other, body: { csv } });
+    const res = await ok("/api/time-entries/import", { method: "POST", as: other, body: { csv: backup.text } });
     expect(res.imported).toBe(2);
     const boards = (await ok("/api/boards", { as: other })).boards as { id: string; name: string }[];
     const restored = boards.find((b) => b.name === NASTY.board);
@@ -113,6 +113,19 @@ describe("CSV exports", () => {
     const full = await ok(`/api/boards/${restored!.id}`, { as: other });
     expect(JSON.stringify(full)).toContain(JSON.stringify(NASTY.task));
     expect(JSON.stringify(full)).toContain(JSON.stringify(SEMICOLON));
+
+    // None of the first account's ids was reused.
+    const ids = parseCsv(backup.text).slice(1).map((r) => r[0]).filter(Boolean);
+    const reused = await env.DB.prepare(
+      `SELECT COUNT(*) n FROM time_entries WHERE user_id = ? AND id IN (${ids.map(() => "?").join(",")})`,
+    )
+      .bind(other.id, ...ids)
+      .first<{ n: number }>();
+    expect(reused?.n).toBe(0);
+
+    // Importing the same file again creates nothing new.
+    const again = await ok("/api/time-entries/import", { method: "POST", as: other, body: { csv: backup.text } });
+    expect(again.imported).toBe(0);
 
     // The timesheet export (with its TOTAL and AMOUNT rows) imports without problems.
     const third = await register("csv-injection-timesheet@example.test");
