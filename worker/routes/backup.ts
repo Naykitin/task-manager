@@ -4,6 +4,7 @@ import type { Identity } from "../auth.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
 import { FREE_BOARD_LIMIT, hasFeature } from "../plan.ts";
 import { HttpError, json, newId, readJson } from "../util.ts";
+import { csvCell, fromCsvCell } from "../lib/csv.ts";
 
 // ---------------------------------------------------------------------------
 // Time-entry backup: full CSV export and a safe, idempotent CSV import.
@@ -22,11 +23,6 @@ import { HttpError, json, newId, readJson } from "../util.ts";
 const MAX_CSV_BYTES = 2_000_000;
 const MAX_ROWS = 20_000;
 const CHUNK = 50;
-
-function csvEscape(value: string): string {
-  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}
 
 /**
  * GET /api/time-entries/export - every completed entry on the boards the
@@ -65,9 +61,9 @@ export async function exportTimeEntriesCsv(
     lines.push(
       [
         r.id,
-        csvEscape(r.board),
-        csvEscape(r.col),
-        csvEscape(r.task),
+        csvCell(r.board),
+        csvCell(r.col),
+        csvCell(r.task),
         r.started_at,
         r.ended_at,
         String(r.duration_seconds ?? 0),
@@ -192,7 +188,7 @@ export async function importTimeEntriesCsv(
   for (let i = 1; i < table.length; i++) {
     const r = table[i];
     const line = i + 1;
-    const get = (name: string) => (col(name) >= 0 ? (r[col(name)] ?? "").trim() : "");
+    const get = (name: string) => (col(name) >= 0 ? fromCsvCell((r[col(name)] ?? "").trim()) : "");
     const board = get("board");
     const task = get("task");
     if (isTimesheet && /^total$/i.test(get("date"))) continue; // summary row
