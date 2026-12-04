@@ -26,7 +26,12 @@ import { allow, clientIp } from "./ratelimit.ts";
 const CODE_TTL_MS = 10 * 60_000;
 const ACCESS_TTL_S = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 3600_000;
-const MAX_CLIENTS = 500;
+// Dynamic registration is open (MCP clients register themselves), so the table is capped.
+// When it is full, only a client nobody uses (no live token, no pending code) may be
+// evicted; a connected app is never removed to make room (registration answers 503).
+const MAX_CLIENTS = 5000;
+/** Apps one login may have connected at once: keeps self-approved clients from filling the table. */
+const MAX_GRANTS_PER_USER = 20;
 const REQUEST_AUD = "oauth-authorize";
 
 const CORS: Record<string, string> = {
@@ -160,27 +165,25 @@ async function register(req: Request, env: Env): Promise<Response> {
 
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_clients").first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_CLIENTS) {
-    // Evict oldest client without active tokens to prevent DoS
-    const oldestInactive = await env.DB.prepare(
+    const now = new Date().toISOString();
+    const unused = await env.DB.prepare(
       `SELECT c.client_id FROM oauth_clients c
-        WHERE NOT EXISTS (
-          SELECT 1 FROM oauth_tokens t
-           WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.refresh_expires_at > ?
-        )
+        WHERE NOT EXISTS (SELECT 1 FROM oauth_tokens t
+                           WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1)
+          AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_id = c.client_id AND k.expires_at > ?1)
         ORDER BY c.created_at ASC LIMIT 1`,
     )
-      .bind(new Date().toISOString())
+      .bind(now)
       .first<{ client_id: string }>();
-
-    const targetId = oldestInactive?.client_id;
-    if (targetId) {
-      await env.DB.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(targetId).run();
-    } else {
-      // If all have active tokens, evict the oldest created client
-      await env.DB.prepare(
-        "DELETE FROM oauth_clients WHERE client_id IN (SELECT client_id FROM oauth_clients ORDER BY created_at ASC LIMIT 1)",
-      ).run();
+    if (!unused) {
+      return oauthJson({ error: "temporarily_unavailable", error_description: "Registration is temporarily unavailable" }, 503);
     }
+    // D1 does not reliably cascade: its dead tokens and expired codes go with it.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM oauth_tokens WHERE client_id = ?").bind(unused.client_id),
+      env.DB.prepare("DELETE FROM oauth_codes WHERE client_id = ?").bind(unused.client_id),
+      env.DB.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(unused.client_id),
+    ]);
   }
 
   const clientId = newId();
@@ -481,6 +484,18 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   // No new MCP access before the login has accepted the current Terms.
   if (await pendingTerms(env, userId)) {
     return rerender("Open the app and accept the Terms of Service first, then try again.");
+  }
+
+  // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already
+  // connected is always fine.
+  const connected = await env.DB.prepare(
+    `SELECT COUNT(DISTINCT client_id) AS n FROM oauth_tokens
+      WHERE user_id = ? AND client_id <> ? AND revoked_at IS NULL AND refresh_expires_at > ?`,
+  )
+    .bind(userId, client.client_id, new Date().toISOString())
+    .first<{ n: number }>();
+  if ((connected?.n ?? 0) >= MAX_GRANTS_PER_USER) {
+    return rerender(`You have ${MAX_GRANTS_PER_USER} apps connected. Disconnect one in Settings > Integrations, then try again.`);
   }
 
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");

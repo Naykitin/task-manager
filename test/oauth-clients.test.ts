@@ -1,0 +1,100 @@
+// Dynamic OAuth client registration is open, so the client table is capped. A full table
+// must never cost anyone a connected app: only a client nobody uses may be evicted, and
+// with none left registration answers 503. One login can connect a limited number of apps,
+// so self-approved clients cannot make the whole table "in use".
+import { env, exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { api, BASE, register } from "./helpers.ts";
+
+const CAP = 5000;
+const future = new Date(Date.now() + 30 * 86_400_000).toISOString();
+
+async function fill(prefix: string, n: number, userId: string, live: boolean): Promise<void> {
+  // One statement per table: a recursive counter generates the rows.
+  await env.DB.prepare(
+    `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
+     INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_at)
+     SELECT ? || i, 'filler', '["https://x.example/cb"]', strftime('%Y-%m-%dT%H:%M:%fZ', '2026-01-01', '+' || i || ' seconds') FROM k`,
+  )
+    .bind(n, prefix)
+    .run();
+  if (live) {
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
+       INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at)
+       SELECT ? || 't' || i, ? || 'a' || i, ? || 'r' || i, ? || i, ?, 'read', ?, ? FROM k`,
+    )
+      .bind(n, prefix, prefix, prefix, prefix, userId, future, future)
+      .run();
+  }
+}
+
+const clientCount = async () => (await env.DB.prepare("SELECT COUNT(*) n FROM oauth_clients").first<{ n: number }>())!.n;
+const registerClient = () =>
+  api("/oauth/register", { method: "POST", body: { client_name: "New agent", redirect_uris: ["https://agent.example/cb"] } });
+
+describe("a full client table", () => {
+  it("never evicts a connected app: registration answers 503 instead", async () => {
+    const me = await register("oauth-cap-live@example.test");
+    await env.DB.prepare("DELETE FROM oauth_clients").run();
+    await fill("live-", CAP, me.id, true);
+
+    const r = await registerClient();
+    expect(r.status).toBe(503);
+    expect(await clientCount()).toBe(CAP);
+    const live = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_tokens WHERE client_id LIKE 'live-%'").first<{ n: number }>();
+    expect(live?.n).toBe(CAP);
+  });
+
+  it("evicts only an unused client to make room", async () => {
+    const me = await register("oauth-cap-mixed@example.test");
+    await env.DB.prepare("DELETE FROM oauth_tokens WHERE client_id LIKE 'live-%'").run();
+    await env.DB.prepare("DELETE FROM oauth_clients").run();
+    await fill("used-", CAP - 1, me.id, true);
+    await fill("idle-", 1, me.id, false); // the newest one, but the only one unused
+
+    const r = await registerClient();
+    expect(r.status).toBe(201);
+    expect(await clientCount()).toBe(CAP);
+    const idle = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_clients WHERE client_id = 'idle-1'").first<{ n: number }>();
+    expect(idle?.n).toBe(0);
+    const used = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_clients WHERE client_id LIKE 'used-%'").first<{ n: number }>();
+    expect(used?.n).toBe(CAP - 1);
+
+    await env.DB.prepare("DELETE FROM oauth_tokens WHERE client_id LIKE 'used-%'").run();
+    await env.DB.prepare("DELETE FROM oauth_clients WHERE client_id LIKE 'used-%'").run();
+  });
+});
+
+describe("connected apps per login", () => {
+  it("a login with 20 connected apps cannot approve a 21st", async () => {
+    const me = await register("oauth-cap-user@example.test");
+    await fill("mine-", 20, me.id, true);
+    const redirect = "https://agent.example/cb";
+    const reg = await registerClient();
+    expect(reg.status).toBe(201);
+    const clientId = reg.body.client_id as string;
+    const q = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirect,
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+      state: "s",
+    });
+    const page = await api(`/oauth/authorize?${q}`, { as: me });
+    const reqToken = /name="req" value="([^"]+)"/.exec(page.text)![1];
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/oauth/authorize`, {
+        method: "POST",
+        headers: { Origin: BASE, "content-type": "application/x-www-form-urlencoded", cookie: me.cookie, "cf-connecting-ip": "10.81.0.1" },
+        body: new URLSearchParams({ req: reqToken, decision: "approve", scope: "read" }),
+        redirect: "manual",
+      }),
+    );
+    expect(res.status).toBe(200); // the consent page again, with the message
+    expect(await res.text()).toContain("20 apps connected");
+    const codes = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_codes WHERE client_id = ?").bind(clientId).first<{ n: number }>();
+    expect(codes?.n).toBe(0);
+  });
+});
