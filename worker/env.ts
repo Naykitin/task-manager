@@ -13,6 +13,11 @@ export interface Env {
    */
   SETTINGS_ENCRYPTION_KEY?: string;
   /**
+   * The previous SETTINGS_ENCRYPTION_KEY during a rotation: saved keys made with it still
+   * open and are re-encrypted with the current one when next used (lib/secretbox.ts).
+   */
+  SETTINGS_ENCRYPTION_KEY_PREVIOUS?: string;
+  /**
    * Optional comma-separated browser Origins allowed to call /mcp (e.g.
    * "https://claude.ai"). Requests without an Origin header (CLI/server
    * clients) are always allowed once authenticated.
