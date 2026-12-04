@@ -1571,6 +1571,73 @@ select {
   display: inline-flex;
 }
 
+/* "Save as PDF": the sheet is hidden on screen; when printing, only it shows. */
+.print-sheet {
+  display: none;
+}
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-sheet,
+  .print-sheet * {
+    visibility: visible;
+  }
+  .print-sheet {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto 0;
+    color: #000;
+    background: #fff;
+    font: 11px/1.4 system-ui, sans-serif;
+  }
+  .print-sheet h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+  }
+  .print-sheet h2 {
+    margin: 18px 0 6px;
+    font-size: 13px;
+  }
+  .print-meta {
+    margin: 0 0 14px;
+    color: #444;
+  }
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .print-table th,
+  .print-table td {
+    padding: 4px 6px;
+    border-bottom: 1px solid #ccc;
+    text-align: left;
+    vertical-align: top;
+  }
+  .print-table .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+  .print-table tr {
+    break-inside: avoid;
+  }
+  .print-total td {
+    font-weight: 700;
+    border-top: 1.5px solid #000;
+  }
+  .print-board {
+    color: #666;
+  }
+  .print-note {
+    margin-top: 20px;
+    color: #555;
+    font-size: 10px;
+  }
+}
+
 /* Narrower: the import/export buttons shrink to icons (names stay for
    screen readers) so the single row still fits. */
 @container timesheet (max-width: 860px) {

@@ -6,6 +6,7 @@ import { IconChevron, IconDownload, IconUpload } from "./Icons.tsx";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Popover } from "./Popover.tsx";
 import { Raccoon } from "./Raccoon.tsx";
+import { TimesheetPrint } from "./TimesheetPrint.tsx";
 import { useLive } from "../live.ts";
 import { usePerms } from "../permissions.ts";
 import { useAuth } from "../auth.tsx";
@@ -68,6 +69,31 @@ export function Timesheet() {
     api.listClients().then((r) => setClients(r.clients)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // PDF = the browser's print dialog showing only <TimesheetPrint>. The page
+  // title becomes the suggested file name.
+  const [printMoney, setPrintMoney] = useState(false);
+  const showAmounts = canSeeMoney && (data?.amounts?.length ?? 0) > 0;
+  function printPdf(withMoney: boolean) {
+    if (!data) return;
+    setPrintMoney(withMoney);
+    const title = document.title;
+    document.title = `timesheet_${data.start}_to_${data.end}`;
+    const restore = () => {
+      document.title = title;
+      window.removeEventListener("afterprint", restore);
+    };
+    window.addEventListener("afterprint", restore);
+    // Let React render the sheet with the chosen money setting first.
+    setTimeout(() => window.print(), 50);
+  }
+  const printFilters = [
+    clientId === "none"
+      ? "No client"
+      : clients.find((c) => c.id === clientId)?.name,
+    data?.people.find((p) => p.user_id === personId)?.name ||
+      data?.people.find((p) => p.user_id === personId)?.email,
+  ].filter((x): x is string => !!x);
 
   function changePeriod(s: string, e: string) {
     setStart(s);
@@ -157,6 +183,32 @@ export function Timesheet() {
                 <strong>Report for selected period</strong>
                 <span>One row per day and task</span>
               </a>
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item export-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  printPdf(true);
+                }}
+              >
+                <strong>PDF{showAmounts ? " (with amounts)" : ""}</strong>
+                <span>Print dialog, choose "Save as PDF"</span>
+              </button>
+              {showAmounts && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item export-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    printPdf(false);
+                  }}
+                >
+                  <strong>PDF (hours only)</strong>
+                  <span>Without rates and amounts</span>
+                </button>
+              )}
               <a
                 role="menuitem"
                 className="menu-item export-item"
@@ -173,6 +225,14 @@ export function Timesheet() {
       </div>
 
       {error && <div className="banner-error">{error}</div>}
+
+      {data && (
+        <TimesheetPrint
+          data={data}
+          filters={printFilters}
+          showMoney={printMoney && showAmounts}
+        />
+      )}
 
       {loading || !data ? (
         <div className="center-pad">
