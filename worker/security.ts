@@ -10,7 +10,8 @@ const BASE_HEADERS: Record<string, string> = {
   "x-frame-options": "DENY",
   // API responses are data, never documents: nothing may load or frame them.
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
-  // As public/_headers (the OAuth consent page is a Worker document). No
+  // As public/_headers, minus the microphone (the OAuth consent page is the only
+  // Worker document and needs none). No
   // Cross-Origin-Opener-Policy here: OAuth clients may open consent in a popup and
   // read the result through window.opener, which COOP would cut.
   "permissions-policy": "camera=(), geolocation=(), payment=(), usb=(), microphone=()",

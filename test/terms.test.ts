@@ -132,3 +132,20 @@ describe("MCP while new Terms are pending", () => {
     expect((await callTool(key, "list_boards", {})).isError).toBe(false);
   });
 });
+
+describe("MCP resources while new Terms are pending", () => {
+  it("are refused too", async () => {
+    const { createApiKey, mcp, register } = await import("./helpers.ts");
+    const me = await register("terms-mcp-resources@example.test");
+    const key = await createApiKey(me);
+    const listed = await mcp(key, "resources/list");
+    const uri = listed.result?.resources?.[0]?.uri;
+    await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
+    if (uri) {
+      const r = await mcp(key, "resources/read", { uri });
+      expect(r.error?.code).toBe(-32001);
+    }
+    const t = await mcp(key, "resources/templates/list");
+    expect(t.error?.code).not.toBe(-32001);
+  });
+});

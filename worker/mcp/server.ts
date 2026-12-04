@@ -383,16 +383,22 @@ export async function handleMcp(
     return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, cors);
   }
 
-  // Like the REST API: until this login accepts the current Terms, tools are refused
-  // (connecting and listing still work, so the assistant can show why).
+  // Like the REST API: until this login accepts the current Terms, nothing that reads
+  // or writes account data runs (connecting and listing still work, so the assistant
+  // can show why). A notification (no id) gets no reply, as JSON-RPC requires.
   const termsPending = (await pendingTerms(env, principal.actorId)) !== null;
+  const DATA_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
   const handle = (m: RpcMessage) =>
-    termsPending && m?.method === "tools/call"
-      ? Promise.resolve({
-          jsonrpc: "2.0",
-          id: m.id ?? null,
-          error: { code: -32001, message: "Open the app and accept the updated Terms of Service to continue" },
-        })
+    termsPending && DATA_METHODS.has(m?.method ?? "")
+      ? Promise.resolve(
+          m.id === undefined
+            ? null
+            : {
+                jsonrpc: "2.0",
+                id: m.id,
+                error: { code: -32001, message: "Open the app and accept the updated Terms of Service to continue" },
+              },
+        )
       : handleMessage(m, env, principal, ctx);
 
   if (Array.isArray(body)) {

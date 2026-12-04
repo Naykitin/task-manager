@@ -137,3 +137,29 @@ describe("live sockets after a change of access", () => {
     expect(code).toBe(4001);
   });
 });
+
+describe("live sync and client ids", () => {
+  it("a write with a client id that looks like a login's tag still reaches that login", async () => {
+    const { exports } = await import("cloudflare:workers");
+    const { BASE, addMember, register, seedAccount } = await import("./helpers.ts");
+    void register;
+    const A = await seedAccount("live-cid");
+    const member = await addMember(A.owner, "live-cid-member@example.test", "member");
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/api/live?cid=m1`, { headers: { Upgrade: "websocket", Origin: BASE, cookie: member.cookie } }),
+    );
+    const ws = res.webSocket!;
+    ws.accept();
+    const got = new Promise<string>((resolve) => ws.addEventListener("message", (e) => resolve(String(e.data))));
+    await exports.default.fetch(
+      new Request(`${BASE}/api/tasks/${A.taskId}`, {
+        method: "PATCH",
+        headers: { Origin: BASE, cookie: A.owner.cookie, "content-type": "application/json", "x-client-id": `actor:${member.id}`, "cf-connecting-ip": "10.90.0.1" },
+        body: JSON.stringify({ title: "Seen by the member" }),
+      }),
+    );
+    const msg = await Promise.race([got, new Promise<string>((r) => setTimeout(() => r("none"), 3000))]);
+    expect(msg).toBe("changed");
+    ws.close();
+  });
+});

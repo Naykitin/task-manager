@@ -1,4 +1,4 @@
-import { closeActorSockets } from "../hub.ts";
+import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";

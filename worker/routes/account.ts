@@ -1,4 +1,4 @@
-import { closeActorSockets } from "../hub.ts";
+import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
 import { createSessionToken, hashPassword, sessionCookie, verifyPassword } from "../auth.ts";
 import { HttpError, json, readJson, requireString } from "../util.ts";

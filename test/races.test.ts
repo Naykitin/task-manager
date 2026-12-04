@@ -218,3 +218,14 @@ describe("editing a running entry while it is stopped", () => {
     expect(row?.ended_at).not.toBeNull();
   });
 });
+
+describe("a voice note gets one decision", () => {
+  it("discarding an applied note answers 409 and keeps it reviewed", async () => {
+    const A = await seedAccount("race-voice-discard");
+    await ok(`/api/voice-notes/${A.voiceNoteId}/apply`, { method: "POST", as: A.owner, body: { new_tasks: [{ title: "Decided", column_id: A.columnId }] } });
+    const r = await api(`/api/voice-notes/${A.voiceNoteId}/discard`, { method: "POST", as: A.owner });
+    expect(r.status).toBe(409);
+    const note = await env.DB.prepare("SELECT status FROM voice_notes WHERE id = ?").bind(A.voiceNoteId).first<{ status: string }>();
+    expect(note?.status).toBe("reviewed");
+  });
+});

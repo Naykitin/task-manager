@@ -27,7 +27,8 @@ export class UserHub extends DurableObject<Env> {
     const actorId = request.headers.get("x-actor-id") ?? "";
     const { 0: client, 1: server } = new WebSocketPair();
     // The client id is stored as a tag so notify() can skip the sender.
-    const tags = [...(clientId ? [clientId] : []), ...(actorId ? [`actor:${actorId}`] : [])];
+    // Client ids are chosen by the browser: a prefix keeps them apart from actor tags.
+    const tags = [...(clientId ? [`cid:${clientId}`] : []), ...(actorId ? [`actor:${actorId}`] : [])];
     this.ctx.acceptWebSocket(server, tags);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -35,7 +36,7 @@ export class UserHub extends DurableObject<Env> {
   /** Tell every connected client except `sourceClientId` that data changed. */
   async notify(sourceClientId?: string): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) {
-      if (sourceClientId && this.ctx.getTags(ws).includes(sourceClientId)) continue;
+      if (sourceClientId && this.ctx.getTags(ws).includes(`cid:${sourceClientId}`)) continue;
       try {
         ws.send("changed");
       } catch {
@@ -69,14 +70,6 @@ export class UserHub extends DurableObject<Env> {
       // already closed
     }
   }
-}
-
-/** Ends one login's live sockets in its account's room; never fails the caller. */
-export async function closeActorSockets(env: Env, accountId: string, actorId: string): Promise<void> {
-  if (!env.USER_HUB) return;
-  await env.USER_HUB.getByName(accountId)
-    .closeActor(actorId)
-    .catch((e) => console.error("live close failed:", e));
 }
 
 /** Fire-and-forget change notification; never fails the request that caused it. */
