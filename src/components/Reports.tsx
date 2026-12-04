@@ -27,7 +27,7 @@ export function Reports() {
   const [clients, setClients] = useState<Client[]>([]);
   const [data, setData] = useState<ReportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [by, setBy] = useState<"clients" | "boards">("clients");
+  const [by, setBy] = useState<"clients" | "boards" | "people">("clients");
   const seq = useRef(0);
   const args = useRef({ start, end, clientId });
   args.current = { start, end, clientId };
@@ -52,7 +52,8 @@ export function Reports() {
 
   const total = data?.totals.seconds ?? 0;
   const billable = data?.totals.billable_seconds ?? 0;
-  const rows = by === "clients" ? data?.clients ?? [] : data?.boards ?? [];
+  const hasPeople = (data?.people.length ?? 0) > 0;
+  const rows = by === "people" && hasPeople ? data?.people ?? [] : by === "boards" ? data?.boards ?? [] : data?.clients ?? [];
 
   return (
     <div className="report">
@@ -132,6 +133,7 @@ export function Reports() {
                 options={[
                   { id: "clients", label: "Clients" },
                   { id: "boards", label: "Boards" },
+                  ...(hasPeople ? [{ id: "people" as const, label: "People" }] : []),
                 ]}
                 onChange={setBy}
               />

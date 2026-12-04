@@ -373,7 +373,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_report",
     description:
-      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client and per board, plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
+      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client, per board and per person (only when the account has more than one login), plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {

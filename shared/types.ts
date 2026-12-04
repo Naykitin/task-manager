@@ -113,6 +113,8 @@ export interface ReportResponse {
   totals: { seconds: number; billable_seconds?: number; amounts?: MoneyAmount[] };
   clients: ReportRow[];
   boards: ReportRow[];
+  /** Per login of the account; [] for viewers and when the account has one login. */
+  people: ReportRow[];
   budgets: BudgetStatus[];
 }
 
