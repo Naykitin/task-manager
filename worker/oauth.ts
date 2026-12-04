@@ -509,7 +509,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     const ok = await verifyPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH);
     if (!row || !ok) return rerender("Invalid email or password.");
     userId = row.id;
-    cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env)) };
+    cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent") })) };
   }
 
   // No new MCP access before the login has accepted the current Terms.

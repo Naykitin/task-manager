@@ -138,7 +138,7 @@ async function route(
     }
     if (b === "register" && method === "POST") return authRoutes.register(req, env);
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
-    if (b === "logout" && method === "POST") return authRoutes.logout();
+    if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
@@ -340,6 +340,8 @@ async function authedRoute(
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(req, actorId, env);
   }
+  if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
+  if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);
   if (a === "account" && b === "export" && !c && method === "GET") {
     return accountData.exportAccount(who, env);
   }

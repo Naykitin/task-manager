@@ -1,6 +1,6 @@
 import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
-import { createSessionToken, hashPassword, sessionCookie, verifyPassword } from "../auth.ts";
+import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
 import { HttpError, json, readJson, requireString } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
 
@@ -11,6 +11,7 @@ import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
  * password must cut that too.
  */
 async function invalidateOtherSessions(
+  req: Request,
   env: Env,
   userId: string,
   revokeApiKeys: boolean,
@@ -28,6 +29,8 @@ async function invalidateOtherSessions(
       : env.DB.prepare("SELECT 1 WHERE 0"),
     // An app approved but not yet exchanged would get fresh tokens after the cut.
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
+    // Every browser session, this one too: this device gets a new one below.
+    env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
   ]);
   // Live sockets of the old sessions close; this device's tab reconnects with its new cookie.
   const owner = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?")
@@ -35,7 +38,10 @@ async function invalidateOtherSessions(
     .first<{ account: string }>();
   if (owner) await closeActorSockets(env, owner.account, userId);
   // The current device gets a fresh session, dated after the cut (see resolveSession).
-  const token = await createSessionToken(userId, env, Math.floor(Date.parse(now) / 1000) + 1);
+  const token = await createSessionToken(userId, env, {
+    issuedAt: Math.floor(Date.parse(now) / 1000) + 1,
+    userAgent: req.headers.get("user-agent"),
+  });
   return json(
     { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0 } },
     { headers: { "Set-Cookie": sessionCookie(token) } },
@@ -59,7 +65,7 @@ export async function changePassword(req: Request, userId: string, env: Env): Pr
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  return invalidateOtherSessions(env, userId, revokeKeysOf(body), await hashPassword(next));
+  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
 }
 
 /** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */
@@ -73,7 +79,31 @@ export async function signOutEverywhere(req: Request, userId: string, env: Env):
       throw new HttpError(400, "Invalid JSON body");
     }
   }
-  return invalidateOtherSessions(env, userId, revokeKeysOf(body ?? {}));
+  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body ?? {}));
+}
+
+/** GET /api/account/sessions - this login's signed-in devices (browser sessions). */
+export async function listSessions(who: Identity, env: Env): Promise<Response> {
+  const since = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT id, created_at, last_seen_at, user_agent FROM sessions
+      WHERE user_id = ? AND revoked_at IS NULL AND created_at > ?
+      ORDER BY COALESCE(last_seen_at, created_at) DESC`,
+  )
+    .bind(who.actorId, since)
+    .all<{ id: string; created_at: string; last_seen_at: string | null; user_agent: string | null }>();
+  return json({ sessions: results.map((s) => ({ ...s, current: s.id === who.sessionId })) });
+}
+
+/** DELETE /api/account/sessions/:id - signs that device out (only this login's own). */
+export async function revokeSession(sessionId: string, who: Identity, env: Env): Promise<Response> {
+  const res = await env.DB.prepare(
+    "UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+  )
+    .bind(new Date().toISOString(), sessionId, who.actorId)
+    .run();
+  if (!res.meta.changes) throw new HttpError(404, "Session not found");
+  return json({ ok: true });
 }
 
 /**

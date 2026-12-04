@@ -1,6 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import type { Env } from "./env.ts";
-import { HttpError } from "./util.ts";
+import { HttpError, newId } from "./util.ts";
 import { PLAN_SQL, parsePlan, type Plan } from "./plan.ts";
 
 // ---------------------------------------------------------------------------
@@ -79,7 +79,7 @@ export async function verifyPassword(
 // ---------------------------------------------------------------------------
 
 const COOKIE_NAME = "tm_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 function secretKey(env: Env): Uint8Array {
   if (!env.JWT_SECRET) {
@@ -88,15 +88,34 @@ function secretKey(env: Env): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
+/**
+ * Starts a session: a `sessions` row (so it can be listed and revoked) and a JWT that
+ * names it (`sid`). Expired and revoked rows of this login are pruned at the same time.
+ */
 export async function createSessionToken(
   userId: string,
   env: Env,
-  /** Seconds; after a password change the new session is dated past the cut. */
-  issuedAt?: number,
+  opts: {
+    /** Seconds; after a password change the new session is dated past the cut. */
+    issuedAt?: number;
+    /** The browser's User-Agent, to tell devices apart in Settings. */
+    userAgent?: string | null;
+  } = {},
 ): Promise<string> {
-  return new SignJWT({ sub: userId })
+  const sid = newId();
+  const expired = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND (created_at < ? OR revoked_at IS NOT NULL)").bind(userId, expired),
+    env.DB.prepare("INSERT INTO sessions (id, user_id, user_agent, last_seen_at) VALUES (?, ?, ?, ?)").bind(
+      sid,
+      userId,
+      opts.userAgent ? opts.userAgent.slice(0, 200) : null,
+      new Date().toISOString(),
+    ),
+  ]);
+  return new SignJWT({ sub: userId, sid })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt(issuedAt)
+    .setIssuedAt(opts.issuedAt)
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(secretKey(env));
 }
@@ -121,6 +140,8 @@ export type Role = "owner" | "member" | "viewer";
  */
 export interface Identity {
   actorId: string;
+  /** The browser session making the request (sessions.id); absent for API keys and OAuth. */
+  sessionId?: string;
   accountId: string;
   role: Role;
   clientScope: "all" | "selected" | null;
@@ -188,13 +209,18 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
   try {
     const { payload } = await jwtVerify(token, secretKey(env));
     if (typeof payload.sub !== "string") return null;
-    // Reject sessions issued before "sign out everywhere" / a password change.
+    // Every session is a row now: a token without one (issued before sessions existed)
+    // or whose row was revoked (sign out, sign out everywhere, password change) is refused.
+    if (typeof payload.sid !== "string") return null;
     const row = await env.DB.prepare(
-      `SELECT u.sessions_valid_after, ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`,
+      `SELECT u.sessions_valid_after, s.revoked_at AS session_revoked_at, s.last_seen_at AS session_seen_at,
+              ${IDENTITY_COLUMNS}
+         FROM users u JOIN sessions s ON s.id = ? AND s.user_id = u.id
+        WHERE u.id = ?`,
     )
-      .bind(payload.sub)
-      .first<{ sessions_valid_after: string | null } & IdentityRow>();
-    if (!row) return null;
+      .bind(payload.sid, payload.sub)
+      .first<{ sessions_valid_after: string | null; session_revoked_at: string | null; session_seen_at: string | null } & IdentityRow>();
+    if (!row || row.session_revoked_at) return null;
     if (
       row.sessions_valid_after &&
       // <=: a session issued in the same second as the cut (iat has whole seconds) is
@@ -203,7 +229,11 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     ) {
       return null;
     }
-    return identityFromRow(payload.sub, row);
+    // "Last active" for the device list, at most once an hour per session.
+    if (!row.session_seen_at || Date.now() - Date.parse(row.session_seen_at) > 3_600_000) {
+      await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(new Date().toISOString(), payload.sid).run();
+    }
+    return { ...identityFromRow(payload.sub, row), sessionId: payload.sid };
   } catch {
     return null;
   }
@@ -223,6 +253,19 @@ export function sessionCookie(token: string): string {
     "Path=/",
     `Max-Age=${SESSION_TTL_SECONDS}`,
   ].join("; ");
+}
+
+/** Revokes the session a token names (sign out); a bad or expired token is ignored. */
+export async function revokeSessionToken(token: string, env: Env): Promise<void> {
+  try {
+    const { payload } = await jwtVerify(token, secretKey(env));
+    if (typeof payload.sid !== "string" || typeof payload.sub !== "string") return;
+    await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .bind(new Date().toISOString(), payload.sid, payload.sub)
+      .run();
+  } catch {
+    // nothing to revoke
+  }
 }
 
 export function clearSessionCookie(): string {

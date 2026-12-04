@@ -98,10 +98,10 @@ describe("a session issued in the same second as the cut", () => {
   it("is cut too", async () => {
     const me = await register("signout-same-second@example.test");
     const now = Date.now();
-    const sameSecond = await createSessionToken(me.id, env as never, Math.floor(now / 1000));
+    const sameSecond = await createSessionToken(me.id, env as never, { issuedAt: Math.floor(now / 1000) });
     await env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(new Date(now).toISOString(), me.id).run();
     expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${sameSecond}` } })).status).toBe(401);
-    const after = await createSessionToken(me.id, env as never, Math.floor(now / 1000) + 1);
+    const after = await createSessionToken(me.id, env as never, { issuedAt: Math.floor(now / 1000) + 1 });
     expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${after}` } })).status).toBe(200);
   });
 });
@@ -112,3 +112,39 @@ async function login2(me: Session): Promise<Session> {
   const r = await api("/api/auth/login", { method: "POST", body: { email: me.email, password: PASSWORD } });
   return { ...me, cookie: cookieOf(r) };
 }
+
+describe("sessions as rows", () => {
+  it("signing out ends the session itself, not only the cookie", async () => {
+    const me = await register("sessions-logout@example.test");
+    const copied = me.cookie; // e.g. stolen before the sign-out
+    expect((await api("/api/auth/logout", { method: "POST", as: me })).status).toBe(200);
+    expect((await api("/api/auth/me", { as: { ...me, cookie: copied } })).status).toBe(401);
+  });
+
+  it("lists this login's devices and signs one out", async () => {
+    const me = await register("sessions-list@example.test");
+    const other = await login2(me); // a second device
+    const { sessions } = await ok("/api/account/sessions", { as: me });
+    expect(sessions).toHaveLength(2);
+    const mine = sessions.find((s: { current: boolean }) => s.current);
+    const theirs = sessions.find((s: { current: boolean }) => !s.current);
+    expect(mine).toBeTruthy();
+    expect(JSON.stringify(sessions)).not.toContain("tm_session");
+    await ok(`/api/account/sessions/${theirs.id}`, { method: "DELETE", as: me });
+    expect((await api("/api/auth/me", { as: other })).status).toBe(401);
+    expect((await api("/api/auth/me", { as: me })).status).toBe(200);
+    // Signing out the same device twice, or someone else's: 404.
+    expect((await api(`/api/account/sessions/${theirs.id}`, { method: "DELETE", as: me })).status).toBe(404);
+  });
+
+  it("a token from before sessions were rows (no sid) is refused", async () => {
+    const me = await register("sessions-legacy@example.test");
+    const { SignJWT } = await import("jose");
+    const legacy = await new SignJWT({ sub: me.id })
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(new TextEncoder().encode((env as unknown as { JWT_SECRET: string }).JWT_SECRET));
+    expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${legacy}` } })).status).toBe(401);
+  });
+});

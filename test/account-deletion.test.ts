@@ -41,6 +41,7 @@ const KNOWN_TABLES = [
   "plan_grants",
   "pomodoro_done",
   "pomodoro_sessions",
+  "sessions",
   "task_checklist_items",
   "task_links",
   "tasks",
