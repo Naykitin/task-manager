@@ -56,6 +56,11 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   reject it so a typo cannot pass silently.
 - Outbound `fetch` is mocked to throw in these tests: a missed ownership check
   must fail, not call Anthropic.
+- The operator CLI (`scripts/admin`) runs under plain Node and imports Worker
+  code (`routes/members.ts`, `routes/accountData.ts`). Those modules must not
+  import `cloudflare:workers` at runtime (e.g. via `hub.ts`); `npm test` also
+  loads the CLI modules under Node (`scripts/check-admin-import.mjs`) because
+  workerd tests cannot catch it.
 
 ## Rules
 
