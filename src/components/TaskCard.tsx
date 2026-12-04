@@ -3,7 +3,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
 import { formatClock, formatDuration } from "../format.ts";
-import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
+import { IconChecklist, IconLink, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Avatar, usePeople } from "../people.tsx";
@@ -24,13 +24,29 @@ interface Props {
   onToggleChecklist: (taskId: string, itemId: string, done: boolean) => void;
 }
 
-/** Prefix text for one link row, per relation_type + direction. */
-export function linkPrefix(link: TaskLinkView): string {
+/** The kind of a link as seen from this task: icon key and label. */
+export function linkKind(link: TaskLinkView): { icon: "related" | "blocks" | "blocked" | "duplicate"; label: string } {
   if (link.relation_type === "blocks") {
-    return link.direction === "outgoing" ? "🔗 blocks:" : "⚠ blocked by:";
+    return link.direction === "outgoing" ? { icon: "blocks", label: "Blocks" } : { icon: "blocked", label: "Blocked by" };
   }
-  if (link.relation_type === "related") return "🔁 related:";
-  return "duplicate of:";
+  if (link.relation_type === "related") return { icon: "related", label: "Related" };
+  return { icon: "duplicate", label: "Duplicate of" };
+}
+
+/** One link row: icon, kind, and the other task's title (a button to jump to it). */
+export function LinkRow({ link, onOpen, clamp = false }: { link: TaskLinkView; onOpen?: () => void; clamp?: boolean }) {
+  const k = linkKind(link);
+  return (
+    <>
+      <span className={`card-link-kind link-${k.icon}`}>
+        <IconLink kind={k.icon} />
+        {k.label}
+      </span>
+      <button type="button" className={`card-link-title${clamp ? " clamp" : ""}`} title={link.title} onClick={onOpen}>
+        {link.title}
+      </button>
+    </>
+  );
 }
 
 export function TaskCard(props: Props) {
@@ -141,14 +157,7 @@ export function TaskCardContent({
         <ul className="card-links">
           {task.links.map((link, i) => (
             <li key={i} className="card-link-row">
-              <span className="card-link-prefix">{linkPrefix(link)}</span>{" "}
-              <button
-                type="button"
-                className="card-link-title"
-                onClick={() => onNavigateToTask(link.task_id)}
-              >
-                {link.title}
-              </button>
+              <LinkRow link={link} clamp onOpen={() => onNavigateToTask(link.task_id)} />
             </li>
           ))}
         </ul>
