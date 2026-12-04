@@ -4038,3 +4038,33 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   background: var(--bg-elev-2);
 }
 
+/* ---- A nudge to connect an AI assistant (AiNudge.tsx) ---- */
+.ai-nudge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 8px 10px 8px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+  max-width: 760px;
+}
+.ai-nudge-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+}
+.ai-nudge-close {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+@media (max-width: 600px) {
+  .ai-nudge { flex-wrap: wrap; }
+  .ai-nudge-text { flex-basis: calc(100% - 80px); }
+}
+
