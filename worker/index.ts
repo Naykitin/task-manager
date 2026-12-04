@@ -328,7 +328,7 @@ async function authedRoute(
     return authRoutes.acceptTerms(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
-    return account.signOutEverywhere(actorId, env);
+    return account.signOutEverywhere(req, actorId, env);
   }
   if (a === "account" && b === "export" && !c && method === "GET") {
     return accountData.exportAccount(who, env);

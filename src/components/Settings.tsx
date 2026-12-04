@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type DeletionSummary, type MemberInput } from "../api.ts";
+import { api, type AppSettings, type DeletionSummary, type MemberInput, type SignOutResult } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -168,6 +168,21 @@ function AccountSection() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
+  // Someone who learned the password may have created an API key: revoke keys too by default.
+  const [revokeKeys, setRevokeKeys] = useState(true);
+  const revokedNote = (r: SignOutResult) =>
+    [
+      r.revoked.oauth_tokens > 0 ? "connected AI apps will ask you to sign in again" : "",
+      r.revoked.api_keys > 0 ? "your API keys were revoked" : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+  const keysCheckbox = (
+    <label className="switch-row">
+      <input type="checkbox" checked={revokeKeys} onChange={(e) => setRevokeKeys(e.target.checked)} />
+      <span>Also revoke my API keys (scripts and assistants using a key will need a new one)</span>
+    </label>
+  );
 
   async function changePassword(e: FormEvent) {
     e.preventDefault();
@@ -175,11 +190,12 @@ function AccountSection() {
     if (next !== again) return setMsg({ ok: false, text: "The new passwords do not match" });
     setBusy(true);
     try {
-      await api.changePassword(current, next);
+      const r = await api.changePassword(current, next, revokeKeys);
       setCurrent("");
       setNext("");
       setAgain("");
-      setMsg({ ok: true, text: "Password changed. Other devices were signed out." });
+      const note = revokedNote(r);
+      setMsg({ ok: true, text: `Password changed. Other devices were signed out${note ? `; ${note}` : ""}.` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     } finally {
@@ -190,8 +206,9 @@ function AccountSection() {
   async function signOutEverywhere() {
     setConfirmOut(false);
     try {
-      await api.signOutEverywhere();
-      setMsg({ ok: true, text: "Signed out on all other devices." });
+      const r = await api.signOutEverywhere(revokeKeys);
+      const note = revokedNote(r);
+      setMsg({ ok: true, text: `Signed out on all other devices${note ? `; ${note}` : ""}.` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     }
@@ -235,6 +252,7 @@ function AccountSection() {
           <span>Repeat new password</span>
           <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         </label>
+        {keysCheckbox}
         <button className="btn primary" disabled={busy || !current || next.length < 8}>
           {busy ? "Saving…" : "Change password"}
         </button>
@@ -242,7 +260,11 @@ function AccountSection() {
 
       <div className="settings-form">
         <h4>Devices</h4>
-        <p className="muted">Ends your session on every other phone and computer. This device stays signed in.</p>
+        <p className="muted">
+          Ends your session on every other phone and computer, and disconnects AI apps connected with your login.
+          This device stays signed in.
+        </p>
+        {keysCheckbox}
         <button className="btn danger" onClick={() => setConfirmOut(true)}>
           Sign out everywhere else
         </button>

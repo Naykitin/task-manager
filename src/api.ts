@@ -133,6 +133,11 @@ export function editConflictOf(e: unknown): EditConflict | null {
   return d?.code === "edit_conflict" ? ({ fields: [], updated_by: null, ...d } as EditConflict) : null;
 }
 
+export interface SignOutResult {
+  ok: true;
+  revoked: { oauth_tokens: number; api_keys: number };
+}
+
 /** What "Delete account" removes: the whole account (owner) or one login. */
 export type DeletionSummary =
   | { scope: "account"; boards: number; tasks: number; time_entries: number; clients: number; members: number }
@@ -401,13 +406,17 @@ export const api = {
     }),
   deleteAnthropicKey: () =>
     request<AppSettings>("/api/settings/anthropic-key", { method: "DELETE" }),
-  changePassword: (current_password: string, new_password: string) =>
-    request<{ ok: true }>("/api/account/password", {
+  /** Also ends AI apps connected over OAuth and, with `revoke_api_keys`, API keys. */
+  changePassword: (current_password: string, new_password: string, revoke_api_keys: boolean) =>
+    request<SignOutResult>("/api/account/password", {
       method: "POST",
-      body: JSON.stringify({ current_password, new_password }),
+      body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
-  signOutEverywhere: () =>
-    request<{ ok: true }>("/api/account/sign-out-everywhere", { method: "POST" }),
+  signOutEverywhere: (revoke_api_keys: boolean) =>
+    request<SignOutResult>("/api/account/sign-out-everywhere", {
+      method: "POST",
+      body: JSON.stringify({ revoke_api_keys }),
+    }),
 
   // ---- Your data: export and deletion ----
   accountExportUrl: "/api/account/export",

@@ -91,10 +91,12 @@ function secretKey(env: Env): Uint8Array {
 export async function createSessionToken(
   userId: string,
   env: Env,
+  /** Seconds; after a password change the new session is dated past the cut. */
+  issuedAt?: number,
 ): Promise<string> {
   return new SignJWT({ sub: userId })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
+    .setIssuedAt(issuedAt)
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(secretKey(env));
 }
@@ -195,7 +197,9 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     if (!row) return null;
     if (
       row.sessions_valid_after &&
-      (payload.iat ?? 0) < Math.floor(Date.parse(row.sessions_valid_after) / 1000)
+      // <=: a session issued in the same second as the cut (iat has whole seconds) is
+      // cut too, e.g. a login that checked the old password while it was being changed.
+      (payload.iat ?? 0) <= Math.floor(Date.parse(row.sessions_valid_after) / 1000)
     ) {
       return null;
     }
