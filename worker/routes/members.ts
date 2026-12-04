@@ -3,7 +3,7 @@ import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
@@ -149,12 +149,18 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
 
   const id = newId();
   // account_id is always the OWNER's id: members never nest.
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
-    ...clientLinkStmts(env, id, clientIds),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
+      ...clientLinkStmts(env, id, clientIds),
+    ]);
+  } catch (e) {
+    // The same email added at the same moment: the unique index refused the batch.
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
+    throw e;
+  }
 
   const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });

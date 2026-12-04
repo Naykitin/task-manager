@@ -3,7 +3,7 @@ import type { TimeEntry } from "../../shared/types.ts";
 import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import { requireCan, visibleBoards } from "../permissions.ts";
-import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
@@ -80,11 +80,6 @@ function findRunningEntry(env: Env, userId: string): Promise<TimeEntry | null> {
   )
     .bind(userId)
     .first<TimeEntry>();
-}
-
-/** D1 surfaces SQLite's constraint error only as text. */
-function isUniqueViolation(e: unknown): boolean {
-  return e instanceof Error && /UNIQUE constraint failed/i.test(e.message);
 }
 
 /**

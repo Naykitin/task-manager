@@ -10,7 +10,7 @@ import {
   verifyPassword,
   type IdentityRow,
 } from "../auth.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, readJson, requireString } from "../util.ts";
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 
@@ -165,11 +165,18 @@ export async function register(req: Request, env: Env): Promise<Response> {
   const passwordHash = await hashPassword(password);
   // One batch: the user, the proof of consent and the starter board all exist,
   // or none does (a retry then works instead of answering "email taken").
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
-    ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
-    ...defaultBoardStatements(env, id),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
+      ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+      ...defaultBoardStatements(env, id),
+    ]);
+  } catch (e) {
+    // The same email registered at the same moment (double submit): the unique index
+    // refused the whole batch, nothing was written.
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
+    throw e;
+  }
 
 
   const user: User = { ...(await loadUser(env, id)) };
