@@ -793,7 +793,12 @@ function AiSection() {
       <div className="settings-form">
         <h4>Anthropic API key</h4>
         <p className="muted">
-          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}
+          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}{" "}
+          Create one in the{" "}
+          <a href="https://platform.claude.com/dashboard" target="_blank" rel="noopener noreferrer">
+            Claude Console
+          </a>
+          .
         </p>
 
         {settings.encryption_available ? (
