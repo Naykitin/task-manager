@@ -74,6 +74,21 @@ describe("assigning", () => {
     expect(byId.get(viewer.id)).toMatchObject({ role: "viewer", assignable: false });
   });
 
+  it("a viewer sees no people and no assignees", async () => {
+    await ok(`/api/tasks/${A.taskId}`, { method: "PATCH", as: A.owner, body: { assignee_id: member.id } });
+    expect((await ok(`/api/account/people?board_id=${A.boardId}`, { as: viewer })).people).toEqual([]);
+    const board = await ok(`/api/boards/${A.boardId}`, { as: viewer });
+    const tasks = board.board.columns.flatMap((c: { tasks: { assignee_id: string | null }[] }) => c.tasks);
+    expect(tasks.every((t: { assignee_id: string | null }) => t.assignee_id === null)).toBe(true);
+    expect((await api("/api/tasks/search?assignee=me", { as: viewer })).status).toBe(403);
+    const found = await ok("/api/tasks/search?q=Task", { as: viewer });
+    expect(found.tasks.every((t: { assignee_id: string | null }) => t.assignee_id === null)).toBe(true);
+  });
+
+  it("a too long assignee filter is refused", async () => {
+    expect((await api(`/api/tasks/search?assignee=${"x".repeat(101)}`, { as: A.owner })).status).toBe(400);
+  });
+
   it("MCP assigns by email and by me, and lists people", async () => {
     const key = await createApiKey(A.owner);
     const r = await callTool(key, "update_task", { task_id: A.otherTaskId, assignee: "asg-member@example.test" });

@@ -53,11 +53,22 @@ export type { Person } from "../../shared/types.ts";
 import type { Person } from "../../shared/types.ts";
 
 /**
+ * The assignee column as a SELECT expression: viewers never learn who works on
+ * what (as in the Timesheet, where they do not see who tracked what). A fixed
+ * string, never input.
+ */
+export function assigneeColumn(who: Identity, alias = "t"): string {
+  return who.role === "viewer" ? "NULL AS assignee_id" : `${alias}.assignee_id`;
+}
+
+/**
  * GET /api/account/people[?board_id=] - the logins of the caller's account, for
  * assignee pickers and the initials on cards. With board_id (which must be
  * visible to the caller), each person says whether they may be assigned there.
  */
 export async function listPeople(env: Env, who: Identity, boardId: string | null): Promise<Person[]> {
+  // Viewers (often a client) see no colleagues, roles or who may see which board.
+  if (who.role === "viewer") return [];
   const { results } = await env.DB.prepare(
     `SELECT id, email, CASE WHEN account_id IS NULL THEN 'owner' ELSE COALESCE(role, 'viewer') END AS role
        FROM users WHERE id = ?1 OR account_id = ?1
