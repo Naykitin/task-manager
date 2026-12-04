@@ -4,6 +4,7 @@
 import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import migration from "../migrations/0024_one_running_timer.sql?raw";
+import { openEntry, stopRunningForUser } from "../worker/routes/timer.ts";
 import { type AccountData, api, callTool, createApiKey, seedAccount } from "./helpers.ts";
 
 let A: AccountData;
@@ -81,6 +82,25 @@ describe("one running timer per login", () => {
       .bind(open.id)
       .first<{ ended_at: string }>();
     expect(row?.ended_at).toBe(done.ended_at);
+  });
+});
+
+describe("same start twice (two Pomodoro auto-advances at once)", () => {
+  it("keeps one entry and leaves no zero-length copy", async () => {
+    const C = await seedAccount("timer-same-start");
+    const now = new Date().toISOString();
+    const [a, b] = await Promise.all([
+      openEntry(env, C.owner.id, C.taskId, now),
+      openEntry(env, C.owner.id, C.taskId, now),
+    ]);
+    expect(a.entry.id).toBe(b.entry.id);
+    const all = await env.DB.prepare("SELECT COUNT(*) n FROM time_entries WHERE user_id = ? AND started_at = ?")
+      .bind(C.owner.id, now)
+      .first<{ n: number }>();
+    expect(all?.n).toBe(1);
+    // Stop-until-nothing loops terminate and leave nothing running.
+    while (await stopRunningForUser(env, C.owner.id, new Date().toISOString())) {}
+    expect(await openEntries(C.owner.id)).toHaveLength(0);
   });
 });
 

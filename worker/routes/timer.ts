@@ -42,33 +42,44 @@ async function rateSnapshot(
   return row;
 }
 
-/** Stop whatever timer the user currently has running. Returns it if any. */
+/**
+ * Stop whatever timer the user currently has running. Returns it if any; null means
+ * nothing is running. If a simultaneous request closed the entry first, look again
+ * (the other request may have started a new one), so loops that stop "until null"
+ * never leave a timer behind.
+ */
 export async function stopRunningForUser(
   env: Env,
   userId: string,
   endedAt: string,
 ): Promise<TimeEntry | null> {
-  const running = await env.DB.prepare(
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const running = await findRunningEntry(env, userId);
+    if (!running) return null;
+
+    let end = cappedEnd(running.started_at, endedAt, await getAutoStopHours(env, userId));
+    // A start that lost a race stops a timer begun a moment after its own `now`.
+    if (end < running.started_at) end = running.started_at;
+    const duration = durationSeconds(running.started_at, end);
+    // Only if still running: a simultaneous stop must not move the end it already wrote.
+    const res = await env.DB.prepare(
+      "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
+    )
+      .bind(end, duration, running.id)
+      .run();
+    if (res.meta.changes) return { ...running, ended_at: end, duration_seconds: duration };
+  }
+  throw new HttpError(409, "The timer is being changed by another request, try again");
+}
+
+function findRunningEntry(env: Env, userId: string): Promise<TimeEntry | null> {
+  return env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries WHERE user_id = ? AND ended_at IS NULL
       ORDER BY started_at DESC LIMIT 1`,
   )
     .bind(userId)
     .first<TimeEntry>();
-  if (!running) return null;
-
-  endedAt = cappedEnd(running.started_at, endedAt, await getAutoStopHours(env, userId));
-  // A start that lost a race stops a timer begun a moment after its own `now`.
-  if (endedAt < running.started_at) endedAt = running.started_at;
-  const duration = durationSeconds(running.started_at, endedAt);
-  // Only if still running: a simultaneous stop must not move the end it already wrote.
-  const res = await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
-  )
-    .bind(endedAt, duration, running.id)
-    .run();
-  if (!res.meta.changes) return null;
-  return { ...running, ended_at: endedAt, duration_seconds: duration };
 }
 
 /** D1 surfaces SQLite's constraint error only as text. */
@@ -98,6 +109,12 @@ export async function openEntry(
   // would one after the other.
   let stopped: TimeEntry | null = null;
   for (let attempt = 0; ; attempt++) {
+    // The same start already landed (two Pomodoro auto-advances at once): keep it
+    // instead of stopping it at zero length and opening a copy.
+    const current = await findRunningEntry(env, userId);
+    if (current && current.task_id === taskId && current.started_at === now) {
+      return { entry: current, stopped };
+    }
     stopped = (await stopRunningForUser(env, userId, now)) ?? stopped;
     try {
       await insert.run();
