@@ -1,10 +1,13 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import type { Person, Task } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
 import { linkPrefix } from "./TaskCard.tsx";
 import { formatDuration } from "../format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { Popover } from "./Popover.tsx";
+import { Avatar } from "../people.tsx";
 
 interface Props {
   mode: "create" | "edit";
@@ -122,9 +125,15 @@ export function TaskModal({
       <Modal title="Task" onClose={onCancel}>
         <div className="task-view">
           <h4 className="task-view-title">{task.title}</h4>
-          {assigneePerson && <p className="muted small">Assigned to {assigneePerson.email}</p>}
+          {assigneePerson && (
+            <div className="task-props">
+              <span className="prop-chip static">
+                <Avatar person={assigneePerson} /> {assigneePerson.email}
+              </span>
+            </div>
+          )}
           {task.description ? (
-            <p className="task-view-desc">{task.description}</p>
+            <Markdown source={task.description} className="task-view-desc" />
           ) : (
             <p className="muted">No description.</p>
           )}
@@ -189,40 +198,44 @@ export function TaskModal({
       title={mode === "create" ? "New task" : "Edit task"}
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
-        <label className="field">
-          <span>Title</span>
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={500}
-          />
-        </label>
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            value={description}
-            rows={4}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
-        {people.length > 0 && (
-          <label className="field">
-            <span>Assignee</span>
-            <select value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-              <option value="">Nobody</option>
-              {people
-                .filter((p) => p.assignable || p.id === initial?.assignee_id)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.email}
-                    {p.role === "owner" ? " (owner)" : ""}
-                  </option>
-                ))}
-            </select>
-          </label>
+      <form onSubmit={submit} className="task-form">
+        <input
+          className="task-title-input"
+          aria-label="Title"
+          placeholder="Task title"
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={500}
+        />
+        {(people.length > 0 || initial) && (
+          <div className="task-props">
+            {people.length > 0 && (
+              <AssigneeChip
+                people={people.filter((p) => p.assignable || p.id === initial?.assignee_id)}
+                value={assignee}
+                onChange={setAssignee}
+              />
+            )}
+            {initial && (
+              <button
+                type="button"
+                className="prop-chip"
+                title="Time tracked; open the time log"
+                onClick={() => onTimeLog?.(initial)}
+                disabled={!onTimeLog}
+              >
+                <span aria-hidden="true">⏱</span> {formatDuration(initial.total_seconds)}
+              </button>
+            )}
+            {initial && (initial.pomodoro_count ?? 0) > 0 && (
+              <span className="prop-chip static" title="Completed Pomodoro focus intervals">
+                🍅 {initial.pomodoro_count}
+              </span>
+            )}
+          </div>
         )}
+        <DescriptionField value={description} onChange={setDescription} />
         <ChecklistEditor items={steps} {...stepOps} />
         {error && <div className="auth-error">{error}</div>}
         <div className="modal-actions">
@@ -237,3 +250,126 @@ export function TaskModal({
     </Modal>
   );
 }
+
+/** Who the task is assigned to: a chip that opens the list of people. */
+function AssigneeChip({
+  people,
+  value,
+  onChange,
+}: {
+  people: Person[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const current = people.find((p) => p.id === value);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={`prop-chip${current ? "" : " empty"}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {current ? (
+          <>
+            <Avatar person={current} /> <span className="prop-chip-text">{current.email}</span>
+          </>
+        ) : (
+          <>
+            <span className="avatar-empty" aria-hidden="true">+</span> Assign
+          </>
+        )}
+      </button>
+      {open && (
+        <Popover anchorRef={ref} onClose={close} id={menuId} label="Assignee" align="start" className="assignee-menu">
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={!value}
+            className="menu-item"
+            onClick={() => {
+              onChange("");
+              close();
+            }}
+          >
+            <span className="avatar-empty" aria-hidden="true">–</span> Nobody
+          </button>
+          {people.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={p.id === value}
+              className="menu-item"
+              onClick={() => {
+                onChange(p.id);
+                close();
+              }}
+            >
+              <Avatar person={p} /> <span className="ellipsis">{p.email}</span>
+              {p.role === "owner" && <span className="muted small"> owner</span>}
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** The description in Markdown, with a preview of how it will look. */
+function DescriptionField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  // An existing description opens as it reads; an empty one opens for writing.
+  const [tab, setTab] = useState<"write" | "preview">(() => (value.trim() ? "preview" : "write"));
+  return (
+    <div className="desc-field">
+      <div className="desc-head">
+        <span className="desc-label" id="desc-label">
+          Description
+        </span>
+        <div className="desc-tabs" role="tablist" aria-label="Description view">
+          {(["write", "preview"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className={tab === t ? "on" : undefined}
+              onClick={() => setTab(t)}
+            >
+              {t === "write" ? "Write" : "Preview"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === "write" ? (
+        <>
+          <textarea
+            aria-labelledby="desc-label"
+            value={value}
+            rows={5}
+            placeholder="Details, links, a plan…"
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <p className="desc-hint muted">
+            <code>**bold**</code> <code>*italic*</code> <code># Heading</code> <code>- list</code> <code>- [ ] to do</code>{" "}
+            <code>[link](https://…)</code>
+          </p>
+        </>
+      ) : value.trim() ? (
+        <div className="desc-preview" onDoubleClick={() => setTab("write")} title="Double-click to edit">
+          <Markdown source={value} />
+        </div>
+      ) : (
+        <p className="muted desc-preview">Nothing to preview yet.</p>
+      )}
+    </div>
+  );
+}
+

@@ -7,6 +7,7 @@ import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Avatar, usePeople } from "../people.tsx";
+import { stripMarkdown } from "../markdown.ts";
 
 interface Props {
   task: Task;
@@ -133,7 +134,7 @@ export function TaskCardContent({
       </div>
 
       {task.description && (
-        <div className="card-desc">{task.description}</div>
+        <div className="card-desc">{stripMarkdown(task.description)}</div>
       )}
 
       {task.links.length > 0 && (

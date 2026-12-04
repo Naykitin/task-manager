@@ -4,5 +4,5 @@
     "tsBuildInfoFile": "../node_modules/.tmp/tsconfig.test.tsbuildinfo",
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["./**/*.ts", "../worker", "../shared", "../scripts/admin/sql.ts", "../scripts/admin/queries.ts"]
+  "include": ["./**/*.ts", "../worker", "../shared", "../scripts/admin/sql.ts", "../scripts/admin/queries.ts", "../src/markdown.ts"]
 }
