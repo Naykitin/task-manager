@@ -223,7 +223,7 @@ export function Timesheet() {
                 <tbody>
                   {data.people.map((p) => (
                     <tr key={p.user_id}>
-                      <td title={p.email}>{p.name || p.email}</td>
+                      <td title={p.email} className="person-name">{p.name || p.email}</td>
                       <td className="num">{formatHours(p.duration_seconds)}</td>
                       <td className="num">{formatDuration(p.duration_seconds)}</td>
                     </tr>

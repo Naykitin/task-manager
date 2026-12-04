@@ -49,13 +49,7 @@ export async function updateProfile(req: Request, userId: string, env: Env): Pro
   if (body.display_name !== undefined) {
     let name: string | null = null;
     if (body.display_name !== null) {
-      // One line, no control characters, collapsed spaces.
-      name = requireString(body.display_name, "display_name", { max: 200 })
-        .replace(/[\u0000-\u001f\u007f]/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (name.length > 40) throw new HttpError(400, "The name can be at most 40 characters");
-      if (!name) name = null;
+      name = cleanDisplayName(requireString(body.display_name, "display_name", { max: 200 }));
     }
     sets.push("display_name = ?");
     binds.push(name);
@@ -75,5 +69,25 @@ export async function updateProfile(req: Request, userId: string, env: Env): Pro
     .bind(...binds, userId)
     .run();
   return json({ ok: true });
+}
+
+/**
+ * One visible line: NFC, no control or format characters (zero-width, bidi
+ * overrides), no line separators, single spaces. A name cannot look like an
+ * email (MCP finds people by email first, then by name) nor stack combining
+ * marks. Returns null for a name that is empty once cleaned.
+ */
+export function cleanDisplayName(raw: string): string | null {
+  const name = raw
+    .normalize("NFC")
+    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!name) return null;
+  if (name.length > 40) throw new HttpError(400, "The name can be at most 40 characters");
+  if (name.includes("@")) throw new HttpError(400, "A name cannot contain @");
+  if (/\p{M}{3,}/u.test(name)) throw new HttpError(400, "That name has too many accents on one letter");
+  if (!/[\p{L}\p{N}]/u.test(name)) throw new HttpError(400, "A name needs at least one letter or digit");
+  return name;
 }
 

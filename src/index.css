@@ -3861,4 +3861,10 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   border-radius: 50%;
   cursor: pointer;
 }
+/* A name never reorders the text around it (bidi characters are also stripped on save). */
+.prop-chip-text,
+.assignee-menu .ellipsis,
+.person-name {
+  unicode-bidi: isolate;
+}
 
