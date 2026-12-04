@@ -899,11 +899,13 @@ a { color: inherit; }
 .faq details p { margin-top: 12px; max-width: 720px; font-size: 17px; line-height: 1.5; color: #4a4f5a; }
 
 /* Taller than the screen with a sticky inside, like the other scenes: the
-   raccoon falls asleep over most of a screen of scrolling, not one flick. */
+   raccoon falls asleep over about half a screen of scrolling and the clip
+   ends well before the page does (iOS toolbars change the viewport height,
+   so the end of the page must not be needed to finish it). */
 .foot {
   position: relative;
   margin-top: 60px;
-  height: 190svh;
+  height: 150svh;
   background: var(--paper);
   color: var(--ink);
   text-align: center;

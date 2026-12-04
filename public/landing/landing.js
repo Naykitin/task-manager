@@ -215,7 +215,7 @@ whileNear(nightSec, nightTick);
 
 /* ---------- Footer: the raccoon falls asleep as the page reaches its end ---------- */
 const foot = document.querySelector(".foot");
-whileNear(foot, scrubber(foot, document.querySelector(".foot__raccoon"), 0.95));
+whileNear(foot, scrubber(foot, document.querySelector(".foot__raccoon"), 0.6));
 
 /* ---------- Tour: tabs (arrow keys move between them, as in a tablist) ---------- */
 const tourTabs = Array.from(document.querySelectorAll(".tour__tab"));
