@@ -200,6 +200,20 @@ describe("MCP get_report", () => {
     expect(m.text).not.toMatch(/amount_minor|"currency"/);
   });
 
+  it("lists people for the owner, none for a viewer, only visible time for a narrowed member", async () => {
+    const args = { start: "2026-11-01", end: "2026-11-30" };
+    const o = await callTool(await createApiKey(A.owner), "get_report", args);
+    expect(o.isError, o.text).toBe(false);
+    expect(JSON.parse(o.text).people).toHaveLength(4);
+    const v = await callTool(await createApiKey(viewer, ["read"]), "get_report", args);
+    expect(v.isError, v.text).toBe(false);
+    expect(JSON.parse(v.text).people).toEqual([]);
+    const n = await callTool(await createApiKey(narrowed), "get_report", args);
+    expect(n.isError, n.text).toBe(false);
+    const people = JSON.parse(n.text).people as { seconds: number }[];
+    expect(people.reduce((t, p) => t + p.seconds, 0)).toBe(5400);
+  });
+
   it("sets a budget through update_client (owner)", async () => {
     const ownerKey = await createApiKey(A.owner);
     const r = await callTool(ownerKey, "update_client", { client: A.clientId, budget: { kind: "hours", hours: 3, period: "month" } });
