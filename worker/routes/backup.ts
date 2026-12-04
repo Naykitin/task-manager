@@ -191,7 +191,7 @@ export async function importTimeEntriesCsv(
     const get = (name: string) => (col(name) >= 0 ? fromCsvCell((r[col(name)] ?? "").trim()) : "");
     const board = get("board");
     const task = get("task");
-    if (isTimesheet && /^total$/i.test(get("date"))) continue; // summary row
+    if (isTimesheet && /^(total|amount [a-z]{3})$/i.test(get("date"))) continue; // summary rows
     if (!board || !task) {
       problems.push({ line, reason: "board and task are required" });
       continue;

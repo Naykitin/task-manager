@@ -357,7 +357,7 @@ export async function exportTimesheetCsv(
     `TOTAL,,,,${hms(data.total_seconds)},${(data.total_seconds / 3600).toFixed(2)},${data.total_seconds}`,
   );
   for (const m of data.amounts ?? []) {
-    lines.push(`AMOUNT ${m.currency},,,,${(m.amount_minor / 100).toFixed(2)}`);
+    lines.push(`${csvCell(`AMOUNT ${m.currency}`)},,,,${(m.amount_minor / 100).toFixed(2)}`);
   }
 
   const csv = lines.join("\n");
