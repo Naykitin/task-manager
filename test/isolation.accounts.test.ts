@@ -126,6 +126,7 @@ describe("lists and searches never include another account's data", () => {
     ["API keys", () => "/api/api-keys"],
     ["me", () => "/api/auth/me"],
     ["people", () => "/api/account/people"],
+    ["team timers", () => "/api/timer/team"],
     ["people of own board", () => `/api/account/people?board_id=${B.boardId}`],
     ["tasks assigned to A's owner", () => `/api/tasks/search?assignee=${A.owner.id}`],
     ["tasks assigned to me", () => "/api/tasks/search?assignee=me"],

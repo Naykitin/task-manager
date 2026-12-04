@@ -109,6 +109,7 @@ describe("MCP: another account's resources are not found", () => {
     ["list_boards", {}],
     ["list_clients", {}],
     ["get_active_timer", {}],
+    ["get_team_timers", {}],
     ["get_pomodoro", {}],
     ["get_timesheet", { start: "2026-01-01", end: "2026-12-31" }],
     ["get_report", { start: "2026-01-01", end: "2026-12-31" }],

@@ -141,6 +141,69 @@ export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTi
   return { ...row, elapsed_seconds: elapsed };
 }
 
+export interface TeamTimer {
+  entry_id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
+  started_at: string;
+  elapsed_seconds: number;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  client_name: string | null;
+}
+
+/**
+ * Who else in the account is tracking right now (the caller's own timer is
+ * findActiveTimer). Only logins of this account, only boards the caller may see
+ * (a narrowed member never learns about work on hidden clients, a private board
+ * stays private), and nothing for viewers: they never see who tracked what.
+ */
+export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer[]> {
+  if (who.role === "viewer") return [];
+  // Auto-stop is lazy (it runs when a timer is read): apply each colleague's own
+  // limit first, so a forgotten timer is not shown as still running.
+  const open = await env.DB.prepare(
+    `SELECT DISTINCT te.user_id FROM time_entries te
+       JOIN users u ON u.id = te.user_id AND (u.id = ?1 OR u.account_id = ?1)
+      WHERE te.ended_at IS NULL AND te.user_id <> ?2 LIMIT 20`,
+  )
+    .bind(who.accountId, who.actorId)
+    .all<{ user_id: string }>();
+  for (const o of open.results) await autoStopExpired(env, o.user_id);
+  const vis = visibleBoards(who, "b");
+  const { results } = await env.DB.prepare(
+    `SELECT te.id AS entry_id, te.user_id, u.email, u.display_name AS name, u.avatar, u.avatar_tone,
+            te.started_at, t.id AS task_id, t.title AS task_title,
+            b.id AS board_id, b.name AS board_name, cl.name AS client_name
+       FROM time_entries te
+       JOIN users u ON u.id = te.user_id AND (u.id = ?1 OR u.account_id = ?1)
+       JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b ON b.id = c.board_id
+       LEFT JOIN clients cl ON cl.id = b.client_id
+      WHERE te.ended_at IS NULL AND te.user_id <> ?2 AND ${vis.sql}
+      ORDER BY te.started_at ASC
+      LIMIT 50`,
+  )
+    .bind(who.accountId, who.actorId, ...vis.binds)
+    .all<Omit<TeamTimer, "elapsed_seconds">>();
+  const now = Date.now();
+  return results.map((r) => ({
+    ...r,
+    elapsed_seconds: Math.max(0, Math.round((now - new Date(r.started_at).getTime()) / 1000)),
+  }));
+}
+
+/** GET /api/timer/team */
+export async function getTeamTimers(who: Identity, env: Env): Promise<Response> {
+  return json({ running: await findTeamTimers(env, who) });
+}
+
 /** GET /api/timer/active */
 export async function getActiveTimer(who: Identity, env: Env): Promise<Response> {
   return json({ active: await findActiveTimer(env, who) });

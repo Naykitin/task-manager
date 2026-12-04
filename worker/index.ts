@@ -215,6 +215,9 @@ async function authedRoute(
   if (a === "timer" && b === "active" && !c && method === "GET") {
     return timer.getActiveTimer(who, env);
   }
+  if (a === "timer" && b === "team" && !c && method === "GET") {
+    return timer.getTeamTimers(who, env);
+  }
 
   // ---- Pomodoro ----
   if (a === "pomodoro" && !b && method === "GET") return pomodoro.getPomodoro(who, env);

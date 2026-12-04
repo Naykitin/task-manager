@@ -74,6 +74,23 @@ export interface ActiveTimer {
   elapsed_seconds: number;
 }
 
+/** A colleague's running timer (GET /api/timer/team). */
+export interface TeamTimer {
+  entry_id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
+  started_at: string;
+  elapsed_seconds: number;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  client_name: string | null;
+}
+
 export interface PomodoroState {
   session: PomodoroSession | null;
   settings: PomodoroSettings;
@@ -218,6 +235,7 @@ export const api = {
 
   // ---- Active timer (any board) ----
   activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),
+  teamTimers: () => request<{ running: TeamTimer[] }>("/api/timer/team"),
 
   // ---- Pomodoro ----
   pomodoro: () => request<PomodoroState>("/api/pomodoro"),

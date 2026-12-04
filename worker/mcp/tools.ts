@@ -359,6 +359,17 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "get_team_timers",
+    description:
+      "Who else in the account is tracking time right now: person, task, board, client and elapsed seconds. Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
+    scope: "read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: {} },
+    async handler(_a, { who, env }) {
+      return { running: await timer.findTeamTimers(env, who) };
+    },
+  },
+  {
     name: "get_pomodoro",
     description:
       "Current Pomodoro session (phase, status, remaining time, completed focus intervals) and the user's Pomodoro settings. session is null when none is active.",
