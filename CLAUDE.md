@@ -67,6 +67,12 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 - `private/` is local-only (excluded via `.git/info/exclude`; the repo is
   public). Never `git add -f` anything from it. Backups `backup-*.sql` are
   gitignored and must stay out of git.
+- **Features with a legal angle** (other people's data, money, public links, files,
+  monitoring of people, a new third-party service) get a row in
+  `private/legal-review-register.md` *before* they are built. Nothing in that
+  register ships in a public launch (Pro, payments, domain) until its status is
+  verified by a lawyer or gestor. Never claim "no legal problems": state what was
+  researched and that a professional must confirm.
 - License is **AGPL-3.0-only** (v1.9.0+). Outside code needs a CLA.
 
 ## Security model (read before touching `worker/`)
