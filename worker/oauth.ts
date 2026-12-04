@@ -32,6 +32,26 @@ const REFRESH_TTL_MS = 30 * 24 * 3600_000;
 const MAX_CLIENTS = 5000;
 /** Apps one login may have connected at once: keeps self-approved clients from filling the table. */
 const MAX_GRANTS_PER_USER = 20;
+
+/**
+ * Other apps this login has connected (a live token) or just approved (a code not yet
+ * exchanged). Codes count too: otherwise many approvals made before any exchange would
+ * all pass the cap.
+ */
+async function connectedApps(env: Env, userId: string, exceptClientId: string): Promise<number> {
+  const now = new Date().toISOString();
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM (
+       SELECT client_id FROM oauth_tokens
+        WHERE user_id = ?1 AND client_id <> ?2 AND revoked_at IS NULL AND refresh_expires_at > ?3
+       UNION
+       SELECT client_id FROM oauth_codes
+        WHERE user_id = ?1 AND client_id <> ?2 AND expires_at > ?3)`,
+  )
+    .bind(userId, exceptClientId, now)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
 const REQUEST_AUD = "oauth-authorize";
 
 const CORS: Record<string, string> = {
@@ -176,7 +196,10 @@ async function register(req: Request, env: Env): Promise<Response> {
       .bind(now)
       .first<{ client_id: string }>();
     if (!unused) {
-      return oauthJson({ error: "temporarily_unavailable", error_description: "Registration is temporarily unavailable" }, 503);
+      const res = oauthJson({ error: "temporarily_unavailable", error_description: "Registration is temporarily unavailable" }, 503);
+      res.headers.set("retry-after", "3600");
+      console.warn("oauth: client table full, registration refused");
+      return res;
     }
     // D1 does not reliably cascade: its dead tokens and expired codes go with it.
     await env.DB.batch([
@@ -488,13 +511,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
   // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already
   // connected is always fine.
-  const connected = await env.DB.prepare(
-    `SELECT COUNT(DISTINCT client_id) AS n FROM oauth_tokens
-      WHERE user_id = ? AND client_id <> ? AND revoked_at IS NULL AND refresh_expires_at > ?`,
-  )
-    .bind(userId, client.client_id, new Date().toISOString())
-    .first<{ n: number }>();
-  if ((connected?.n ?? 0) >= MAX_GRANTS_PER_USER) {
+  if ((await connectedApps(env, userId, client.client_id)) >= MAX_GRANTS_PER_USER) {
     return rerender(`You have ${MAX_GRANTS_PER_USER} apps connected. Disconnect one in Settings > Integrations, then try again.`);
   }
 
@@ -608,6 +625,10 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
+    // Again at the exchange: approvals made at the same moment all passed the consent check.
+    if ((await connectedApps(env, row.user_id, row.client_id)) >= MAX_GRANTS_PER_USER) {
+      return oauthError("access_denied", `Too many connected apps (max ${MAX_GRANTS_PER_USER}); disconnect one first`);
+    }
     return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }
 

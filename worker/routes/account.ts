@@ -9,14 +9,24 @@ import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
  * learned the password could have created a key or connected an app; changing the
  * password must cut that too.
  */
-async function invalidateOtherSessions(env: Env, userId: string, revokeApiKeys: boolean): Promise<Response> {
+async function invalidateOtherSessions(
+  env: Env,
+  userId: string,
+  revokeApiKeys: boolean,
+  /** A new password hash, written in the same batch: the cut happens with it or not at all. */
+  newPasswordHash?: string,
+): Promise<Response> {
   const now = new Date().toISOString();
   const [, oauth, keys] = await env.DB.batch([
-    env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(now, userId),
+    newPasswordHash
+      ? env.DB.prepare("UPDATE users SET sessions_valid_after = ?, password_hash = ? WHERE id = ?").bind(now, newPasswordHash, userId)
+      : env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(now, userId),
     env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
     revokeApiKeys
       ? env.DB.prepare("UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId)
       : env.DB.prepare("SELECT 1 WHERE 0"),
+    // An app approved but not yet exchanged would get fresh tokens after the cut.
+    env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
   ]);
   // The current device gets a fresh session, dated after the cut (see resolveSession).
   const token = await createSessionToken(userId, env, Math.floor(Date.parse(now) / 1000) + 1);
@@ -43,10 +53,7 @@ export async function changePassword(req: Request, userId: string, env: Env): Pr
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
-    .bind(await hashPassword(next), userId)
-    .run();
-  return invalidateOtherSessions(env, userId, revokeKeysOf(body));
+  return invalidateOtherSessions(env, userId, revokeKeysOf(body), await hashPassword(next));
 }
 
 /** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */

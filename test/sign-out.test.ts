@@ -37,6 +37,14 @@ describe("changing the password", () => {
     const key = await createApiKey(me);
     const token = await connectApp(me);
     expect(await keyWorks(key)).toBe(true);
+    // An app approved a moment ago, its code not yet exchanged.
+    const pendingClient = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO oauth_clients (client_id, client_name, redirect_uris) VALUES (?, 'Pending', '[]')").bind(pendingClient).run();
+    await env.DB.prepare(
+      "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at) VALUES (?, ?, ?, 'https://x.example/cb', 'x', 'read', ?)",
+    )
+      .bind(`h-${pendingClient}`, pendingClient, me.id, future)
+      .run();
 
     const r = await api("/api/account/password", {
       method: "POST",
@@ -47,6 +55,8 @@ describe("changing the password", () => {
     expect(r.body.revoked).toEqual({ oauth_tokens: 1, api_keys: 1 });
     expect(await tokenRevoked(token)).toBe(true);
     expect(await keyWorks(key)).toBe(false);
+    const codes = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_codes WHERE user_id = ?").bind(me.id).first<{ n: number }>();
+    expect(codes?.n).toBe(0);
     // The old cookie is cut, the fresh one works.
     expect((await api("/api/auth/me", { as: me })).status).toBe(401);
     expect((await api("/api/auth/me", { as: { ...me, cookie: cookieOf(r) } })).status).toBe(200);

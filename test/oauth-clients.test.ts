@@ -41,6 +41,7 @@ describe("a full client table", () => {
 
     const r = await registerClient();
     expect(r.status).toBe(503);
+    expect(r.headers.get("retry-after")).toBe("3600");
     expect(await clientCount()).toBe(CAP);
     const live = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_tokens WHERE client_id LIKE 'live-%'").first<{ n: number }>();
     expect(live?.n).toBe(CAP);
@@ -96,5 +97,76 @@ describe("connected apps per login", () => {
     expect(await res.text()).toContain("20 apps connected");
     const codes = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_codes WHERE client_id = ?").bind(clientId).first<{ n: number }>();
     expect(codes?.n).toBe(0);
+  });
+});
+
+describe("approved but not yet exchanged apps count too", () => {
+  const b64u = (buf: ArrayBuffer | Uint8Array) =>
+    btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+  async function pendingCodes(prefix: string, n: number, userId: string): Promise<void> {
+    await fill(prefix, n, userId, false);
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
+       INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at)
+       SELECT ? || 'c' || i, ? || i, ?, 'https://x.example/cb', 'x', 'read', ? FROM k`,
+    )
+      .bind(n, prefix, prefix, userId, future)
+      .run();
+  }
+
+  it("20 pending approvals block a 21st consent", async () => {
+    const me = await register("oauth-cap-codes@example.test");
+    await pendingCodes("pend-", 20, me.id);
+    const reg = await registerClient();
+    const q = new URLSearchParams({
+      client_id: reg.body.client_id as string,
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+      state: "s",
+    });
+    const page = await api(`/oauth/authorize?${q}`, { as: me });
+    const reqToken = /name="req" value="([^"]+)"/.exec(page.text)![1];
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/oauth/authorize`, {
+        method: "POST",
+        headers: { Origin: BASE, "content-type": "application/x-www-form-urlencoded", cookie: me.cookie, "cf-connecting-ip": "10.81.0.2" },
+        body: new URLSearchParams({ req: reqToken, decision: "approve", scope: "read" }),
+        redirect: "manual",
+      }),
+    );
+    expect(await res.text()).toContain("20 apps connected");
+  });
+
+  it("the cap is checked again when a code is exchanged", async () => {
+    const me = await register("oauth-cap-exchange@example.test");
+    await fill("held-", 20, me.id, true);
+    const reg = await registerClient();
+    const clientId = reg.body.client_id as string;
+    // A code that passed consent before the other apps were connected.
+    const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const code = "tmc_" + crypto.randomUUID().replace(/-/g, "");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code)))]
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    await env.DB.prepare(
+      "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at) VALUES (?, ?, ?, ?, ?, 'read', ?)",
+    )
+      .bind(hash, clientId, me.id, "https://agent.example/cb", challenge, future)
+      .run();
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/oauth/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "10.81.0.3" },
+        body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: "https://agent.example/cb", client_id: clientId, code_verifier: verifier }),
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("access_denied");
+    const tokens = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_tokens WHERE client_id = ?").bind(clientId).first<{ n: number }>();
+    expect(tokens?.n).toBe(0);
   });
 });

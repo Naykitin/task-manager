@@ -52,3 +52,13 @@ describe("REST writes per login", () => {
     expect((await api(`/api/tasks/${B.taskId}`, { method: "PATCH", as: B.owner, body: { title: "other login" } })).status).toBe(200);
   });
 });
+
+describe("voice apply size", () => {
+  it("takes at most 50 new tasks at once", async () => {
+    const A = await seedAccount("limits-voice-apply");
+    const tasks = Array.from({ length: 51 }, (_, i) => ({ title: `v${i}`, column_id: A.columnId }));
+    const r = await api(`/api/voice-notes/${A.voiceNoteId}/apply`, { method: "POST", as: A.owner, body: { new_tasks: tasks } });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain("At most 50");
+  });
+});

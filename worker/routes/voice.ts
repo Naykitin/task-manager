@@ -273,6 +273,11 @@ export async function applyVoiceNote(
   if (!Array.isArray(body.new_tasks) || body.new_tasks.length === 0) {
     throw new HttpError(400, "new_tasks must be a non-empty array");
   }
+  // Same caps as bulk_create_tasks over MCP: one request cannot write without bound.
+  if (body.new_tasks.length > 50) throw new HttpError(400, "At most 50 new tasks at once");
+  if (body.new_tasks.some((t) => Array.isArray((t as { links?: unknown })?.links) && (t as { links: unknown[] }).links.length > 20)) {
+    throw new HttpError(400, "At most 20 links per task");
+  }
   // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
   // The same list is checked below and written further down, so nothing unchecked is written.
   const newTasks = body.new_tasks
