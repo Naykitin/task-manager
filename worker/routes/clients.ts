@@ -111,22 +111,24 @@ export async function createClient(req: Request, who: Identity, env: Env): Promi
     body.rate_minor === undefined ? null : parseRate(body.rate_minor),
     body.currency === undefined ? "USD" : parseCurrency(body.currency),
   ];
-  if (hasFeature(who, "clients")) {
-    await env.DB.prepare(
-      `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(...values)
-      .run();
-  } else {
-    // Free: the limit is checked in the statement itself, so parallel requests cannot pass it.
-    const res = await env.DB.prepare(
-      `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
-       SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM clients WHERE user_id = ?) < ?`,
-    )
-      .bind(...values, userId, FREE_CLIENT_LIMIT)
-      .run();
-    if (!res.meta.changes) requirePlan(who, "clients");
+  // The name check (and on Free the limit) is part of the INSERT itself, so two
+  // requests at the same moment cannot both pass it.
+  const limited = !hasFeature(who, "clients");
+  const res = await env.DB.prepare(
+    `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
+     SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?))
+        AND (? = 0 OR (SELECT COUNT(*) FROM clients WHERE user_id = ?) < ?)`,
+  )
+    .bind(...values, userId, name, limited ? 1 : 0, userId, FREE_CLIENT_LIMIT)
+    .run();
+  if (!res.meta.changes) {
+    const taken = await env.DB.prepare("SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?)")
+      .bind(userId, name)
+      .first();
+    if (taken) throw new HttpError(409, "A client with this name already exists");
+    requirePlan(who, "clients");
+    throw new HttpError(409, "Try again");
   }
   return json({ client: await getOne(env, who, id) }, { status: 201 });
 }

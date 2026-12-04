@@ -61,7 +61,7 @@ export interface Session {
   cookie: string;
 }
 
-const PASSWORD = "correct horse battery staple";
+export const PASSWORD = "correct horse battery staple";
 
 /** TERMS_VERSION in vitest.config.ts: consent is on in tests, as it will be in production. */
 export const TERMS = "test-terms-1";
