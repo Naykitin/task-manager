@@ -131,6 +131,29 @@ describe("Free account", () => {
     expect(await snapshot(free.id)).toEqual(before);
   });
 
+  it("over MCP, the Pro limits hold too (second client, links, budgets)", async () => {
+    const key = await createApiKey(free, ["read", "write"]);
+    const boardId = (await ok("/api/boards", { as: free })).boards[0].id;
+    const board = await ok(`/api/boards/${boardId}`, { as: free });
+    const tasks = board.board.columns.flatMap((c: { tasks: { id: string }[] }) => c.tasks);
+    const clients = (await ok("/api/clients", { as: free })).clients;
+    if (clients.length === 0) await ok("/api/clients", { method: "POST", as: free, body: { name: "First" } });
+    const clientId = (await ok("/api/clients", { as: free })).clients[0].id;
+    const probes: [string, Record<string, unknown>][] = [
+      ["create_client", { name: "Second client" }],
+      ["link_tasks", { from_task_id: tasks[0].id, to_task_id: tasks[1].id, relation_type: "related" }],
+      ["update_board", { board_id: boardId, budget: { kind: "hours", hours: 5 } }],
+      ["update_client", { client: clientId, budget: { kind: "hours", hours: 5 } }],
+    ];
+    for (const [tool, args] of probes) {
+      const before = await snapshot(free.id);
+      const r = await callTool(key, tool, args);
+      expect(r.isError, `${tool}: ${r.text}`).toBe(true);
+      expect(r.text, tool).toMatch(/Pro/);
+      expect(await snapshot(free.id), tool).toEqual(before);
+    }
+  });
+
   it("MCP get_report is refused", async () => {
     const key = await createApiKey(free, ["read"]);
     const r = await callTool(key, "get_report", { start: "2026-11-01", end: "2026-11-30" });
