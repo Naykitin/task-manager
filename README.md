@@ -504,8 +504,8 @@ code (an owner's whole account, or one member/viewer login), recorded as SQL;
 
 **Plans.** An account is on Free unless it has an active row in `plan_grants`
 (written only by `grant`; a payment provider will add its own table later).
-Free: one board, no clients, members, reports or budgets, and AI assistants /
-API keys can only read. What each plan allows is in `worker/plan.ts`; losing a
+Free: one board and one client (with its rate), no members, reports, budgets
+or task links; AI assistants work with the same limits. What each plan allows is in `worker/plan.ts`; losing a
 plan never deletes data. Needs Node 24+.
 
 ## Bot check (optional)

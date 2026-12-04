@@ -5,7 +5,8 @@ import { useLive } from "../live.ts";
 import { formatMoney, minorToInput, parseMoneyToMinor } from "../format.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
-import { usePerms } from "../permissions.ts";
+import { FREE_CLIENT_LIMIT, usePerms } from "../permissions.ts";
+import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "RUB", "UAH", "KZT", "BYN", "PLN", "CZK", "CHF", "CAD", "AUD", "TRY", "AED", "CNY", "JPY"];
 const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
@@ -175,7 +176,7 @@ function ClientForm({
 }
 
 export function Clients() {
-  const { canManageClients, canSeeMoney, isOwner, hasPro } = usePerms();
+  const { canManageClients, canSeeMoney, hasPro } = usePerms();
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -238,9 +239,7 @@ export function Clients() {
       <p className="muted">
         {canManageClients
           ? "Group boards by customer to track time and earnings separately. Assign a board to a client from the board toolbar. Your own project can be marked as not billed. Changing a rate only affects time you track afterwards."
-          : isOwner && !hasPro
-            ? "Clients you already have stay here and keep their boards and time; adding and changing clients is part of Pro."
-            : "Boards are grouped by client. Only the account owner can add, change or remove clients."}
+          : "Boards are grouped by client. Only the account owner can add, change or remove clients."}
       </p>
 
       {error && <div className="auth-error">{error}</div>}
@@ -315,7 +314,12 @@ export function Clients() {
         </ul>
       )}
 
-      {canManageClients && (
+      {canManageClients && !hasPro && (clients?.length ?? 0) >= FREE_CLIENT_LIMIT && (
+        <p className="muted small">
+          Free includes one client. More clients are <ProBadge />. {PRO_NOTE}
+        </p>
+      )}
+      {canManageClients && (hasPro || (clients?.length ?? 0) < FREE_CLIENT_LIMIT) && (
       <div className="settings-form">
         <h4>Add client</h4>
         <ClientForm

@@ -87,8 +87,9 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   compares roles.
 - **`worker/plan.ts` is the same for plans** (Free / Pro / Team, per account):
   `requirePlan(who, feature)` (403 `code: "plan_required"`), `requireBoardSlot()`;
-  `Identity.plan` comes from `plan_grants` in `IDENTITY_COLUMNS`, and
-  `effectiveScopes()` makes Free keys read-only. A new Pro feature goes in
+  `requireClientSlot()`; `Identity.plan` comes from `plan_grants` in
+  `IDENTITY_COLUMNS`. AI assistants (MCP) work on Free within the same limits.
+  A new Pro feature goes in
   `NEEDS` there and gets a probe in `test/plans.test.ts`. Losing a plan never
   deletes data. Tests: `register()` grants Pro unless `{ plan: "free" }`.
 - **Private boards** (`boards.private = 1`): `visibleBoards()` hides them from

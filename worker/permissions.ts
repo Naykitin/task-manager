@@ -1,7 +1,6 @@
 import type { Identity, Role } from "./auth.ts";
 import type { Scope } from "./apikeys.ts";
 import { HttpError } from "./util.ts";
-import { hasFeature } from "./plan.ts";
 
 // ---------------------------------------------------------------------------
 // The single source of truth for what each role may do and see. Routes, MCP
@@ -106,12 +105,9 @@ export function seesAllBoards(who: Identity): boolean {
   return who.role === "owner";
 }
 
-/**
- * Viewers' API keys and OAuth tokens never carry more than `read`; neither do
- * anyone's on the Free plan (plan.ts, feature api_write).
- */
+/** Viewers' API keys and OAuth tokens never carry more than `read`. */
 export function effectiveScopes(who: Identity, scopes: Set<Scope>): Set<Scope> {
-  if (who.role !== "viewer" && hasFeature(who, "api_write")) return scopes;
+  if (who.role !== "viewer") return scopes;
   return new Set<Scope>(scopes.has("read") ? ["read"] : []);
 }
 
