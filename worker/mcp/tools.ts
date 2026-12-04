@@ -14,6 +14,7 @@ import * as timer from "../routes/timer.ts";
 import * as reports from "../routes/reports.ts";
 import * as timesheet from "../routes/timesheet.ts";
 import { listPeople } from "../lib/assignee.ts";
+import * as links from "../routes/links.ts";
 
 // ---------------------------------------------------------------------------
 // MCP tools. Each tool declares the scope it needs; tools the caller's key
@@ -926,21 +927,8 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      await assertTaskVisible(env, who, from);
-      await assertTaskVisible(env, who, to);
-      const rel = optString(a.relation_type);
-      if (rel && rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
-        throw new HttpError(400, "relation_type must be blocks, related or duplicate");
-      }
-      const res = await env.DB.prepare(
-        `DELETE FROM task_links
-          WHERE ((from_task_id = ?1 AND to_task_id = ?2)
-              OR (from_task_id = ?2 AND to_task_id = ?1 AND relation_type != 'blocks'))
-            AND (?3 IS NULL OR relation_type = ?3)`,
-      )
-        .bind(from, to, rel ?? null)
-        .run();
-      return { ok: true, removed: res.meta.changes ?? 0 };
+      const removed = await links.removeLink(env, who, from, to, optString(a.relation_type));
+      return { ok: true, removed };
     },
   },
   {
@@ -1075,18 +1063,7 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      const rel = a.relation_type;
-      if (rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
-        throw new HttpError(400, "relation_type must be blocks, related or duplicate");
-      }
-      if (from === to) throw new HttpError(400, "A task cannot link to itself");
-      await assertTaskVisible(env, who, from);
-      await assertTaskVisible(env, who, to);
-      await env.DB.prepare(
-        "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
-      )
-        .bind(newId(), from, to, rel)
-        .run();
+      const rel = await links.createLink(env, who, from, to, a.relation_type);
       return { ok: true, from_task_id: from, to_task_id: to, relation_type: rel };
     },
   },

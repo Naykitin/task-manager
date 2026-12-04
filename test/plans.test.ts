@@ -77,6 +77,16 @@ describe("Free account", () => {
     expect(r.status).toBe(404);
   });
 
+  it("cannot link tasks by hand", async () => {
+    const board = await ok(`/api/boards/${firstBoard}`, { as: free });
+    const columnId = board.board.columns[0].id;
+    const a = (await ok("/api/tasks", { method: "POST", as: free, body: { column_id: columnId, title: "a" } })).task.id;
+    const b = (await ok("/api/tasks", { method: "POST", as: free, body: { column_id: columnId, title: "b" } })).task.id;
+    const r = await api(`/api/tasks/${a}/links`, { method: "POST", as: free, body: { task_id: b, relation_type: "related" } });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("plan_required");
+  });
+
   it("may still clear a budget (null)", async () => {
     await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { budget: null } });
   });

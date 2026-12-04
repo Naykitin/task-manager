@@ -27,6 +27,7 @@ import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
+import * as links from "./routes/links.ts";
 import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
@@ -260,6 +261,12 @@ async function authedRoute(
   if (a === "tasks" && b && !c) {
     if (method === "PATCH") return tasks.updateTask(req, b, who, env, actorId);
     if (method === "DELETE") return tasks.deleteTask(b, who, env);
+  }
+  if (a === "tasks" && b && c === "links" && !d && method === "POST") {
+    return links.addTaskLink(req, b, who, env);
+  }
+  if (a === "tasks" && b && c === "links" && !d && method === "DELETE") {
+    return links.deleteTaskLink(url, b, who, env);
   }
   if (a === "tasks" && b && c === "move" && method === "PATCH") {
     return tasks.moveTask(req, b, who, env, actorId);

@@ -29,7 +29,8 @@ export type Feature =
   | "members" // members and viewers
   | "reports" // Time -> Report, get_report
   | "budgets" // budgets on clients and boards
-  | "api_write"; // MCP / API keys / OAuth beyond read
+  | "api_write" // MCP / API keys / OAuth beyond read
+  | "links"; // linking tasks (by hand, over MCP, or from Voice inbox proposals)
 
 const RANK: Record<Plan, number> = { free: 0, pro: 1, team: 2 };
 
@@ -40,6 +41,7 @@ const NEEDS: Record<Feature, Plan> = {
   reports: "pro",
   budgets: "pro",
   api_write: "pro",
+  links: "pro",
 };
 
 export const FREE_BOARD_LIMIT = 1;
@@ -52,6 +54,7 @@ const LABEL: Record<Feature, string> = {
   reports: "Reports",
   budgets: "Budgets",
   api_write: "Changes through AI assistants and the API",
+  links: "Linking tasks",
 };
 
 /**
