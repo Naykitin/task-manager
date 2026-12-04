@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types.ts";
 import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
+import { csvCell } from "../lib/csv.ts";
 import type { Identity } from "../auth.ts";
 import { redactMoney, visibleBoards } from "../permissions.ts";
 
@@ -327,11 +328,6 @@ function hms(totalSeconds: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
 }
 
-function csvEscape(value: string): string {
-  if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}
-
 export async function exportTimesheetCsv(
   url: URL,
   who: Identity,
@@ -346,9 +342,9 @@ export async function exportTimesheetCsv(
       lines.push(
         [
           day.date,
-          csvEscape(t.client_name ?? ""),
-          csvEscape(t.board_name),
-          csvEscape(t.task_title),
+          csvCell(t.client_name ?? ""),
+          csvCell(t.board_name),
+          csvCell(t.task_title),
           hms(t.duration_seconds),
           (t.duration_seconds / 3600).toFixed(2),
           String(t.duration_seconds),
@@ -361,7 +357,7 @@ export async function exportTimesheetCsv(
     `TOTAL,,,,${hms(data.total_seconds)},${(data.total_seconds / 3600).toFixed(2)},${data.total_seconds}`,
   );
   for (const m of data.amounts ?? []) {
-    lines.push(`AMOUNT ${m.currency},,,,${(m.amount_minor / 100).toFixed(2)}`);
+    lines.push(`${csvCell(`AMOUNT ${m.currency}`)},,,,${(m.amount_minor / 100).toFixed(2)}`);
   }
 
   const csv = lines.join("\n");
