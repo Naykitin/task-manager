@@ -783,6 +783,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 {currentClient.name}
               </span>
             )}
+            {voiceAvailable && (
+              <button type="button" className="btn sm ghost" onClick={() => setVoiceOpen(true)} title="Turn a note into tasks">
+                🎤 Capture <span className="alpha-badge">Alpha</span>
+              </button>
+            )}
             {features.team && people.length > 1 && (
               <button
                 type="button"
@@ -867,20 +872,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
       {error && <div className="banner-error">{error}</div>}
 
-      {currentBoard && voiceAvailable && (
-        <div className="voice-toggle-wrap">
-          <button className="btn ghost sm" onClick={() => setVoiceOpen((v) => !v)}>
-            {voiceOpen ? "▾" : "▸"} Add tasks via voice/text
-          </button>
-          {voiceOpen && (
-            <VoiceInbox
-              key={currentBoard.id}
-              boardId={currentBoard.id}
-              onApplied={reload}
-            />
-          )}
-        </div>
-      )}
 
       {!currentBoard ? (
         <div className="empty-block with-mascot">
@@ -973,6 +964,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           onNavigateToTask={onNavigateToTask}
           onTimeLog={(task) => setHistoryTask(task)}
         />
+      )}
+      {voiceOpen && currentBoard && (
+        <Modal title="Capture tasks" onClose={() => setVoiceOpen(false)}>
+          <VoiceInbox key={currentBoard.id} boardId={currentBoard.id} onApplied={reload} />
+        </Modal>
       )}
       {historyTask && (
         <TimeLogModal

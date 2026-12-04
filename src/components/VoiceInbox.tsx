@@ -310,7 +310,7 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
         <p>🔒 Voice/text task creation is disabled on this server.</p>
         <p className="muted">
           The account owner needs to switch it on and add an Anthropic API key
-          in Settings &rarr; AI &amp; Voice.
+          in Settings &rarr; Integrations &rarr; Voice inbox.
         </p>
       </div>
     );
@@ -323,15 +323,14 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
           {pendingCount} pending note{pendingCount === 1 ? "" : "s"} awaiting review
         </div>
       )}
-      <label className="field">
-        <span>Voice note transcript</span>
-        <textarea
-          rows={6}
-          value={transcript}
-          onChange={(e) => setTranscript(e.target.value)}
-          placeholder="Paste or type what was said…"
-        />
-      </label>
+      <textarea
+        className="voice-text"
+        aria-label="Note"
+        rows={6}
+        value={transcript}
+        onChange={(e) => setTranscript(e.target.value)}
+        placeholder="Dictate or paste what needs doing…"
+      />
 
       <div className="voice-mic-row">
         {speechCtor && (
@@ -339,13 +338,13 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
             {listening ? (
               <button
                 type="button"
-                className="btn danger sm mic-btn listening"
+                className="btn danger mic-btn listening"
                 onClick={stopListening}
               >
                 ⏹ Stop
               </button>
             ) : (
-              <button type="button" className="btn ghost sm mic-btn" onClick={startListening}>
+              <button type="button" className="btn mic-btn" onClick={startListening}>
                 🎤 Dictate
               </button>
             )}
@@ -372,7 +371,7 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
             insecure connection.
           </span>
         )}
-        <button className="btn primary" onClick={handleStructure} disabled={structuring}>
+        <button className="btn primary voice-structure" onClick={handleStructure} disabled={structuring}>
           {structuring ? "Structuring…" : "Structure"}
         </button>
       </div>

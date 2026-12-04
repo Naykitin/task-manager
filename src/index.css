@@ -1845,6 +1845,8 @@ select {
 
 /* ---- Integrations (MCP) ---- */
 .integrations { max-width: 960px; margin: 0 auto; padding: 1rem; display: grid; gap: 1rem; }
+/* Inside Settings the cards line up with every other section (and the Voice inbox card below). */
+.settings-body .integrations { max-width: none; margin: 0; padding: 0; gap: 16px; }
 .int-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.2rem; }
 .int-card h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
 .int-card code { font-family: var(--mono); font-size: .85rem; word-break: break-all; }
@@ -3866,5 +3868,50 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 .assignee-menu .ellipsis,
 .person-name {
   unicode-bidi: isolate;
+}
+
+/* ---- Voice inbox (Labs): one toolbar, one height ---- */
+.alpha-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(109, 139, 255, 0.16);
+  color: var(--accent);
+  font-family: var(--sans);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.voice-text {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--ctl-radius);
+  padding: 9px 11px;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+.voice-text:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(109, 139, 255, 0.18);
+}
+.voice-mic-row {
+  align-items: center;
+}
+.voice-mic-row .btn,
+.voice-mic-row select {
+  height: var(--ctl-h);
+}
+.voice-mic-row .mic-lang-select {
+  width: auto;
+}
+.voice-structure {
+  margin-left: auto;
 }
 
