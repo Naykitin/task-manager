@@ -705,7 +705,7 @@ select {
   background: none;
   border: 0;
   color: var(--text-faint);
-  cursor: grab;
+  cursor: move;
   touch-action: none;
   padding: 0 2px;
 }
@@ -757,7 +757,7 @@ select {
   background: none;
   border: 0;
   color: var(--text-faint);
-  cursor: grab;
+  cursor: move;
   padding: 2px 6px 2px 0;
   font-size: 16px;
   line-height: 1;
@@ -767,7 +767,7 @@ select {
   color: var(--text);
 }
 .column-grip:active {
-  cursor: grabbing;
+  cursor: move;
 }
 .column-title {
   flex: 1;
@@ -850,7 +850,7 @@ select {
 }
 .card.drag-overlay {
   box-shadow: var(--shadow);
-  cursor: grabbing;
+  cursor: move;
 }
 .card-head {
   display: flex;
@@ -861,7 +861,9 @@ select {
   background: transparent;
   border: none;
   color: var(--text-faint);
-  cursor: grab;
+  /* "move", not "grab": the system grab hand is white (Windows) and vanishes
+     on the light theme; the move arrows are dark with a light edge. */
+  cursor: move;
   padding: 6px 6px;
   margin: -6px 0 -6px -6px;
   font-size: 15px;
@@ -869,7 +871,7 @@ select {
   touch-action: none;
 }
 .drag-handle:active {
-  cursor: grabbing;
+  cursor: move;
 }
 .card-title {
   font-weight: 500;
