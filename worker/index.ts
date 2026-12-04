@@ -157,6 +157,12 @@ async function route(
     return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
   }
 
+  // Writes per login: 120 a minute (the MCP limiter's budget, under its own key), so
+  // one account cannot flood the shared database through the REST API.
+  if (method !== "GET" && method !== "HEAD" && !(await allow(env.MCP_LIMITER, `write:${who.actorId}`))) {
+    return tooManyRequests();
+  }
+
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
     if (req.headers.get("Upgrade") !== "websocket") return error(426, "Expected a WebSocket");

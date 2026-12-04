@@ -31,10 +31,14 @@ export async function createVoiceNote(
   const userId = who.accountId;
   const body = await readJson<{ transcript?: string; audio_url?: string }>(req);
   const transcript = requireString(body.transcript, "transcript", { max: 20_000 });
+  // Only a short http(s) link is kept (it is never fetched by the server).
   const audioUrl =
     typeof body.audio_url === "string" && body.audio_url.trim()
       ? body.audio_url.trim()
       : null;
+  if (audioUrl && (audioUrl.length > 2000 || !/^https?:\/\//i.test(audioUrl))) {
+    throw new HttpError(400, "audio_url must be an http(s) link of at most 2000 characters");
+  }
 
   const id = newId();
   await env.DB.prepare(

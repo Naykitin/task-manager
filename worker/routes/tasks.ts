@@ -23,9 +23,23 @@ import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editCon
 import { assigneeColumn, boardOfColumn, boardOfTask, checkAssignee } from "../lib/assignee.ts";
 
 /**
+ * Longest task description (characters, ~7 pages). The database is shared by every
+ * account: without a cap one account could fill it with a few thousand huge rows.
+ */
+export const MAX_DESCRIPTION = 20_000;
+
+/** Throws 400 when a description is over MAX_DESCRIPTION. */
+export function checkDescription(d: string | null | undefined): void {
+  if (d && d.length > MAX_DESCRIPTION) {
+    throw new HttpError(400, `description is too long (max ${MAX_DESCRIPTION} characters)`);
+  }
+}
+
+/**
  * Builds (without executing) the INSERT statement for a new task row.
  * Shared by createTask (manual, executed immediately) and applyVoiceNote
- * (ai_voice, executed as part of a single D1 batch).
+ * (ai_voice, executed as part of a single D1 batch). Every way a task is created goes
+ * through here, so the description cap is checked here.
  */
 export function buildInsertTaskStmt(
   env: Env,
@@ -39,6 +53,7 @@ export function buildInsertTaskStmt(
     originVoiceNoteId: string | null;
   },
 ): D1PreparedStatement {
+  checkDescription(params.description);
   return env.DB.prepare(
     "INSERT INTO tasks (id, column_id, title, description, position, source, origin_voice_note_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).bind(
@@ -142,7 +157,11 @@ export async function updateTask(
   const add = (field: string, value: unknown) =>
     writes.push({ field, cols: [field], values: [value], base: base && field in base ? [base[field]] : undefined });
   if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 }));
-  if (body.description !== undefined) add("description", normDescription(body.description));
+  if (body.description !== undefined) {
+    const description = normDescription(body.description);
+    checkDescription(description);
+    add("description", description);
+  }
   if (body.assignee_id !== undefined) {
     add("assignee_id", await checkAssignee(env, who, body.assignee_id, await boardOfTask(env, taskId)));
   }

@@ -434,6 +434,7 @@ function DescriptionField({ value, onChange }: { value: string; onChange: (v: st
           <textarea
             aria-labelledby="desc-label"
             value={value}
+            maxLength={20000}
             rows={5}
             placeholder="Details, links, a plan…"
             onChange={(e) => onChange(e.target.value)}
