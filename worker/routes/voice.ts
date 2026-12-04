@@ -31,10 +31,14 @@ export async function createVoiceNote(
   const userId = who.accountId;
   const body = await readJson<{ transcript?: string; audio_url?: string }>(req);
   const transcript = requireString(body.transcript, "transcript", { max: 20_000 });
+  // Only a short http(s) link is kept (it is never fetched by the server).
   const audioUrl =
     typeof body.audio_url === "string" && body.audio_url.trim()
       ? body.audio_url.trim()
       : null;
+  if (audioUrl && (audioUrl.length > 2000 || !/^https?:\/\//i.test(audioUrl))) {
+    throw new HttpError(400, "audio_url must be an http(s) link of at most 2000 characters");
+  }
 
   const id = newId();
   await env.DB.prepare(
@@ -268,6 +272,11 @@ export async function applyVoiceNote(
   const body = await readJson<{ new_tasks?: unknown }>(req);
   if (!Array.isArray(body.new_tasks) || body.new_tasks.length === 0) {
     throw new HttpError(400, "new_tasks must be a non-empty array");
+  }
+  // Same caps as bulk_create_tasks over MCP: one request cannot write without bound.
+  if (body.new_tasks.length > 50) throw new HttpError(400, "At most 50 new tasks at once");
+  if (body.new_tasks.some((t) => Array.isArray((t as { links?: unknown })?.links) && (t as { links: unknown[] }).links.length > 20)) {
+    throw new HttpError(400, "At most 20 links per task");
   }
   // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
   // The same list is checked below and written further down, so nothing unchecked is written.

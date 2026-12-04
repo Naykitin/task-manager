@@ -26,7 +26,30 @@ import { allow, clientIp } from "./ratelimit.ts";
 const CODE_TTL_MS = 10 * 60_000;
 const ACCESS_TTL_S = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 3600_000;
-const MAX_CLIENTS = 500;
+// Dynamic registration is open (MCP clients register themselves), so the table is capped.
+// When it is full, only a client nobody uses (no live token, no pending code) may be
+// evicted; a connected app is never removed to make room (registration answers 503).
+const MAX_CLIENTS = 5000;
+/** Apps one login may have connected at once: keeps self-approved clients from filling the table. */
+const MAX_GRANTS_PER_USER = 20;
+
+/**
+ * Other apps this login has connected (a live token) or just approved (a code not yet
+ * exchanged). Codes count too: otherwise many approvals made before any exchange would
+ * all pass the cap.
+ */
+async function connectedApps(env: Env, userId: string, exceptClientId: string, withCodes = true): Promise<number> {
+  const now = new Date().toISOString();
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM (
+       SELECT client_id FROM oauth_tokens
+        WHERE user_id = ?1 AND client_id <> ?2 AND revoked_at IS NULL AND refresh_expires_at > ?3
+       ${withCodes ? "UNION SELECT client_id FROM oauth_codes WHERE user_id = ?1 AND client_id <> ?2 AND expires_at > ?3" : ""})`,
+  )
+    .bind(userId, exceptClientId, now)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
 const REQUEST_AUD = "oauth-authorize";
 
 const CORS: Record<string, string> = {
@@ -160,27 +183,28 @@ async function register(req: Request, env: Env): Promise<Response> {
 
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_clients").first<{ n: number }>();
   if ((count?.n ?? 0) >= MAX_CLIENTS) {
-    // Evict oldest client without active tokens to prevent DoS
-    const oldestInactive = await env.DB.prepare(
+    const now = new Date().toISOString();
+    const unused = await env.DB.prepare(
       `SELECT c.client_id FROM oauth_clients c
-        WHERE NOT EXISTS (
-          SELECT 1 FROM oauth_tokens t
-           WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.refresh_expires_at > ?
-        )
+        WHERE NOT EXISTS (SELECT 1 FROM oauth_tokens t
+                           WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1)
+          AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_id = c.client_id AND k.expires_at > ?1)
         ORDER BY c.created_at ASC LIMIT 1`,
     )
-      .bind(new Date().toISOString())
+      .bind(now)
       .first<{ client_id: string }>();
-
-    const targetId = oldestInactive?.client_id;
-    if (targetId) {
-      await env.DB.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(targetId).run();
-    } else {
-      // If all have active tokens, evict the oldest created client
-      await env.DB.prepare(
-        "DELETE FROM oauth_clients WHERE client_id IN (SELECT client_id FROM oauth_clients ORDER BY created_at ASC LIMIT 1)",
-      ).run();
+    if (!unused) {
+      const res = oauthJson({ error: "temporarily_unavailable", error_description: "Registration is temporarily unavailable" }, 503);
+      res.headers.set("retry-after", "3600");
+      console.warn("oauth: client table full, registration refused");
+      return res;
     }
+    // D1 does not reliably cascade: its dead tokens and expired codes go with it.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM oauth_tokens WHERE client_id = ?").bind(unused.client_id),
+      env.DB.prepare("DELETE FROM oauth_codes WHERE client_id = ?").bind(unused.client_id),
+      env.DB.prepare("DELETE FROM oauth_clients WHERE client_id = ?").bind(unused.client_id),
+    ]);
   }
 
   const clientId = newId();
@@ -483,6 +507,12 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     return rerender("Open the app and accept the Terms of Service first, then try again.");
   }
 
+  // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already
+  // connected is always fine.
+  if ((await connectedApps(env, userId, client.client_id)) >= MAX_GRANTS_PER_USER) {
+    return rerender(`You have ${MAX_GRANTS_PER_USER} apps connected. Disconnect one in Settings > Integrations, then try again.`);
+  }
+
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");
   const granted = form.getAll("scope").map(String).filter((s): s is Scope => requested.includes(s as Scope));
   if (granted.length === 0) return rerender("Select at least one permission, or press Deny.");
@@ -593,6 +623,12 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
+    // Again at the exchange (live tokens only: the other pending codes of a burst of
+    // approvals would otherwise refuse each other): approvals made at the same moment
+    // all passed the consent check.
+    if ((await connectedApps(env, row.user_id, row.client_id, false)) >= MAX_GRANTS_PER_USER) {
+      return oauthError("invalid_grant", `Too many connected apps (max ${MAX_GRANTS_PER_USER}); disconnect one first`);
+    }
     return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }
 
