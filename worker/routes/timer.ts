@@ -161,10 +161,11 @@ export interface TeamTimer {
  * Who else in the account is tracking right now (the caller's own timer is
  * findActiveTimer). Only logins of this account, only boards the caller may see
  * (a narrowed member never learns about work on hidden clients, a private board
- * stays private), and nothing for viewers: they never see who tracked what.
+ * stays private), and nothing for viewers (they never see who tracked what) or for
+ * members while the owner has switched members_see_activity off.
  */
 export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer[]> {
-  if (who.role === "viewer") return [];
+  if (!who.seesActivity) return [];
   // Auto-stop is lazy (it runs when a timer is read): apply each colleague's own
   // limit first, so a forgotten timer is not shown as still running.
   const open = await env.DB.prepare(
@@ -260,7 +261,12 @@ export async function stopTimer(
   return json({ entry });
 }
 
-/** GET /api/tasks/:id/time-entries — every member's entries (each carries user_id). */
+/**
+ * GET /api/tasks/:id/time-entries — every member's entries (each carries user_id).
+ * Without seesActivity (a viewer, or a member while the owner hides colleagues'
+ * activity) only the caller's own entries: others' rows would show who is working
+ * on the task and for how long.
+ */
 export async function listTimeEntries(
   taskId: string,
   who: Identity,
@@ -269,10 +275,10 @@ export async function listTimeEntries(
   await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
-       FROM time_entries WHERE task_id = ?
+       FROM time_entries WHERE task_id = ? AND (? = 1 OR user_id = ?)
       ORDER BY started_at DESC`,
   )
-    .bind(taskId)
+    .bind(taskId, who.seesActivity ? 1 : 0, who.actorId)
     .all<TimeEntry>();
   return json({ entries: results });
 }

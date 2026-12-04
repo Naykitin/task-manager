@@ -38,6 +38,7 @@ export interface AppSettings {
   voice_enabled: boolean;
   /** Owner only: members and viewers may see rates and amounts. */
   members_see_money?: boolean;
+  members_see_activity?: boolean;
   auto_stop_hours: number;
   pomodoro: PomodoroSettings;
   anthropic: { configured: boolean; source: "user" | null; last4: string | null };
@@ -341,6 +342,7 @@ export const api = {
   updateSettings: (patch: {
     voice_enabled?: boolean;
     members_see_money?: boolean;
+    members_see_activity?: boolean;
     auto_stop_hours?: number;
     pomodoro?: Partial<PomodoroSettings>;
   }) =>

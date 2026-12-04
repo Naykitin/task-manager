@@ -31,7 +31,13 @@ run.
 - **Members.** An account owner can add members and viewers. The owner decides
   who has access, is responsible for them, and must have a legal basis for any
   personal data of others (for example clients) they put into the Service. For
-  business use, our [Data Processing Agreement](/legal/dpa) applies.
+  business use, our [Data Processing Agreement](/legal/dpa) applies. If you
+  add people who work for you, you are responsible for telling them what the
+  Service shows about their work (their tracked time and the task they are
+  tracking now, to you and, unless you switch it off, to other members), and
+  for having a legal basis for it under the laws that apply to you. The Service
+  is not designed for covert monitoring and is not a system for recording
+  working hours as required by employment law.
 - Tell us at {{EMAIL_SECURITY}} if you think your account has been misused.
 
 ## 3. Plans, trial and payment

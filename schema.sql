@@ -283,6 +283,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   pomo_auto_start     INTEGER NOT NULL DEFAULT 0  CHECK (pomo_auto_start IN (0, 1)),
   -- Owner's row: members/viewers may see rates and amounts (migrations/0012_member_roles.sql).
   members_see_money   INTEGER NOT NULL DEFAULT 0  CHECK (members_see_money IN (0, 1)),
+  -- Owner's row: members see colleagues' current work and hours (migrations/0023_members_see_activity.sql).
+  members_see_activity INTEGER NOT NULL DEFAULT 1 CHECK (members_see_activity IN (0, 1)),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 

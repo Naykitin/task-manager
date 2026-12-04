@@ -91,6 +91,59 @@ describe("forgotten timers", () => {
   });
 });
 
+describe("the owner's switch: members see what colleagues are working on", () => {
+  const NOV = "start=2026-11-01&end=2026-11-30";
+  const setSwitch = (on: boolean) =>
+    ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_activity: on } });
+
+  it("is on by default and the owner sees it in settings", async () => {
+    const s = await ok("/api/settings", { as: A.owner });
+    expect(s.members_see_activity).toBe(true);
+    expect("members_see_activity" in (await ok("/api/settings", { as: member }))).toBe(false); // only the owner sees the switch
+    await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: A.owner });
+    expect((await running(member)).some((r) => r.user_id === A.owner.id)).toBe(true);
+    expect((await ok(`/api/timesheet?${NOV}`, { as: member })).people.length).toBeGreaterThan(1);
+    expect((await ok(`/api/reports?${NOV}`, { as: member })).people.length).toBeGreaterThan(1);
+  });
+
+  it("off: members see no one's timer and no per-person hours, the owner still does", async () => {
+    await setSwitch(false);
+    try {
+      expect(await running(member)).toEqual([]);
+      expect(await running(narrowed)).toEqual([]);
+      expect((await ok(`/api/timesheet?${NOV}`, { as: member })).people).toEqual([]);
+      expect((await ok(`/api/reports?${NOV}`, { as: member })).people).toEqual([]);
+      // A person filter is ignored for them: it must not narrow the report to a colleague.
+      const filtered = await ok(`/api/timesheet?${NOV}&user_id=${A.owner.id}`, { as: member });
+      const all = await ok(`/api/timesheet?${NOV}`, { as: member });
+      expect(filtered.total_seconds).toBe(all.total_seconds);
+      // The per-task log, the in-progress figure and the backup CSV must not give colleagues away either.
+      const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: member });
+      expect(log.entries.every((e: { user_id: string }) => e.user_id === member.id)).toBe(true);
+      const sheet = await ok(`/api/timesheet?${NOV}`, { as: member });
+      expect(sheet.in_progress_seconds).toBe(0); // the owner's running timer is not counted for them
+      const mt = await callTool(await createApiKey(member), "get_task", { task_id: A.taskId });
+      expect(mt.isError, mt.text).toBe(false);
+      expect(mt.text).not.toContain(A.owner.id);
+      const lines = async (as: Session) => String((await api("/api/time-entries/export", { as })).text).trim().split(/\r?\n/).length;
+      expect(await lines(member)).toBeLessThan(await lines(A.owner)); // the member's file leaves colleagues' entries out
+      const m = await callTool(await createApiKey(member), "get_team_timers", {});
+      expect(JSON.parse(m.text).running).toEqual([]);
+      // The owner is unaffected.
+      await ok(`/api/tasks/${A.otherTaskId}/timer/start`, { method: "POST", as: member });
+      expect((await running(A.owner)).some((r) => r.user_id === member.id)).toBe(true);
+      expect((await ok(`/api/reports?${NOV}`, { as: A.owner })).people.length).toBeGreaterThan(1);
+    } finally {
+      await setSwitch(true);
+    }
+  });
+
+  it("only the owner can change it, and it must be a boolean", async () => {
+    expect((await api("/api/settings", { method: "PATCH", as: member, body: { members_see_activity: false } })).status).toBe(403);
+    expect((await api("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_activity: "no" } })).status).toBe(400);
+  });
+});
+
 describe("a solo account", () => {
   it("has nobody else", async () => {
     const solo = await seedAccount("team-timers-solo");

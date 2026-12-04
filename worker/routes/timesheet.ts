@@ -102,8 +102,8 @@ async function computeTimesheet(
   // Optional person filter (a user id of this account). The account join below
   // (b.user_id = accountId) already keeps it from reaching anyone else's data.
   const baseBinds = [...binds]; // all but the person filter, for the per-person totals
-  // Viewers never filter by person (they do not see who tracked what).
-  const personFilter = who.role === "viewer" ? null : url.searchParams.get("user_id");
+  // No person filter for viewers, or for members while the owner hides colleagues' activity.
+  const personFilter = who.seesActivity ? url.searchParams.get("user_id") : null;
   let personSql = "";
   if (personFilter) {
     personSql = "AND te.user_id = ?";
@@ -230,7 +230,7 @@ async function computeTimesheet(
     .bind(who.accountId)
     .all<{ id: string; email: string; display_name: string | null }>();
   let people: TimesheetPerson[] = [];
-  if (who.role !== "viewer" && accountUsers.results.length > 1) {
+  if (who.seesActivity && accountUsers.results.length > 1) {
     const perPerson = await env.DB.prepare(
       `SELECT te.user_id AS user_id, COALESCE(SUM(te.duration_seconds), 0) AS secs
          FROM time_entries te
@@ -255,15 +255,16 @@ async function computeTimesheet(
     }));
   }
 
-  // Running timers of everyone on the account (excluded from total, reported separately).
+  // Running timers of everyone on the account (excluded from total, reported separately);
+  // only the caller's own when colleagues' activity is hidden from them.
   const running = await env.DB.prepare(
     `SELECT te.started_at FROM time_entries te
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE ${vis.sql} AND te.ended_at IS NULL`,
+      WHERE ${vis.sql} AND te.ended_at IS NULL AND (? = 1 OR te.user_id = ?)`,
   )
-    .bind(...vis.binds)
+    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>

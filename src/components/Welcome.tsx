@@ -263,6 +263,10 @@ function JoinedHello({
           </p>
         </div>
       </div>
+      <p className="muted small">
+        Good to know: the account owner can see which task you are tracking and your tracked hours. Your
+        teammates can see it too, unless the owner turned that off. Only what you track yourself is shown.
+      </p>
       <div className="profile-row">
         <Avatar person={{ id: user.id, email: user.email, name: name.trim() || null, avatar, avatar_tone: user.avatar_tone }} size="lg" label="Your avatar" />
         <label className="field">

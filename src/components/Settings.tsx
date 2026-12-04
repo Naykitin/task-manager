@@ -627,6 +627,15 @@ function MembersSection() {
     }
   }
 
+  async function setActivity(on: boolean) {
+    setMsg(null);
+    try {
+      setSettings(await api.updateSettings({ members_see_activity: on }));
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    }
+  }
+
   async function setMoney(on: boolean) {
     setMsg(null);
     try {
@@ -659,6 +668,23 @@ function MembersSection() {
           <strong>Members and viewers can see rates and amounts</strong>
           <small>
             Off by default: client rates, earned amounts and money columns stay hidden from everyone but you.
+          </small>
+        </span>
+      </label>
+
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={settings?.members_see_activity !== false}
+          disabled={!settings}
+          onChange={(e) => void setActivity(e.target.checked)}
+        />
+        <span>
+          <strong>Members can see what colleagues are working on</strong>
+          <small>
+            Shows who is tracking now, on which task, and each person&apos;s hours in the Timesheet and Report, so
+            two people do not pick up the same task. You always see it; viewers never do. Your members are told
+            about this when they join.
           </small>
         </span>
       </label>

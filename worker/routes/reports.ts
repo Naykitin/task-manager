@@ -135,7 +135,8 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
 
 /**
  * Time per login of the account, for the "People" grouping. Empty for viewers (they
- * never see who tracked what) and when the account has one login (the UI then shows
+ * never see who tracked what), for members while the owner has switched
+ * members_see_activity off, and when the account has one login (the UI then shows
  * no People at all). The rows are already limited to boards the caller may see.
  */
 async function peopleRows(
@@ -144,7 +145,7 @@ async function peopleRows(
   byPerson: Map<string, Acc>,
   bySecs: (a: ReportRow, b: ReportRow) => number,
 ): Promise<ReportRow[]> {
-  if (who.role === "viewer") return [];
+  if (!who.seesActivity) return [];
   const { results: users } = await env.DB.prepare(
     `SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1`,
   )

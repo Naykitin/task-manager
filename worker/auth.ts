@@ -111,6 +111,8 @@ export type Role = "owner" | "member" | "viewer";
  *               only the boards of clients listed in viewer_clients (a column
  *               name from the viewer days). Owners: null, they see everything
  *  - seesMoney: rates and amounts may be shown (owner, or members_see_money)
+ *  - seesActivity: colleagues' current work and per-person hours may be shown
+ *               (owner, or a member while members_see_activity is on; never a viewer)
  *  - plan:      the ACCOUNT's plan (plan.ts: hasFeature / requirePlan)
  * Everything is read from the database on every request (never from the JWT),
  * so removing a member or changing a role takes effect immediately.
@@ -121,6 +123,7 @@ export interface Identity {
   role: Role;
   clientScope: "all" | "selected" | null;
   seesMoney: boolean;
+  seesActivity: boolean;
   plan: Plan;
 }
 
@@ -131,6 +134,8 @@ export interface Identity {
 export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
   COALESCE((SELECT s.members_see_money FROM user_settings s
              WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money,
+  COALESCE((SELECT s.members_see_activity FROM user_settings s
+             WHERE s.user_id = COALESCE(u.account_id, u.id)), 1) AS members_see_activity,
   ${PLAN_SQL} AS plan`;
 
 export interface IdentityRow {
@@ -138,6 +143,7 @@ export interface IdentityRow {
   role: string | null;
   viewer_scope: string | null;
   members_see_money: number;
+  members_see_activity: number;
   plan: string | null;
 }
 
@@ -149,13 +155,21 @@ export interface IdentityRow {
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   const plan = parsePlan(row.plan);
   if (!row.account_id) {
-    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, plan };
+    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, seesActivity: true, plan };
   }
   const flag = row.members_see_money === 1;
   if (row.role === "member") {
     // A member sees everything unless the owner narrowed them; NULL means "all".
     const clientScope = row.viewer_scope === "selected" ? "selected" : "all";
-    return { actorId, accountId: row.account_id, role: "member", clientScope, seesMoney: flag, plan };
+    return {
+      actorId,
+      accountId: row.account_id,
+      role: "member",
+      clientScope,
+      seesMoney: flag,
+      seesActivity: row.members_see_activity === 1,
+      plan,
+    };
   }
   return {
     actorId,
@@ -163,6 +177,7 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
     role: "viewer",
     clientScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
     seesMoney: flag,
+    seesActivity: false, // viewers never see who tracked what
     plan,
   };
 }
