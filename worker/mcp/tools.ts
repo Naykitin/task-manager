@@ -153,18 +153,23 @@ const str = (description: string) => ({ type: "string", description });
  */
 async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null> {
   if (ref === null || ref === "" || ref === "none") return null;
-  const v = requireString(ref, "assignee", { max: 200 }).toLowerCase();
+  const v = requireString(ref, "assignee", { max: 200 }).trim().toLowerCase();
   if (v === "me") return ctx.actorId;
-  const row = await ctx.env.DB.prepare(
-    "SELECT id FROM users WHERE lower(email) = ?1 AND (id = ?2 OR account_id = ?2)",
+  // An email, or a display name (case-insensitive) when it names exactly one person.
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT id FROM users
+      WHERE (id = ?2 OR account_id = ?2)
+        AND (lower(email) = ?1 OR lower(display_name) = ?1)
+      LIMIT 2`,
   )
     .bind(v, ctx.who.accountId)
-    .first<{ id: string }>();
-  if (!row) throw new HttpError(400, `No one with the email "${v}" in this account (see list_people)`);
-  return row.id;
+    .all<{ id: string }>();
+  if (results.length === 0) throw new HttpError(400, `No one called "${v}" in this account (see list_people)`);
+  if (results.length > 1) throw new HttpError(400, `More than one person is called "${v}"; use their email`);
+  return results[0].id;
 }
 
-const ASSIGNEE = str('Assignee: "me", the email of someone in the account (see list_people), or "" to unassign');
+const ASSIGNEE = str('Assignee: "me", the email or name of someone in the account (see list_people), or "" to unassign');
 
 export const TOOLS: Tool[] = [
   // ------------------------------- read --------------------------------

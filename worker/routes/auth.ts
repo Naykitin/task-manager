@@ -81,6 +81,9 @@ function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[]
 interface UserRow extends IdentityRow {
   id: string;
   email: string;
+  display_name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
   created_at: string;
   owner_email: string | null;
   onboarded_at: string | null;
@@ -97,6 +100,9 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
     account_email: row.account_id ? row.owner_email : null,
     can_see_money: who.seesMoney,
     plan: who.plan,
+    display_name: row.display_name ?? null,
+    avatar: row.avatar ?? null,
+    avatar_tone: row.avatar_tone ?? null,
     team_size:
       1 +
       ((await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE account_id = ?").bind(who.accountId).first<{ n: number }>())
@@ -119,7 +125,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   return user;
 }
 
-const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
+const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id`;
 
 /** The user plus their role, read from the database (never from the JWT). */
@@ -183,7 +189,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
   await requireTurnstile(env, req, body.turnstile_token, "login");
 
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, o.email AS owner_email, ${IDENTITY_COLUMNS}
+    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id
       WHERE u.email = ?`,
   )

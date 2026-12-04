@@ -110,7 +110,7 @@ export function Timesheet() {
               <option value="">Everyone</option>
               {data.people.map((p) => (
                 <option key={p.user_id} value={p.user_id}>
-                  {p.email}
+                  {p.name || p.email}
                 </option>
               ))}
             </select>
@@ -223,7 +223,7 @@ export function Timesheet() {
                 <tbody>
                   {data.people.map((p) => (
                     <tr key={p.user_id}>
-                      <td>{p.email}</td>
+                      <td title={p.email}>{p.name || p.email}</td>
                       <td className="num">{formatHours(p.duration_seconds)}</td>
                       <td className="num">{formatDuration(p.duration_seconds)}</td>
                     </tr>

@@ -8,6 +8,8 @@ import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
 import { ProBadge, ProGate } from "./ProGate.tsx";
 import { getTeamMode, setTeamMode, useFeatures, type TeamMode } from "../features.ts";
 import { PERMISSIONS_EVENT } from "../api.ts";
+import { AVATARS, AVATAR_TONES, type AvatarKey, type AvatarTone } from "../../shared/avatars.ts";
+import { Avatar } from "../people.tsx";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
@@ -70,6 +72,97 @@ function useSettings() {
 
 // ---------------------------------------------------------------- Account
 
+/**
+ * Name and avatar as the rest of the account sees them (assignees, Timesheet).
+ * Shown with team features only: working alone, nobody else sees them.
+ */
+function ProfileForm() {
+  const { user } = useAuth();
+  const { team } = useFeatures();
+  const [name, setName] = useState(user?.display_name ?? "");
+  const [avatar, setAvatar] = useState<AvatarKey | null>((user?.avatar as AvatarKey | null) ?? null);
+  const [tone, setTone] = useState<AvatarTone | null>((user?.avatar_tone as AvatarTone | null) ?? null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!team || !user) return null;
+  const preview = { id: user.id, email: user.email, name: name.trim() || null, avatar, avatar_tone: tone };
+  const dirty =
+    (name.trim() || null) !== (user.display_name ?? null) || avatar !== (user.avatar ?? null) || tone !== (user.avatar_tone ?? null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.updateProfile({ display_name: name.trim() || null, avatar, avatar_tone: tone });
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // re-read the user: the header and cards follow
+      setMsg({ ok: true, text: "Saved." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="settings-form profile-form">
+      <h4>Profile</h4>
+      <p className="muted small">How your team sees you on tasks and in the Timesheet.</p>
+      <div className="profile-row">
+        <Avatar person={preview} size="lg" label="Your avatar" />
+        <label className="field">
+          <span>Name</span>
+          <input value={name} maxLength={40} placeholder={user.email.split("@")[0]} onChange={(e) => setName(e.target.value)} />
+        </label>
+      </div>
+      <div className="avatar-picker" role="radiogroup" aria-label="Avatar">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={avatar === null}
+          className={avatar === null ? "on" : undefined}
+          title="Initials"
+          onClick={() => setAvatar(null)}
+        >
+          Aa
+        </button>
+        {(Object.keys(AVATARS) as AvatarKey[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={avatar === k}
+            aria-label={k}
+            className={avatar === k ? "on" : undefined}
+            onClick={() => setAvatar(k)}
+          >
+            {AVATARS[k]}
+          </button>
+        ))}
+      </div>
+      <div className="tone-picker" role="radiogroup" aria-label="Colour">
+        {AVATAR_TONES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={tone === t}
+            aria-label={`Colour ${t.toUpperCase()}`}
+            className={`avatar-${t}${tone === t ? " on" : ""}`}
+            onClick={() => setTone(t)}
+          />
+        ))}
+      </div>
+      <div className="settings-actions">
+        <button type="submit" className="btn primary" disabled={busy || !dirty}>
+          {busy ? "Saving…" : "Save profile"}
+        </button>
+        {msg && <span className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</span>}
+      </div>
+    </form>
+  );
+}
+
 function AccountSection() {
   const { user } = useAuth();
   const [current, setCurrent] = useState("");
@@ -128,6 +221,8 @@ function AccountSection() {
           {user.account_email}&apos;s account.
         </p>
       )}
+
+      <ProfileForm />
 
       <form onSubmit={changePassword} className="settings-form">
         <h4>Change password</h4>

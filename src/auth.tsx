@@ -76,7 +76,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (permissionKey(next) !== permissionKey(before)) {
         setUser(next);
         setNotice("Your permissions changed");
-      } else if (next.team_size !== before.team_size) {
+      } else if (
+        next.team_size !== before.team_size ||
+        next.display_name !== before.display_name ||
+        next.avatar !== before.avatar ||
+        next.avatar_tone !== before.avatar_tone
+      ) {
         // Someone joined or left: team features appear or go (src/features.ts), no notice.
         setUser(next);
       }

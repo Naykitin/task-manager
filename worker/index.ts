@@ -302,6 +302,9 @@ async function authedRoute(
     if (method === "PATCH") return members.updateMember(req, c, who, env);
     if (method === "DELETE") return members.deleteMember(c, who, env);
   }
+  if (a === "account" && b === "profile" && !c && method === "PATCH") {
+    return account.updateProfile(req, actorId, env);
+  }
   if (a === "account" && b === "people" && !c && method === "GET") {
     // Everyone in the caller's account, for assignee pickers and card initials.
     const boardId = url.searchParams.get("board_id");
