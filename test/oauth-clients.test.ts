@@ -165,7 +165,7 @@ describe("approved but not yet exchanged apps count too", () => {
       }),
     );
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe("access_denied");
+    expect(((await res.json()) as { error: string }).error).toBe("invalid_grant");
     const tokens = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_tokens WHERE client_id = ?").bind(clientId).first<{ n: number }>();
     expect(tokens?.n).toBe(0);
   });

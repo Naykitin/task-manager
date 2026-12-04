@@ -38,15 +38,13 @@ const MAX_GRANTS_PER_USER = 20;
  * exchanged). Codes count too: otherwise many approvals made before any exchange would
  * all pass the cap.
  */
-async function connectedApps(env: Env, userId: string, exceptClientId: string): Promise<number> {
+async function connectedApps(env: Env, userId: string, exceptClientId: string, withCodes = true): Promise<number> {
   const now = new Date().toISOString();
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM (
        SELECT client_id FROM oauth_tokens
         WHERE user_id = ?1 AND client_id <> ?2 AND revoked_at IS NULL AND refresh_expires_at > ?3
-       UNION
-       SELECT client_id FROM oauth_codes
-        WHERE user_id = ?1 AND client_id <> ?2 AND expires_at > ?3)`,
+       ${withCodes ? "UNION SELECT client_id FROM oauth_codes WHERE user_id = ?1 AND client_id <> ?2 AND expires_at > ?3" : ""})`,
   )
     .bind(userId, exceptClientId, now)
     .first<{ n: number }>();
@@ -625,9 +623,11 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
-    // Again at the exchange: approvals made at the same moment all passed the consent check.
-    if ((await connectedApps(env, row.user_id, row.client_id)) >= MAX_GRANTS_PER_USER) {
-      return oauthError("access_denied", `Too many connected apps (max ${MAX_GRANTS_PER_USER}); disconnect one first`);
+    // Again at the exchange (live tokens only: the other pending codes of a burst of
+    // approvals would otherwise refuse each other): approvals made at the same moment
+    // all passed the consent check.
+    if ((await connectedApps(env, row.user_id, row.client_id, false)) >= MAX_GRANTS_PER_USER) {
+      return oauthError("invalid_grant", `Too many connected apps (max ${MAX_GRANTS_PER_USER}); disconnect one first`);
     }
     return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }

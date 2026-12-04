@@ -62,3 +62,19 @@ describe("voice apply size", () => {
     expect(r.body.error).toContain("At most 50");
   });
 });
+
+describe("voice apply descriptions", () => {
+  it("are capped like every other way a task is created, nothing written", async () => {
+    const A = await seedAccount("limits-voice-desc");
+    const r = await api(`/api/voice-notes/${A.voiceNoteId}/apply`, {
+      method: "POST",
+      as: A.owner,
+      body: { new_tasks: [{ title: "fine", column_id: A.columnId }, { title: "huge", column_id: A.columnId, description: "x".repeat(MAX_DESCRIPTION + 1) }] },
+    });
+    expect(r.status).toBe(400);
+    const n = await env.DB.prepare("SELECT COUNT(*) n FROM tasks WHERE title IN ('fine', 'huge') AND origin_voice_note_id = ?")
+      .bind(A.voiceNoteId)
+      .first<{ n: number }>();
+    expect(n?.n).toBe(0);
+  });
+});
