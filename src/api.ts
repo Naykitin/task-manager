@@ -1,4 +1,5 @@
 import type {
+  RelationType,
   Person,
   AccountMember,
   ApplyNewTaskInput,
@@ -352,6 +353,17 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  searchTasks: (q: string, limit = 8) =>
+    request<{ tasks: { id: string; title: string; board_name: string; column_name: string }[] }>(
+      `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+    ),
+  addTaskLink: (taskId: string, body: { task_id: string; relation_type: RelationType; direction: "outgoing" | "incoming" }) =>
+    request<{ ok: true }>(`/api/tasks/${taskId}/links`, { method: "POST", body: JSON.stringify(body) }),
+  removeTaskLink: (taskId: string, otherId: string, relation: RelationType, direction: "outgoing" | "incoming") =>
+    request<{ ok: true }>(
+      `/api/tasks/${taskId}/links?task_id=${encodeURIComponent(otherId)}&relation_type=${relation}&direction=${direction}`,
+      { method: "DELETE" },
+    ),
   updateProfile: (patch: { display_name?: string | null; avatar?: string | null; avatar_tone?: string | null }) =>
     request<{ ok: true }>("/api/account/profile", { method: "PATCH", body: JSON.stringify(patch) }),
   people: (boardId?: string) =>

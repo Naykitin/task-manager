@@ -65,6 +65,10 @@ const probes: Probe[] = [
   ["start Pomodoro on task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
   ["people of another account's board", "GET", () => `/api/account/people?board_id=${A.boardId}`],
   ["assign A's task", "PATCH", () => `/api/tasks/${A.taskId}`, () => ({ assignee_id: B.owner.id })],
+  ["link A's task", "POST", () => `/api/tasks/${A.taskId}/links`, () => ({ task_id: B.taskId, relation_type: "related" })],
+  ["link own task to A's", "POST", () => `/api/tasks/${B.taskId}/links`, () => ({ task_id: A.taskId, relation_type: "blocks" })],
+  ["unlink A's task", "DELETE", () => `/api/tasks/${A.taskId}/links?task_id=${B.taskId}`],
+  ["unlink own task from A's", "DELETE", () => `/api/tasks/${B.taskId}/links?task_id=${A.taskId}`],
   ["discard voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/discard`],
   ["structure voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/structure`, () => ({ board_id: B.boardId })],
   [
