@@ -1,12 +1,12 @@
 @font-face {
   font-family: "Questrial";
-  src: url("/landing/fonts/questrial.woff2") format("woff2");
+  src: url("/fonts/questrial.woff2") format("woff2");
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: "Urbanist";
-  src: url("/landing/fonts/urbanist.woff2") format("woff2");
+  src: url("/fonts/urbanist.woff2") format("woff2");
   font-weight: 100 900;
   font-display: swap;
 }
