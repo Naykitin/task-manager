@@ -372,32 +372,39 @@ export async function updateTimeEntry(
     throw new HttpError(400, "Nothing to update");
   }
 
-  const current = await env.DB.prepare(
-    "SELECT started_at, ended_at FROM time_entries WHERE id = ?",
-  )
-    .bind(entryId)
-    .first<{ started_at: string; ended_at: string | null }>();
-  if (!current) throw new HttpError(404, "Time entry not found");
+  // Read -> write only if unchanged: a stop landing in between (another tab, auto-stop,
+  // a role change) must not be undone by writing back the open end this request read.
+  for (let attempt = 0; ; attempt++) {
+    const current = await env.DB.prepare(
+      "SELECT started_at, ended_at FROM time_entries WHERE id = ?",
+    )
+      .bind(entryId)
+      .first<{ started_at: string; ended_at: string | null }>();
+    if (!current) throw new HttpError(404, "Time entry not found");
 
-  const startedAt =
-    body.started_at !== undefined
-      ? parseIsoDate(body.started_at, "started_at")
-      : current.started_at;
-  const endedAt =
-    body.ended_at !== undefined
-      ? parseIsoDate(body.ended_at, "ended_at")
-      : current.ended_at;
+    const startedAt =
+      body.started_at !== undefined
+        ? parseIsoDate(body.started_at, "started_at")
+        : current.started_at;
+    const endedAt =
+      body.ended_at !== undefined
+        ? parseIsoDate(body.ended_at, "ended_at")
+        : current.ended_at;
 
-  if (endedAt && new Date(endedAt).getTime() <= new Date(startedAt).getTime()) {
-    throw new HttpError(400, "ended_at must be after started_at");
+    if (endedAt && new Date(endedAt).getTime() <= new Date(startedAt).getTime()) {
+      throw new HttpError(400, "ended_at must be after started_at");
+    }
+
+    const duration = endedAt ? durationSeconds(startedAt, endedAt) : null;
+    const res = await env.DB.prepare(
+      `UPDATE time_entries SET started_at = ?, ended_at = ?, duration_seconds = ?
+        WHERE id = ? AND started_at IS ? AND ended_at IS ?`,
+    )
+      .bind(startedAt, endedAt, duration, entryId, current.started_at, current.ended_at)
+      .run();
+    if (res.meta.changes) break;
+    if (attempt >= 2) throw new HttpError(409, "This entry is being changed elsewhere, try again");
   }
-
-  const duration = endedAt ? durationSeconds(startedAt, endedAt) : null;
-  await env.DB.prepare(
-    "UPDATE time_entries SET started_at = ?, ended_at = ?, duration_seconds = ? WHERE id = ?",
-  )
-    .bind(startedAt, endedAt, duration, entryId)
-    .run();
 
   const entry = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds

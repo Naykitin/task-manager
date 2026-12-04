@@ -174,3 +174,47 @@ describe("renaming a client to a taken name", () => {
     expect(r.status).toBe(409);
   });
 });
+
+describe("applying one voice note twice", () => {
+  it("creates its tasks once; the second apply answers 409", async () => {
+    const A = await seedAccount("race-voice-apply");
+    const body = { new_tasks: [{ title: "Voice race task", column_id: A.columnId }] };
+    const rs = await Promise.all([
+      api(`/api/voice-notes/${A.voiceNoteId}/apply`, { method: "POST", as: A.owner, body }),
+      api(`/api/voice-notes/${A.voiceNoteId}/apply`, { method: "POST", as: A.owner, body }),
+    ]);
+    expect(statuses(rs)).toEqual([200, 409]);
+    const again = await api(`/api/voice-notes/${A.voiceNoteId}/apply`, { method: "POST", as: A.owner, body });
+    expect(again.status).toBe(409);
+    const n = await env.DB.prepare("SELECT COUNT(*) n FROM tasks WHERE title = 'Voice race task'").first<{ n: number }>();
+    expect(n?.n).toBe(1);
+  });
+
+  it("a refused apply gives the note back to the inbox", async () => {
+    const A = await seedAccount("race-voice-refused");
+    // A link to a task that does not exist is refused before anything is written.
+    const r = await api(`/api/voice-notes/${A.voiceNoteId}/apply`, {
+      method: "POST",
+      as: A.owner,
+      body: { new_tasks: [{ title: "x", column_id: "no-such-column" }] },
+    });
+    expect(r.status).toBeGreaterThanOrEqual(400);
+    const note = await env.DB.prepare("SELECT status FROM voice_notes WHERE id = ?").bind(A.voiceNoteId).first<{ status: string }>();
+    expect(note?.status).toBe("pending");
+  });
+});
+
+describe("editing a running entry while it is stopped", () => {
+  it("does not restart the timer", async () => {
+    const A = await seedAccount("race-entry-edit");
+    const started = await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: A.owner });
+    const entryId = started.entry.id as string;
+    const earlier = new Date(Date.now() - 600_000).toISOString();
+    await Promise.all([
+      api(`/api/time-entries/${entryId}`, { method: "PATCH", as: A.owner, body: { started_at: earlier } }),
+      api(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: A.owner }),
+    ]);
+    const row = await env.DB.prepare("SELECT ended_at FROM time_entries WHERE id = ?").bind(entryId).first<{ ended_at: string | null }>();
+    expect(row?.ended_at).not.toBeNull();
+  });
+});

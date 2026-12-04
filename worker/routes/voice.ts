@@ -352,14 +352,21 @@ export async function applyVoiceNote(
     }
   }
 
-  stmts.push(
-    env.DB.prepare("UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ?").bind(
-      nowIso(),
-      noteId,
-    ),
-  );
-
-  await env.DB.batch(stmts);
+  // Claim the note first: only a pending note is applied, once. A second apply (double
+  // click, two tabs) finds it reviewed and creates nothing.
+  const claimed = await env.DB.prepare(
+    "UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ? AND status = 'pending'",
+  )
+    .bind(nowIso(), noteId)
+    .run();
+  if (!claimed.meta.changes) throw new HttpError(409, "This note was already applied or discarded");
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    // Nothing of the batch was written: give the note back to the inbox.
+    await env.DB.prepare("UPDATE voice_notes SET status = 'pending', reviewed_at = NULL WHERE id = ?").bind(noteId).run();
+    throw e;
+  }
 
   const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null, who)));
   return json({ tasks });
