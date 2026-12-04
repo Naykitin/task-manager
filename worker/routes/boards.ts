@@ -20,6 +20,7 @@ import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
 
 /**
  * `private` on create or update: true or false. Only the account owner may set
@@ -110,13 +111,30 @@ export async function updateBoard(
     pomodoro_enabled?: boolean;
     private?: unknown;
     budget?: unknown;
+    base?: unknown;
+    force?: boolean;
   }>(req);
   const isPrivate = parsePrivate(body.private, who);
-  const sets: string[] = [];
-  const binds: unknown[] = [];
+  // Name and budget are edited in a dialog that starts from the current value: `base`
+  // catches a colleague's change made meanwhile (lib/editConflict.ts). Client, Pomodoro
+  // and private are one-click actions: the last click wins.
+  const base = baseOf(body);
+  const baseFor = (field: string, parse: (v: unknown) => readonly unknown[]) => {
+    if (!base || !(field in base)) return undefined;
+    try {
+      return parse(base[field]);
+    } catch {
+      return undefined;
+    }
+  };
+  const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
-    sets.push("name = ?");
-    binds.push(requireString(body.name, "name", { max: 100 }));
+    writes.push({
+      field: "name",
+      cols: ["name"],
+      values: [requireString(body.name, "name", { max: 100 })],
+      base: baseFor("name", (v) => [requireString(v, "name")]),
+    });
   }
   if (body.client_id !== undefined) {
     if (body.client_id !== null && typeof body.client_id !== "string") {
@@ -127,19 +145,16 @@ export async function updateBoard(
     if (isNarrowed(who) && !body.client_id) {
       throw new HttpError(400, "A board must keep one of your clients");
     }
-    sets.push("client_id = ?");
-    binds.push(body.client_id || null);
+    writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
   }
   if (body.pomodoro_enabled !== undefined) {
     if (typeof body.pomodoro_enabled !== "boolean") {
       throw new HttpError(400, "pomodoro_enabled must be true or false");
     }
-    sets.push("pomodoro_enabled = ?");
-    binds.push(body.pomodoro_enabled ? 1 : 0);
+    writes.push({ field: "pomodoro_enabled", cols: ["pomodoro_enabled"], values: [body.pomodoro_enabled ? 1 : 0] });
   }
   if (isPrivate !== undefined) {
-    sets.push("private = ?");
-    binds.push(isPrivate ? 1 : 0);
+    writes.push({ field: "private", cols: ["private"], values: [isPrivate ? 1 : 0] });
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
@@ -154,14 +169,23 @@ export async function updateBoard(
           : ((await env.DB.prepare("SELECT client_id FROM boards WHERE id = ?").bind(boardId).first<{ client_id: string | null }>())?.client_id ?? null);
       if (!clientAfter) throw new HttpError(400, "A money budget needs the board to belong to a client");
     }
-    sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
-    binds.push(kind, amount, period);
+    writes.push({
+      field: "budget",
+      cols: ["budget_kind", "budget_amount", "budget_period"],
+      values: [kind, amount, period],
+      base: baseFor("budget", parseBudget),
+    });
   }
-  if (sets.length === 0) throw new HttpError(400, "Nothing to update");
-  binds.push(boardId);
-  await env.DB.prepare(`UPDATE boards SET ${sets.join(", ")} WHERE id = ?`)
-    .bind(...binds)
-    .run();
+  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
+  const r = await casUpdate(env, { table: "boards", id: boardId, writes, force: body.force === true });
+  if (!r.ok) {
+    const current = await env.DB.prepare(
+      "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
+    )
+      .bind(boardId)
+      .first<BoardRow>();
+    return json(conflictBody(r.conflicts, { board: current && withBudget(current, who) }), { status: 409 });
+  }
   // Switching Pomodoro off ends a session running on this board.
   if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
   // A new client can hide the board from members who were working on it.

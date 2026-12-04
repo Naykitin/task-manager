@@ -19,6 +19,7 @@ import {
   requireString,
 } from "../util.ts";
 import { listItems } from "./checklist.ts";
+import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
 import { assigneeColumn, boardOfColumn, boardOfTask, checkAssignee } from "../lib/assignee.ts";
 
 /**
@@ -102,30 +103,23 @@ export async function createTask(
   return json({ task }, { status: 201 });
 }
 
-type EditableField = "title" | "description" | "assignee_id";
-
 /** A description as stored: trimmed, empty -> null. */
 function normDescription(v: unknown): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
-/** Comparable form of a field value as the client sent it (base) or as stored. */
-function normField(field: EditableField, v: unknown): string | null {
-  if (field === "description") return normDescription(v);
-  if (field === "title") return typeof v === "string" ? v.trim() : null;
-  return typeof v === "string" && v ? v : null;
+/** Comparable form of a task field (base as the client sent it, stored or new). */
+function normTaskField(field: string, [v]: readonly unknown[]): unknown[] {
+  if (field === "description") return [normDescription(v)];
+  if (field === "title") return [typeof v === "string" ? v.trim() : null];
+  return [typeof v === "string" && v ? v : null];
 }
 
 /**
  * PATCH /api/tasks/:id
  * Body: { title?, description?, assignee_id?, base?, force? }
- *
- * Lost updates: `base` holds the values the editor started from. A field whose new
- * value equals its base was not changed by this person and is not written (it must
- * not overwrite a colleague's newer edit). A changed field whose stored value is no
- * longer its base was changed by someone else meanwhile: 409 `edit_conflict` with the
- * current task, unless `force`. Without `base` (older clients, AI agents that do not
- * send it) the request writes what it got, as before.
+ * `base`: the values the editor started from; a field someone else changed meanwhile
+ * answers 409 `edit_conflict` with the current task (lib/editConflict.ts).
  */
 export async function updateTask(
   req: Request,
@@ -140,82 +134,45 @@ export async function updateTask(
     title?: string;
     description?: string;
     assignee_id?: string | null;
-    base?: Partial<Record<EditableField, unknown>> | null;
+    base?: unknown;
     force?: boolean;
   }>(req);
-  const base = body.base && typeof body.base === "object" ? body.base : null;
-  const force = body.force === true;
-
-  // Validate and normalise what was sent.
-  const incoming = new Map<EditableField, string | null>();
-  if (body.title !== undefined) incoming.set("title", requireString(body.title, "title", { max: 500 }));
-  if (body.description !== undefined) incoming.set("description", normDescription(body.description));
+  const base = baseOf(body);
+  const writes: FieldWrite[] = [];
+  const add = (field: string, value: unknown) =>
+    writes.push({ field, cols: [field], values: [value], base: base && field in base ? [base[field]] : undefined });
+  if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 }));
+  if (body.description !== undefined) add("description", normDescription(body.description));
   if (body.assignee_id !== undefined) {
-    incoming.set("assignee_id", await checkAssignee(env, who, body.assignee_id, await boardOfTask(env, taskId)));
+    add("assignee_id", await checkAssignee(env, who, body.assignee_id, await boardOfTask(env, taskId)));
   }
-  if (incoming.size === 0) throw new HttpError(400, "Nothing to update");
+  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
 
-  // Read -> compare -> conditional write; the WHERE re-checks the values just read,
-  // so an edit landing in between is caught on the next round instead of overwritten.
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const current = await env.DB.prepare(
-      "SELECT title, description, assignee_id, updated_by FROM tasks WHERE id = ?",
-    )
-      .bind(taskId)
-      .first<Record<EditableField, string | null> & { updated_by: string | null }>();
-    if (!current) throw new HttpError(404, "Task not found");
-
-    const writes = new Map<EditableField, string | null>();
-    const conflicts: EditableField[] = [];
-    for (const [field, value] of incoming) {
-      if (!base || !(field in base)) {
-        writes.set(field, value);
-        continue;
-      }
-      const from = normField(field, base[field]);
-      if (value === from) continue; // not changed by this person
-      const now = normField(field, current[field]);
-      if (now !== from && now !== value && !force) conflicts.push(field);
-      else writes.set(field, value);
-    }
-
-    if (conflicts.length > 0) {
-      return json(
-        {
-          error: `This task was changed while you were editing it (${conflicts.join(", ")})`,
-          code: "edit_conflict",
-          fields: conflicts,
-          // Who changed it: a login of this account, shown only to those who may see
-          // colleagues' activity (the client turns the id into a name).
-          updated_by: who.seesActivity ? current.updated_by : null,
-          // The same login in another tab or through an AI assistant.
-          updated_by_you: current.updated_by === who.actorId,
-          task: await loadTask(env, taskId, actorId, who),
-        },
-        { status: 409 },
-      );
-    }
-    if (writes.size === 0) return json({ task: await loadTask(env, taskId, actorId, who) });
-
-    const sets = [...writes.keys()].map((f) => `${f} = ?`);
-    const guards = [...writes.keys()].map((f) => `${f} IS ?`);
-    const res = await env.DB.prepare(
-      // updated_by through users: a login removed while this request was in flight
-      // leaves NULL, not a dangling id.
-      `UPDATE tasks SET ${sets.join(", ")}, updated_at = ?, updated_by = (SELECT id FROM users WHERE id = ?)
-        WHERE id = ? AND ${guards.join(" AND ")}`,
-    )
-      .bind(
-        ...writes.values(),
-        nowIso(),
-        who.actorId,
-        taskId,
-        ...[...writes.keys()].map((f) => current[f]),
-      )
-      .run();
-    if (res.meta.changes) return json({ task: await loadTask(env, taskId, actorId, who) });
+  const r = await casUpdate(env, {
+    table: "tasks",
+    id: taskId,
+    writes,
+    force: body.force === true,
+    normalize: normTaskField,
+    // updated_by through users: a login removed while this request was in flight
+    // leaves NULL, not a dangling id.
+    extraSets: { sql: "updated_at = ?, updated_by = (SELECT id FROM users WHERE id = ?)", binds: [nowIso(), who.actorId] },
+    extraCols: ["updated_by"],
+  });
+  if (!r.ok) {
+    return json(
+      conflictBody(r.conflicts, {
+        // Who changed it: a login of this account, shown only to those who may see
+        // colleagues' activity (the client turns the id into a name).
+        updated_by: who.seesActivity ? (r.current.updated_by ?? null) : null,
+        // The same login in another tab or through an AI assistant.
+        updated_by_you: r.current.updated_by === who.actorId,
+        task: await loadTask(env, taskId, actorId, who),
+      }),
+      { status: 409 },
+    );
   }
-  throw new HttpError(409, "This task is being changed by someone else, try again", "edit_conflict");
+  return json({ task: await loadTask(env, taskId, actorId, who) });
 }
 
 /**

@@ -111,15 +111,20 @@ export class ApiError extends Error {
   }
 }
 
-/** 409 from PATCH /api/tasks/:id: someone changed the same field meanwhile. */
+/** 409 from a PATCH with `base`: someone changed the same field meanwhile. */
 export interface EditConflict {
   code: "edit_conflict";
-  fields: ("title" | "description" | "assignee_id")[];
+  /** Fields that conflict (empty: too many simultaneous changes, try again). */
+  fields: string[];
   /** Login that changed it, or null when the caller may not see colleagues' activity. */
   updated_by: string | null;
   /** The caller's own login (another tab, an AI assistant). */
   updated_by_you?: boolean;
+  /** The current record, whichever kind was edited. */
   task?: Task;
+  client?: Client;
+  board?: Board;
+  item?: ChecklistItem;
 }
 
 export function editConflictOf(e: unknown): EditConflict | null {
@@ -214,6 +219,8 @@ export const api = {
       pomodoro_enabled?: boolean;
       private?: boolean;
       budget?: BudgetSetting | null;
+      /** Name/budget the dialog started from (edit conflict check). */
+      base?: { name?: string; budget?: BudgetSetting | null };
     },
   ) =>
     request<{ board: Board }>(`/api/boards/${id}`, {
@@ -247,7 +254,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateClient: (id: string, patch: Partial<ClientInput> & { archived?: boolean; budget?: BudgetSetting | null }) =>
+  updateClient: (
+    id: string,
+    patch: Partial<ClientInput> & {
+      archived?: boolean;
+      budget?: BudgetSetting | null;
+      /** The values the form started from (edit conflict check); `force` overwrites. */
+      base?: Partial<ClientInput> & { budget?: BudgetSetting | null };
+      force?: boolean;
+    },
+  ) =>
     request<{ client: Client }>(`/api/clients/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -295,7 +311,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ items }),
     }),
-  updateChecklistItem: (id: string, patch: { text?: string; done?: boolean }) =>
+  updateChecklistItem: (id: string, patch: { text?: string; done?: boolean; base?: { text: string } }) =>
     request<{ item: ChecklistItem }>(`/api/checklist/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),

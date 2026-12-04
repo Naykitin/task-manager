@@ -19,7 +19,7 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
-import { api, ApiError } from "../api.ts";
+import { api, ApiError, editConflictOf } from "../api.ts";
 import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
 import { PRO_NOTE } from "./ProGate.tsx";
 import { useFeatures } from "../features.ts";
@@ -111,6 +111,10 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [clientPicker, setClientPicker] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<BudgetDraft | null>(null);
+  // The budget the dialog started from (edit conflict check) and the notice when it
+  // was changed meanwhile.
+  const [budgetBase, setBudgetBase] = useState<Board["budget"]>(null);
+  const [budgetConflict, setBudgetConflict] = useState<string | null>(null);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
@@ -525,15 +529,26 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const onRenameBoard = () => {
     const board = boards.find((b) => b.id === currentBoardId);
     if (!board) return;
+    let baseName = board.name;
     setInputModal({
       title: "Rename board",
       label: "Board name",
       submitLabel: "Save",
       initial: board.name,
       onSubmit: async (name) => {
-        if (name === board.name) return;
-        const { board: updated } = await api.updateBoard(board.id, { name });
-        setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+        if (name === baseName) return;
+        try {
+          const { board: updated } = await api.updateBoard(board.id, { name, base: { name: baseName } });
+          setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+        } catch (e) {
+          const conflict = editConflictOf(e);
+          if (!conflict?.board) throw e;
+          // Renamed meanwhile: the next Save replaces that name, Cancel keeps it.
+          const now = conflict.board;
+          baseName = now.name;
+          setBoards((bs) => bs.map((b) => (b.id === now.id ? now : b)));
+          throw new Error(`Someone renamed this board to "${now.name}" meanwhile. Save again to use your name, or Cancel to keep theirs.`);
+        }
       },
     });
   };
@@ -843,7 +858,9 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                             : "Set a budget",
                           onSelect: () =>
                             perms.hasPro
-                              ? setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency))
+                              ? (setBudgetBase(currentBoard.budget ?? null),
+                                setBudgetConflict(null),
+                                setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency)))
                               : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
                         },
                         // Private only means something with other people around; an already
@@ -999,6 +1016,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
             Report shows how much of it is used; at 80% it turns amber.
           </p>
           <BudgetFields value={budgetDraft} currency={currentClient?.currency} onChange={setBudgetDraft} />
+          {budgetConflict && (
+            <div className="edit-conflict" role="alert">
+              <p>{budgetConflict}</p>
+            </div>
+          )}
           <div className="modal-actions">
             <button type="button" className="btn ghost" onClick={() => setBudgetDraft(null)}>
               Cancel
@@ -1010,10 +1032,24 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
               onClick={async () => {
                 const budget = budgetOf(budgetDraft, currentClient?.currency) ?? null;
                 try {
-                  const { board: updated } = await api.updateBoard(currentBoard.id, { budget });
+                  const { board: updated } = await api.updateBoard(currentBoard.id, {
+                    budget,
+                    base: { budget: budgetBase ?? null },
+                  });
                   setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
                   setBudgetDraft(null);
                 } catch (e) {
+                  const conflict = editConflictOf(e);
+                  if (conflict?.board) {
+                    // Changed meanwhile: show it; saving again replaces it, Cancel keeps it.
+                    const now = conflict.board;
+                    setBoards((bs) => bs.map((b) => (b.id === now.id ? now : b)));
+                    setBudgetBase(now.budget ?? null);
+                    setBudgetConflict(
+                      "Someone changed this board's budget while you were editing it. Save again to replace it with yours, or Cancel to keep theirs.",
+                    );
+                    return;
+                  }
                   setError(e instanceof Error ? e.message : "Failed to save the budget");
                   setBudgetDraft(null);
                 }

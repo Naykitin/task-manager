@@ -159,3 +159,95 @@ describe("over MCP", () => {
     expect((await getTask(id)).title).toBe("Agent's title");
   });
 });
+
+describe("client edit conflicts (the client form sends every field)", () => {
+  type C = { id: string; name: string; color: string | null; is_personal: boolean; rate_minor: number | null; currency: string; budget: unknown };
+  const getClient = async (id: string): Promise<C> =>
+    ((await ok("/api/clients", { as: A.owner })).clients as C[]).find((c) => c.id === id)!;
+  const formBase = (c: C) => ({
+    name: c.name,
+    color: c.color,
+    is_personal: c.is_personal,
+    rate_minor: c.rate_minor,
+    currency: c.currency,
+    budget: c.budget ?? null,
+  });
+  const patchClient = (id: string, body: unknown) => api(`/api/clients/${id}`, { method: "PATCH", as: A.owner, body });
+
+  it("a rate changed in another tab survives a save of the name; the same field conflicts", async () => {
+    const created = await ok("/api/clients", {
+      method: "POST",
+      as: A.owner,
+      body: { name: "Conflict client", rate_minor: 5000, currency: "EUR" },
+    });
+    const id = created.client.id;
+    const opened = await getClient(id);
+    // Another tab (or the AI assistant) raises the rate.
+    await ok(`/api/clients/${id}`, { method: "PATCH", as: A.owner, body: { rate_minor: 9000 } });
+
+    // The form saves every field; only the name was changed in it.
+    const saved = await patchClient(id, { ...formBase(opened), name: "Renamed client", base: formBase(opened) });
+    expect(saved.status).toBe(200);
+    const now = await getClient(id);
+    expect(now.name).toBe("Renamed client");
+    expect(now.rate_minor).toBe(9000);
+
+    // Changing the rate from the stale form is a conflict, with the current client.
+    const r = await patchClient(id, { ...formBase(opened), rate_minor: 6000, base: formBase(opened) });
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe("edit_conflict");
+    expect(r.body.fields).toEqual(["rate_minor"]);
+    expect(r.body.client.rate_minor).toBe(9000);
+    expect((await getClient(id)).rate_minor).toBe(9000);
+
+    const forced = await patchClient(id, { rate_minor: 6000, base: formBase(opened), force: true });
+    expect(forced.status).toBe(200);
+    expect((await getClient(id)).rate_minor).toBe(6000);
+  });
+
+  it("budgets compare by value (hours round-trip through seconds)", async () => {
+    const created = await ok("/api/clients", { method: "POST", as: A.owner, body: { name: "Budget client", currency: "EUR" } });
+    const id = created.client.id;
+    await ok(`/api/clients/${id}`, { method: "PATCH", as: A.owner, body: { budget: { kind: "hours", hours: 12.5, period: "month" } } });
+    const opened = await getClient(id);
+    // Unchanged budget in the form: no conflict, no write.
+    expect((await patchClient(id, { ...formBase(opened), base: formBase(opened) })).status).toBe(200);
+    await ok(`/api/clients/${id}`, { method: "PATCH", as: A.owner, body: { budget: { kind: "hours", hours: 20, period: "month" } } });
+    const r = await patchClient(id, { budget: { kind: "hours", hours: 15, period: "month" }, base: formBase(opened) });
+    expect(r.status).toBe(409);
+    expect(r.body.fields).toEqual(["budget"]);
+  });
+});
+
+describe("board and checklist edit conflicts", () => {
+  it("renaming a board renamed meanwhile conflicts; one-click actions do not", async () => {
+    const b = await ok("/api/boards", { method: "POST", as: A.owner, body: { name: "Conflict board", client_id: A.clientId } });
+    const id = b.board.id;
+    await ok(`/api/boards/${id}`, { method: "PATCH", as: member, body: { name: "Member's board" } });
+    const r = await api(`/api/boards/${id}`, { method: "PATCH", as: A.owner, body: { name: "Owner's board", base: { name: "Conflict board" } } });
+    expect(r.status).toBe(409);
+    expect(r.body.fields).toEqual(["name"]);
+    expect(r.body.board.name).toBe("Member's board");
+    // Toggles carry no base: the last click wins.
+    expect((await api(`/api/boards/${id}`, { method: "PATCH", as: A.owner, body: { pomodoro_enabled: true } })).status).toBe(200);
+  });
+
+  it("renaming a step renamed meanwhile conflicts; ticking it does not", async () => {
+    const id = await freshTask();
+    const { items } = await ok(`/api/tasks/${id}/checklist`, { method: "POST", as: A.owner, body: { text: "Step one" } });
+    const itemId = items[0].id;
+    await ok(`/api/checklist/${itemId}`, { method: "PATCH", as: member, body: { text: "Member's step" } });
+    const r = await api(`/api/checklist/${itemId}`, { method: "PATCH", as: A.owner, body: { text: "Owner's step", base: { text: "Step one" } } });
+    expect(r.status).toBe(409);
+    expect(r.body.item.text).toBe("Member's step");
+    expect((await api(`/api/checklist/${itemId}`, { method: "PATCH", as: A.owner, body: { done: true } })).status).toBe(200);
+  });
+
+  it("base and force do not open another account's board, client or step", async () => {
+    const B = await seedAccount("edit-conflicts-c");
+    const body = { name: "x", text: "x", base: { name: "y", text: "y" }, force: true };
+    expect((await api(`/api/boards/${B.boardId}`, { method: "PATCH", as: A.owner, body })).status).toBe(404);
+    expect((await api(`/api/clients/${B.clientId}`, { method: "PATCH", as: A.owner, body })).status).toBe(404);
+    expect((await api(`/api/checklist/${B.checklistItemId}`, { method: "PATCH", as: A.owner, body })).status).toBe(404);
+  });
+});
