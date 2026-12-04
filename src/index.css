@@ -3804,3 +3804,67 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 }
 .md hr { border: 0; border-top: 1px solid var(--border-soft); margin: 12px 0; }
 
+/* ---- Profile: name, emoji avatar, colour ---- */
+.avatar-lg {
+  width: 52px;
+  height: 52px;
+  font-size: 18px;
+}
+.avatar-emoji.avatar-sm { font-size: 15px; }
+.avatar-emoji.avatar-md { font-size: 18px; }
+.avatar-emoji.avatar-lg { font-size: 28px; }
+.profile-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  width: 100%;
+  max-width: 420px;
+}
+.profile-row .field {
+  flex: 1;
+  margin: 0;
+}
+.avatar-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 480px;
+}
+.avatar-picker button {
+  height: 38px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  font-size: 19px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.avatar-picker button:first-child {
+  font-size: 13px;
+  font-weight: 700;
+}
+.avatar-picker button:hover { background: var(--bg-elev-2); }
+.avatar-picker button.on,
+.tone-picker button.on {
+  outline: 2px solid var(--solid);
+  outline-offset: 1px;
+}
+.tone-picker {
+  display: flex;
+  gap: 8px;
+}
+.tone-picker button {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+/* A name never reorders the text around it (bidi characters are also stripped on save). */
+.prop-chip-text,
+.assignee-menu .ellipsis,
+.person-name {
+  unicode-bidi: isolate;
+}
+

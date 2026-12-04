@@ -1,5 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import type { Person } from "../shared/types.ts";
+import { AVATARS, isAvatarKey, isAvatarTone } from "../shared/avatars.ts";
 
 /**
  * The people of the account on the current board (BoardView loads them when
@@ -28,11 +29,16 @@ export function usePeople(): PeopleValue {
   return useContext(PeopleContext);
 }
 
-/** Two letters from an email: "anna.k@x" -> "AK", "bob@x" -> "BO". */
-export function initials(email: string): string {
-  const name = email.split("@")[0] ?? email;
-  const parts = name.split(/[._\-+]+/).filter(Boolean);
-  const s = parts.length >= 2 ? parts[0][0] + parts[1][0] : name.slice(0, 2);
+/** How a person is named in the UI: their display name, else their email. */
+export function personLabel(p: Pick<Person, "name" | "email">): string {
+  return p.name || p.email;
+}
+
+/** Two letters: from the name ("Anna Kim" -> "AK"), else the email ("anna.k@x" -> "AK"). */
+export function initials(email: string, name?: string | null): string {
+  const src = name?.trim() || email.split("@")[0] || email;
+  const parts = src.split(name?.trim() ? /\s+/ : /[._\-+]+/).filter(Boolean);
+  const s = parts.length >= 2 ? [...parts[0]][0] + [...parts[1]][0] : [...src].slice(0, 2).join("");
   return s.toUpperCase();
 }
 
@@ -45,12 +51,28 @@ function hue(id: string): number {
 
 const HUES = ["a", "b", "c", "d", "e", "f"] as const;
 
-/** Round initials with the email as tooltip and accessible name. */
-export function Avatar({ person, size = "sm" }: { person: Person; size?: "sm" | "md" }) {
-  const tone = HUES[hue(person.id) % HUES.length];
+/** The person's chosen emoji or their initials, in their colour; the name as tooltip. */
+export function Avatar({
+  person,
+  size = "sm",
+  label,
+}: {
+  person: Pick<Person, "id" | "email" | "name" | "avatar" | "avatar_tone">;
+  size?: "sm" | "md" | "lg";
+  /** Accessible name; defaults to the person's name. */
+  label?: string;
+}) {
+  const tone = isAvatarTone(person.avatar_tone) ? person.avatar_tone : HUES[hue(person.id) % HUES.length];
+  const emoji = isAvatarKey(person.avatar) ? AVATARS[person.avatar] : null;
+  const name = personLabel(person);
   return (
-    <span className={`avatar avatar-${size} avatar-${tone}`} title={person.email} aria-label={`Assigned to ${person.email}`} role="img">
-      {initials(person.email)}
+    <span
+      className={`avatar avatar-${size} avatar-${tone}${emoji ? " avatar-emoji" : ""}`}
+      title={person.name ? `${person.name} (${person.email})` : person.email}
+      aria-label={label ?? name}
+      role="img"
+    >
+      {emoji ?? initials(person.email, person.name)}
     </span>
   );
 }

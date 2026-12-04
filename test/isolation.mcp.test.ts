@@ -125,7 +125,7 @@ describe("MCP: another account's resources are not found", () => {
   it("another account's email is no one to assign to", async () => {
     const r = await callTool(keyB, "update_task", { task_id: B.taskId, assignee: A.owner.email });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/No one with the email/);
+    expect(r.text).toMatch(/No one called/);
   });
 
   it("search_tasks for another account's marker finds nothing", async () => {

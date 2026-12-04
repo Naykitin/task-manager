@@ -352,6 +352,8 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  updateProfile: (patch: { display_name?: string | null; avatar?: string | null; avatar_tone?: string | null }) =>
+    request<{ ok: true }>("/api/account/profile", { method: "PATCH", body: JSON.stringify(patch) }),
   people: (boardId?: string) =>
     request<{ people: Person[] }>(`/api/account/people${boardId ? `?board_id=${encodeURIComponent(boardId)}` : ""}`),
   createMember: (input: MemberInput & { email: string; password: string }) =>

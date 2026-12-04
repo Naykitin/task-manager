@@ -205,7 +205,7 @@ export function TaskCardContent({
         )}
         {assignee && (
           <span className="card-assignee">
-            <Avatar person={assignee} />
+            <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
           </span>
         )}
       </div>

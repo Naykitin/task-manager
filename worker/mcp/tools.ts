@@ -148,23 +148,31 @@ async function boardOfColumn(ctx: ToolContext, columnId: string): Promise<string
 const str = (description: string) => ({ type: "string", description });
 
 /**
- * A person by "me" or email, within the caller's account only (another
- * account's email is "no one"). "" or "none" = nobody (unassign).
+ * A person by "me", email or display name, within the caller's account only
+ * (another account's email is "no one"). "" or "none" = nobody (unassign).
  */
 async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null> {
   if (ref === null || ref === "" || ref === "none") return null;
-  const v = requireString(ref, "assignee", { max: 200 }).toLowerCase();
-  if (v === "me") return ctx.actorId;
-  const row = await ctx.env.DB.prepare(
-    "SELECT id FROM users WHERE lower(email) = ?1 AND (id = ?2 OR account_id = ?2)",
+  const raw = requireString(ref, "assignee", { max: 200 }).trim();
+  if (raw.toLowerCase() === "me") return ctx.actorId;
+  // Viewers see no people: they get no way to test names or emails either.
+  if (ctx.who.role === "viewer") throw new HttpError(403, "You do not have permission to do this");
+  const { results } = await ctx.env.DB.prepare(
+    "SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1",
   )
-    .bind(v, ctx.who.accountId)
-    .first<{ id: string }>();
-  if (!row) throw new HttpError(400, `No one with the email "${v}" in this account (see list_people)`);
-  return row.id;
+    .bind(ctx.who.accountId)
+    .all<{ id: string; email: string; display_name: string | null }>();
+  // An email always wins; a name counts only when no email matches.
+  const byEmail = results.find((u) => u.email.toLowerCase() === raw.toLowerCase());
+  if (byEmail) return byEmail.id;
+  const fold = (s: string) => s.normalize("NFC").toLocaleLowerCase();
+  const byName = results.filter((u) => u.display_name && fold(u.display_name) === fold(raw));
+  if (byName.length === 0) throw new HttpError(400, `No one called "${raw}" in this account (see list_people)`);
+  if (byName.length > 1) throw new HttpError(400, `More than one person is called "${raw}"; use their email`);
+  return byName[0].id;
 }
 
-const ASSIGNEE = str('Assignee: "me", the email of someone in the account (see list_people), or "" to unassign');
+const ASSIGNEE = str('Assignee: "me", the email or name of someone in the account (see list_people), or "" to unassign');
 
 export const TOOLS: Tool[] = [
   // ------------------------------- read --------------------------------

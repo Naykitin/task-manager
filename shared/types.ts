@@ -19,6 +19,10 @@ export interface User {
   plan: "free" | "pro" | "team";
   /** Logins in the account, the owner included (1 = working alone). Shows team features (src/features.ts). */
   team_size: number;
+  /** Profile others in the account see (PATCH /api/account/profile); null = not set. */
+  display_name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
   /** Members and viewers with scope "selected": the client ids they may see. */
@@ -36,6 +40,7 @@ export interface User {
 export interface AccountMember {
   id: string;
   email: string;
+  name: string | null;
   created_at: string;
   role: "member" | "viewer";
   /** Which clients this login may see: every one, or only client_ids. Members default to "all". */
@@ -232,6 +237,7 @@ export interface TimesheetResponse {
 export interface TimesheetPerson {
   user_id: string;
   email: string;
+  name: string | null;
   duration_seconds: number;
 }
 
@@ -384,6 +390,10 @@ export interface Person {
   id: string;
   email: string;
   role: "owner" | "member" | "viewer";
+  /** Display name, avatar key (shared/avatars.ts) and tone; null = not set. */
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
   /** With ?board_id=: may be assigned tasks on that board. */
   assignable?: boolean;
 }

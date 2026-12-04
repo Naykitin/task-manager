@@ -70,7 +70,8 @@ export async function listPeople(env: Env, who: Identity, boardId: string | null
   // Viewers (often a client) see no colleagues, roles or who may see which board.
   if (who.role === "viewer") return [];
   const { results } = await env.DB.prepare(
-    `SELECT id, email, CASE WHEN account_id IS NULL THEN 'owner' ELSE COALESCE(role, 'viewer') END AS role
+    `SELECT id, email, CASE WHEN account_id IS NULL THEN 'owner' ELSE COALESCE(role, 'viewer') END AS role,
+            display_name AS name, avatar, avatar_tone
        FROM users WHERE id = ?1 OR account_id = ?1
       ORDER BY account_id IS NOT NULL, email`,
   )

@@ -27,7 +27,11 @@ CREATE TABLE IF NOT EXISTS users (
   -- Viewers and members; NULL = 'selected' for a viewer, 'all' for a member (no migration needed).
   viewer_scope  TEXT CHECK (viewer_scope IN ('all', 'selected')),
   -- Welcome steps finished or skipped; NULL = show them (migrations/0017_onboarding.sql).
-  onboarded_at  TEXT
+  onboarded_at  TEXT,
+  -- Profile others in the account see (migrations/0022_profile.sql); all optional.
+  display_name  TEXT CHECK (display_name IS NULL OR length(display_name) BETWEEN 1 AND 40),
+  avatar        TEXT CHECK (avatar IS NULL OR length(avatar) <= 20),  -- key from shared/avatars.ts
+  avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f'))
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 

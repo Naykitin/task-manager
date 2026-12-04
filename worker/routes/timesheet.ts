@@ -224,11 +224,11 @@ async function computeTimesheet(
   // person filter, so the list stays complete). Empty when the account has one
   // person: the UI then shows no Person controls at all.
   const accountUsers = await env.DB.prepare(
-    `SELECT id, email FROM users WHERE id = ?1 OR account_id = ?1
+    `SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1
       ORDER BY (id = ?1) DESC, created_at ASC`,
   )
     .bind(who.accountId)
-    .all<{ id: string; email: string }>();
+    .all<{ id: string; email: string; display_name: string | null }>();
   let people: TimesheetPerson[] = [];
   if (who.role !== "viewer" && accountUsers.results.length > 1) {
     const perPerson = await env.DB.prepare(
@@ -250,6 +250,7 @@ async function computeTimesheet(
     people = accountUsers.results.map((u) => ({
       user_id: u.id,
       email: u.email,
+      name: u.display_name,
       duration_seconds: secsBy.get(u.id) ?? 0,
     }));
   }

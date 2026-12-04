@@ -7,7 +7,7 @@ import { linkPrefix } from "./TaskCard.tsx";
 import { formatDuration } from "../format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Popover } from "./Popover.tsx";
-import { Avatar } from "../people.tsx";
+import { Avatar, personLabel } from "../people.tsx";
 
 interface Props {
   mode: "create" | "edit";
@@ -128,7 +128,7 @@ export function TaskModal({
           {assigneePerson && (
             <div className="task-props">
               <span className="prop-chip static">
-                <Avatar person={assigneePerson} /> {assigneePerson.email}
+                <Avatar person={assigneePerson} /> {personLabel(assigneePerson)}
               </span>
             </div>
           )}
@@ -279,7 +279,7 @@ function AssigneeChip({
       >
         {current ? (
           <>
-            <Avatar person={current} /> <span className="prop-chip-text">{current.email}</span>
+            <Avatar person={current} /> <span className="prop-chip-text">{personLabel(current)}</span>
           </>
         ) : (
           <>
@@ -313,7 +313,7 @@ function AssigneeChip({
                 close();
               }}
             >
-              <Avatar person={p} /> <span className="ellipsis">{p.email}</span>
+              <Avatar person={p} /> <span className="ellipsis">{personLabel(p)}</span>
               {p.role === "owner" && <span className="muted small"> owner</span>}
             </button>
           ))}

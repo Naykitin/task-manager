@@ -19,6 +19,7 @@ const MAX_CLIENT_IDS = 200;
 interface MemberRow {
   id: string;
   email: string;
+  display_name: string | null;
   created_at: string;
   role: string | null;
   viewer_scope: string | null;
@@ -27,7 +28,7 @@ interface MemberRow {
 /** The members of the account (optionally one), with a viewer's client list. */
 async function loadMembers(env: Env, accountId: string, onlyId?: string): Promise<AccountMember[]> {
   const { results } = await env.DB.prepare(
-    `SELECT id, email, created_at, role, viewer_scope FROM users
+    `SELECT id, email, display_name, created_at, role, viewer_scope FROM users
       WHERE account_id = ?1 ${onlyId ? "AND id = ?2" : ""} ORDER BY created_at ASC`,
   )
     .bind(...(onlyId ? [accountId, onlyId] : [accountId]))
@@ -56,6 +57,7 @@ async function loadMembers(env: Env, accountId: string, onlyId?: string): Promis
     return {
       id: r.id,
       email: r.email,
+      name: r.display_name ?? null,
       created_at: r.created_at,
       role: viewer ? "viewer" : "member",
       viewer_scope: scope,
