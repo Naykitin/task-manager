@@ -3,7 +3,7 @@ import type { Person, RelationType, Task, TaskLinkView } from "../../shared/type
 import { api } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
-import { linkPrefix } from "./TaskCard.tsx";
+import { LinkRow } from "./TaskCard.tsx";
 import { formatDuration } from "../format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Popover } from "./Popover.tsx";
@@ -162,14 +162,7 @@ export function TaskModal({
               <ul className="card-links">
                 {task.links.map((link, i) => (
                   <li key={i} className="card-link-row">
-                    <span className="card-link-prefix">{linkPrefix(link)}</span>{" "}
-                    <button
-                      type="button"
-                      className="card-link-title"
-                      onClick={() => onNavigateToTask?.(link.task_id)}
-                    >
-                      {link.title}
-                    </button>
+                    <LinkRow link={link} onOpen={() => onNavigateToTask?.(link.task_id)} />
                   </li>
                 ))}
               </ul>
@@ -459,10 +452,7 @@ function LinksField({
         <ul className="links-list">
           {links.map((l, i) => (
             <li key={`${l.task_id}-${l.relation_type}-${i}`}>
-              <span className="card-link-prefix">{linkPrefix(l)}</span>
-              <button type="button" className="card-link-title" onClick={() => onNavigate?.(l.task_id)}>
-                {l.title}
-              </button>
+              <LinkRow link={l} onOpen={() => onNavigate?.(l.task_id)} />
               {canEdit && (
                 <button type="button" className="icon-btn link-remove" aria-label={`Remove link to ${l.title}`} onClick={() => void remove(l)}>
                   ✕
