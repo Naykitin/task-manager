@@ -60,6 +60,23 @@ describe("Free account", () => {
     });
   }
 
+  it("parallel board requests still stop at one board", async () => {
+    const s = await register("free-race@example.test", { plan: "free" });
+    await ok(`/api/boards/${await boardId(s)}`, { method: "DELETE", as: s });
+    const results = await Promise.all(
+      [1, 2, 3, 4].map((i) => api("/api/boards", { method: "POST", as: s, body: { name: `Race ${i}` } })),
+    );
+    expect(results.filter((r) => r.status === 201 || r.status === 200)).toHaveLength(1);
+    expect((await ok("/api/boards", { as: s })).boards).toHaveLength(1);
+  });
+
+  it("another account's client answers 404 before the plan check", async () => {
+    const other = await register("free-other@example.test");
+    const foreign = (await ok("/api/clients", { method: "POST", as: other, body: { name: "Theirs" } })).client.id;
+    const r = await api(`/api/clients/${foreign}`, { method: "PATCH", as: free, body: { name: "x" } });
+    expect(r.status).toBe(404);
+  });
+
   it("may still clear a budget (null)", async () => {
     await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { budget: null } });
   });

@@ -13,7 +13,10 @@ import { HttpError } from "./util.ts";
 //   requireBoardSlot - Free keeps to FREE_BOARD_LIMIT boards
 //
 // The plan belongs to the ACCOUNT (the owner); members and viewers use it.
-// Grants are written only by the operator CLI (scripts/admin). Losing a plan
+// Grants are written only by the operator CLI (scripts/admin). API keys keep
+// the scopes their owner chose and are read-only while the account is on Free
+// (effectiveScopes); the OAuth consent on Free offers and grants read only, so
+// a token never widens without a new consent. Losing a plan
 // never deletes anything: what exists stays readable and exportable; only
 // creating more (and Pro-only screens) is refused.
 // ---------------------------------------------------------------------------

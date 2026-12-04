@@ -337,11 +337,14 @@ export async function importTimeEntriesCsv(
       boardByName.set(norm(e.board), boardId);
       createdBoards++;
       stmts.push(
-        env.DB.prepare("INSERT INTO boards (id, user_id, name) VALUES (?, ?, ?)").bind(
-          boardId,
-          userId,
-          e.board,
-        ),
+        boardRoom === Infinity
+          ? env.DB.prepare("INSERT INTO boards (id, user_id, name) VALUES (?, ?, ?)").bind(boardId, userId, e.board)
+          : // Free: re-checked in the statement itself, so a board created in
+            // parallel cannot push the account past the limit (the batch then
+            // fails on the missing board and nothing of it lands).
+            env.DB.prepare(
+              `INSERT INTO boards (id, user_id, name) SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM boards WHERE user_id = ?) < ?`,
+            ).bind(boardId, userId, e.board, userId, FREE_BOARD_LIMIT),
       );
     }
     let cols = columnsOfBoard.get(boardId);

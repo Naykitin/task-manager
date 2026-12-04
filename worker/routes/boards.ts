@@ -15,7 +15,7 @@ import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "..
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
-import { requireBoardSlot, requirePlan } from "../plan.ts";
+import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
@@ -64,9 +64,21 @@ export async function createBoard(
   }
   await requireBoardSlot(env, who);
   const id = newId();
-  await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
-    .run();
+  if (hasFeature(who, "boards")) {
+    await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
+      .run();
+  } else {
+    // Free: the count and the insert in one statement, so parallel requests
+    // cannot slip past the limit between requireBoardSlot and here.
+    const res = await env.DB.prepare(
+      `INSERT INTO boards (id, user_id, name, client_id, private)
+       SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM boards WHERE user_id = ?) < ?`,
+    )
+      .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0, who.accountId, FREE_BOARD_LIMIT)
+      .run();
+    if (!res.meta.changes) requirePlan(who, "boards");
+  }
   // Seed the usual three columns.
   const stmts = ["To Do", "In Progress", "Done"].map((n, i) =>
     env.DB.prepare(

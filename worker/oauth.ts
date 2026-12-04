@@ -10,6 +10,7 @@ import {
 import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { HttpError, newId } from "./util.ts";
+import { effectiveScopes } from "./permissions.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, clientIp } from "./ratelimit.ts";
@@ -304,18 +305,20 @@ async function sessionUser(
   const row = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?")
     .bind(who.actorId)
     .first<{ id: string; email: string }>();
-  return row ? { ...row, readOnly: who.role === "viewer" } : null;
+  return row ? { ...row, readOnly: !effectiveScopes(who, new Set<Scope>(["read", "write"])).has("write") } : null;
 }
 
 /**
- * Viewers are offered (and granted) the read scope only. This is UI-level
- * convenience: the real limit is effectiveScopes() when the token is used.
+ * Viewers and Free accounts are offered (and granted) the read scope only, so
+ * a later plan change never widens a token without a new consent. The real
+ * limit is still effectiveScopes() when the token is used.
  */
 async function isReadOnlyUser(env: Env, userId: string): Promise<boolean> {
   const row = await env.DB.prepare(`SELECT ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`)
     .bind(userId)
     .first<IdentityRow>();
-  return !!row && identityFromRow(userId, row).role === "viewer";
+  if (!row) return false;
+  return !effectiveScopes(identityFromRow(userId, row), new Set<Scope>(["read", "write"])).has("write");
 }
 
 const SCOPE_HELP: Record<Scope, string> = {

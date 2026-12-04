@@ -198,6 +198,13 @@ async function main(): Promise<void> {
         console.log(`That is a ${f.role} login; plans belong to the account. Grant to the owner (account ${f.account_id}).`);
         return;
       }
+      if (
+        target === "prod" &&
+        !(await confirm(`Give ${f.email} ${plan} (${reason}, until ${expiresAt ?? "forever"}) on PRODUCTION? Type the email: `, f.email))
+      ) {
+        console.log("Cancelled.");
+        return;
+      }
       d1(target, `${grantSql(f.id, plan, reason, expiresAt)};
 ${auditSql("grant", f.id, `${plan} ${reason} until ${expiresAt ?? "forever"}`)};`);
       const after = findOne(target, value);

@@ -126,10 +126,11 @@ export async function updateClient(
   env: Env,
 ): Promise<Response> {
   requireCan(who, "client:manage");
+  const userId = who.accountId;
+  // 404 for another account's client first, then the plan (403).
+  await assertClientVisible(env, who, clientId);
   // Existing clients stay readable (and deletable) without the plan; editing them does not.
   requirePlan(who, "clients");
-  const userId = who.accountId;
-  await assertClientVisible(env, who, clientId);
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
