@@ -118,3 +118,22 @@ describe("profile: review follow-ups", () => {
   });
 });
 
+
+describe("live sockets after a change of access", () => {
+  it("a removed member's open socket is closed", async () => {
+    const { exports } = await import("cloudflare:workers");
+    const { BASE, addMember, register } = await import("./helpers.ts");
+    const owner = await register("live-close-owner@example.test");
+    const member = await addMember(owner, "live-close-member@example.test", "member");
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/api/live?cid=t1`, { headers: { Upgrade: "websocket", Origin: BASE, cookie: member.cookie } }),
+    );
+    expect(res.status).toBe(101);
+    const ws = res.webSocket!;
+    ws.accept();
+    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (e) => resolve(e.code)));
+    await ok(`/api/account/members/${member.id}`, { method: "DELETE", as: owner });
+    const code = await Promise.race([closed, new Promise<number>((r) => setTimeout(() => r(-1), 3000))]);
+    expect(code).toBe(4001);
+  });
+});

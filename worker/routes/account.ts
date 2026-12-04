@@ -1,3 +1,4 @@
+import { closeActorSockets } from "../hub.ts";
 import type { Env } from "../env.ts";
 import { createSessionToken, hashPassword, sessionCookie, verifyPassword } from "../auth.ts";
 import { HttpError, json, readJson, requireString } from "../util.ts";
@@ -28,6 +29,11 @@ async function invalidateOtherSessions(
     // An app approved but not yet exchanged would get fresh tokens after the cut.
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
   ]);
+  // Live sockets of the old sessions close; this device's tab reconnects with its new cookie.
+  const owner = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ account: string }>();
+  if (owner) await closeActorSockets(env, owner.account, userId);
   // The current device gets a fresh session, dated after the cut (see resolveSession).
   const token = await createSessionToken(userId, env, Math.floor(Date.parse(now) / 1000) + 1);
   return json(
