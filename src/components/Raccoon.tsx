@@ -23,7 +23,8 @@ export type RaccoonPose =
   | "head"
   | "sit"
   | "peek"
-  | "sleep";
+  | "sleep"
+  | "tools";
 
 const NS = "http://www.w3.org/2000/svg";
 const TAGS = new Set(["svg", "g", "path", "circle", "ellipse", "rect", "line", "polyline", "polygon"]);

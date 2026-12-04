@@ -1797,6 +1797,16 @@ input[type="datetime-local"] {
   gap: 32px;
   max-width: 980px;
 }
+.settings-side {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.settings-raccoon {
+  align-self: center;
+  opacity: 0.95;
+}
 .settings-nav {
   display: flex;
   flex-direction: column;
@@ -1923,6 +1933,9 @@ input[type="datetime-local"] {
   .settings {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+  }
+  .settings-raccoon {
+    display: none;
   }
   .settings-nav {
     flex-direction: row;
