@@ -58,13 +58,22 @@ export async function stopRunningForUser(
   if (!running) return null;
 
   endedAt = cappedEnd(running.started_at, endedAt, await getAutoStopHours(env, userId));
+  // A start that lost a race stops a timer begun a moment after its own `now`.
+  if (endedAt < running.started_at) endedAt = running.started_at;
   const duration = durationSeconds(running.started_at, endedAt);
-  await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ?",
+  // Only if still running: a simultaneous stop must not move the end it already wrote.
+  const res = await env.DB.prepare(
+    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
   )
     .bind(endedAt, duration, running.id)
     .run();
+  if (!res.meta.changes) return null;
   return { ...running, ended_at: endedAt, duration_seconds: duration };
+}
+
+/** D1 surfaces SQLite's constraint error only as text. */
+function isUniqueViolation(e: unknown): boolean {
+  return e instanceof Error && /UNIQUE constraint failed/i.test(e.message);
 }
 
 /**
@@ -77,15 +86,29 @@ export async function openEntry(
   taskId: string,
   now: string,
 ): Promise<{ entry: TimeEntry; stopped: TimeEntry | null }> {
-  const stopped = await stopRunningForUser(env, userId, now);
-
   const id = newId();
   const snap = await rateSnapshot(env, taskId);
-  await env.DB.prepare(
+  const insert = env.DB.prepare(
     "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
-  )
-    .bind(id, taskId, userId, now, snap.rate_minor, snap.currency)
-    .run();
+  ).bind(id, taskId, userId, now, snap.rate_minor, snap.currency);
+
+  // The unique index idx_time_entries_one_running (0024) allows one open entry per login.
+  // Two simultaneous starts can both find nothing to stop; the loser's insert is refused
+  // and it stops the winner's timer and tries again, so the later start wins, as it
+  // would one after the other.
+  let stopped: TimeEntry | null = null;
+  for (let attempt = 0; ; attempt++) {
+    stopped = (await stopRunningForUser(env, userId, now)) ?? stopped;
+    try {
+      await insert.run();
+      break;
+    } catch (e) {
+      if (!isUniqueViolation(e) || attempt >= 2) {
+        if (isUniqueViolation(e)) throw new HttpError(409, "Another timer was started at the same time");
+        throw e;
+      }
+    }
+  }
 
   // The caller's visibility was checked before this call; if the board turned private (or
   // left their client list) in between, take the entry back instead of leaving a timer
@@ -247,11 +270,12 @@ export async function stopTimer(
 
   const endedAt = cappedEnd(running.started_at, now, await getAutoStopHours(env, userId));
   const duration = durationSeconds(running.started_at, endedAt);
-  await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ?",
+  const res = await env.DB.prepare(
+    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
   )
     .bind(endedAt, duration, running.id)
     .run();
+  if (!res.meta.changes) throw new HttpError(409, "No running timer for this task");
 
   const entry: TimeEntry = {
     ...running,
