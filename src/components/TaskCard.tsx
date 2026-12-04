@@ -3,9 +3,11 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
 import { formatClock, formatDuration } from "../format.ts";
-import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
+import { IconChecklist, IconLink, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
+import { Avatar, usePeople } from "../people.tsx";
+import { stripMarkdown } from "../markdown.ts";
 
 interface Props {
   task: Task;
@@ -22,13 +24,29 @@ interface Props {
   onToggleChecklist: (taskId: string, itemId: string, done: boolean) => void;
 }
 
-/** Prefix text for one link row, per relation_type + direction. */
-export function linkPrefix(link: TaskLinkView): string {
+/** The kind of a link as seen from this task: icon key and label. */
+export function linkKind(link: TaskLinkView): { icon: "related" | "blocks" | "blocked" | "duplicate"; label: string } {
   if (link.relation_type === "blocks") {
-    return link.direction === "outgoing" ? "🔗 blocks:" : "⚠ blocked by:";
+    return link.direction === "outgoing" ? { icon: "blocks", label: "Blocks" } : { icon: "blocked", label: "Blocked by" };
   }
-  if (link.relation_type === "related") return "🔁 related:";
-  return "duplicate of:";
+  if (link.relation_type === "related") return { icon: "related", label: "Related" };
+  return { icon: "duplicate", label: "Duplicate of" };
+}
+
+/** One link row: icon, kind, and the other task's title (a button to jump to it). */
+export function LinkRow({ link, onOpen, clamp = false }: { link: TaskLinkView; onOpen?: () => void; clamp?: boolean }) {
+  const k = linkKind(link);
+  return (
+    <>
+      <span className={`card-link-kind link-${k.icon}`}>
+        <IconLink kind={k.icon} />
+        {k.label}
+      </span>
+      <button type="button" className={`card-link-title${clamp ? " clamp" : ""}`} title={link.title} onClick={onOpen}>
+        {link.title}
+      </button>
+    </>
+  );
 }
 
 export function TaskCard(props: Props) {
@@ -38,18 +56,21 @@ export function TaskCard(props: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: task.id, disabled: !canEdit });
   const running = task.running_entry != null;
+  const { onlyMine, meId, people } = usePeople();
+  const faded = onlyMine && people.length > 0 && task.assignee_id !== meId;
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.4 : 1,
+    // Only while dragging, so the "My tasks" fade (a class) is not overridden.
+    ...(isDragging ? { opacity: 0.4 } : {}),
   };
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`${running ? "card running" : "card"}`}
+      className={`${running ? "card running" : "card"}${faded ? " not-mine" : ""}`}
     >
       <TaskCardContent
         {...props}
@@ -88,6 +109,10 @@ export function TaskCardContent({
 }: Props & { handle?: ReactNode }) {
   const [stepsOpen, setStepsOpen] = useState(false);
   const { canEdit, canTrack } = usePerms();
+  const { byId, meId, assign } = usePeople();
+  // Team features off: byId is empty, so no initials and no assign items.
+  const assignee = task.assignee_id ? byId.get(task.assignee_id) : undefined;
+  const me = meId ? byId.get(meId) : undefined;
   const running = task.running_entry != null;
   const liveExtra = running
     ? Math.max(0, Math.floor((nowMs - new Date(task.running_entry!.started_at).getTime()) / 1000))
@@ -99,6 +124,12 @@ export function TaskCardContent({
     { label: "Time log", onSelect: () => onHistory(task) },
     ...(canTrack && pomodoroEnabled && !running
       ? [{ label: "Start Pomodoro", onSelect: () => onPomodoro(task), disabled: busy }]
+      : []),
+    ...(canEdit && me?.assignable && task.assignee_id !== meId
+      ? [{ label: "Assign to me", onSelect: () => void assign(task.id, meId) }]
+      : []),
+    ...(canEdit && assignee
+      ? [{ label: "Unassign", onSelect: () => void assign(task.id, null) }]
       : []),
     ...(canEdit
       ? [
@@ -119,21 +150,14 @@ export function TaskCardContent({
       </div>
 
       {task.description && (
-        <div className="card-desc">{task.description}</div>
+        <div className="card-desc">{stripMarkdown(task.description)}</div>
       )}
 
       {task.links.length > 0 && (
         <ul className="card-links">
           {task.links.map((link, i) => (
             <li key={i} className="card-link-row">
-              <span className="card-link-prefix">{linkPrefix(link)}</span>{" "}
-              <button
-                type="button"
-                className="card-link-title"
-                onClick={() => onNavigateToTask(link.task_id)}
-              >
-                {link.title}
-              </button>
+              <LinkRow link={link} clamp onOpen={() => onNavigateToTask(link.task_id)} />
             </li>
           ))}
         </ul>
@@ -186,6 +210,11 @@ export function TaskCardContent({
         {(task.pomodoro_count ?? 0) > 0 && (
           <span className="pomo-count" title="Completed Pomodoro focus intervals">
             🍅 {task.pomodoro_count}
+          </span>
+        )}
+        {assignee && (
+          <span className="card-assignee">
+            <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
           </span>
         )}
       </div>

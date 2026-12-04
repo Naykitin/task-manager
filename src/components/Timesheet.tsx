@@ -5,6 +5,7 @@ import { CsvImport } from "./CsvImport.tsx";
 import { IconChevron, IconDownload, IconUpload } from "./Icons.tsx";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Popover } from "./Popover.tsx";
+import { Raccoon } from "./Raccoon.tsx";
 import { useLive } from "../live.ts";
 import { usePerms } from "../permissions.ts";
 import { useAuth } from "../auth.tsx";
@@ -109,7 +110,7 @@ export function Timesheet() {
               <option value="">Everyone</option>
               {data.people.map((p) => (
                 <option key={p.user_id} value={p.user_id}>
-                  {p.email}
+                  {p.name || p.email}
                 </option>
               ))}
             </select>
@@ -222,7 +223,7 @@ export function Timesheet() {
                 <tbody>
                   {data.people.map((p) => (
                     <tr key={p.user_id}>
-                      <td>{p.email}</td>
+                      <td title={p.email} className="person-name">{p.name || p.email}</td>
                       <td className="num">{formatHours(p.duration_seconds)}</td>
                       <td className="num">{formatDuration(p.duration_seconds)}</td>
                     </tr>
@@ -331,7 +332,8 @@ export function Timesheet() {
           <div className="ts-panel">
             <h3>Day by day</h3>
             {data.days.length === 0 ? (
-              <div className="empty-block">
+              <div className="empty-block with-mascot">
+                <Raccoon pose="clock" size={120} />
                 No time tracked in this period.
               </div>
             ) : (

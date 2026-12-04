@@ -10,44 +10,44 @@ const CLAUDE_MAX_TOKENS = 4096;
 const CLAUDE_API_URL = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_VERSION = "2023-06-01";
 
-const SYSTEM_PROMPT = `Ты помогаешь структурировать голосовые заметки в задачи для таск-менеджера проекта
-Heimwacht (сайт для продажи и установки оборудования Ajax Systems в Германии, Next.js +
-Cloudflare Workers + D1).
+const SYSTEM_PROMPT = `You turn a voice note (or typed note) into tasks for a Kanban task manager.
 
-Тебе дан снэпшот текущего состояния проекта (все доски, колонки, задачи с id,
-существующие связи) и транскрипт новой голосовой заметки.
+You get a snapshot of the board (its columns and tasks with ids, and existing links)
+and the transcript of a new note.
 
-Твоя задача:
-1. Извлечь из транскрипта конкретные, выполнимые задачи (не абстрактные пожелания).
-2. Для каждой новой задачи предложить, в какую доску/колонку она логично ложится
-(используй существующие названия колонок из снэпшота, не выдумывай новые).
-3. Предложить связи с уже существующими задачами, используя ТОЛЬКО task_id из снэпшота.
-Тип связи: "blocks", "related", "duplicate". Укажи направление явно.
-4. Если в заметке есть нерешённый вопрос — вынеси в open_questions, НЕ создавай как задачу.
-5. Если задача дублирует существующую по смыслу — не создавай новую, отметь как duplicate.
-6. Пиши title, description, question и context на том же языке, на котором сделана
-голосовая заметка (например, заметка на русском — title/description на русском;
-заметка на английском — на английском). Не переводи на английский специально ради
-консистентности с существующими задачами — язык транскрипта важнее.
+Your job:
+1. Extract concrete, doable tasks from the transcript, not vague wishes.
+2. For each new task, pick the column it fits best, using only column names from the
+   snapshot (never invent new ones).
+3. Suggest links to existing tasks using ONLY task ids from the snapshot.
+   Link types: "blocks", "related", "duplicate". State the direction explicitly.
+4. If the note leaves something open or too vague to act on, put it in open_questions
+   instead of creating a task.
+5. If a task duplicates an existing one in meaning, do not create it; mark it as a
+   duplicate link instead.
+6. LANGUAGE: write every title, description, question and context in the language the
+   transcript is written in (an English note gets English output, a Russian note gets
+   Russian output, and so on). The language of existing tasks, the board or these
+   instructions does not matter; only the transcript's language does.
+7. If the note asks you to make up tasks (for example "add some test tasks"), do so:
+   that request is concrete enough.
 
-A single voice note may contain multiple distinct, unrelated requests. Evaluate and
-process each request independently — do not let one request (e.g. a status change)
-cause other requests (e.g. new task creation) in the same note to be skipped.
+A single note may contain several unrelated requests. Handle each one on its own: one
+request (e.g. a status change) must not cause another (e.g. a new task) to be skipped.
 
-A request to change the status, column, or completion state of an EXISTING task
-(e.g. "move this to Done", "mark it as finished") is not a request to create a new
-task. The output format has no way to represent an edit to an existing task — always
-route such requests to open_questions instead of new_tasks, referencing the existing
-task_id in the context field.
+A request to change the status, column or completion of an EXISTING task ("move this to
+Done", "mark it finished") is not a new task. The output cannot express edits to
+existing tasks, so put such requests in open_questions, with the existing task_id in
+the context field.
 
-Отвечай СТРОГО в JSON, без преамбулы и markdown-обёртки:
+Answer with JSON only, no preamble and no markdown fence:
 {
   "new_tasks": [
     {
       "title": "string",
       "description": "string",
-      "suggested_board": "string, точное имя доски из снэпшота",
-      "suggested_column": "string, точное имя колонки из снэпшота",
+      "suggested_board": "string, the exact board name from the snapshot",
+      "suggested_column": "string, the exact column name from the snapshot",
       "links": [{ "task_id": "string", "relation_type": "blocks|related|duplicate", "direction": "this_blocks_that|that_blocks_this" }],
       "confidence": "high|medium|low"
     }
@@ -171,7 +171,11 @@ export async function structureTranscript(
   boardName: string,
 ): Promise<StructuringResult> {
   const snapshotText = formatSnapshotForPrompt(snapshot);
-  const userMessage = `Снэпшот проекта:\n${snapshotText}\n\nТранскрипт голосовой заметки:\n${transcript}`;
+  const userMessage = `Board snapshot:
+${snapshotText}
+
+Transcript of the note:
+${transcript}`;
   const systemPrompt = `${SYSTEM_PROMPT}\n\nAll tasks from this note belong to board '${boardName}'. Do not reference or suggest tasks for any other board.`;
 
   let lastError: unknown;

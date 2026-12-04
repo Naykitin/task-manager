@@ -35,10 +35,15 @@ async function exportWholeAccount(env: Env, accountId: string) {
   return {
     users: await rows(
       env,
-      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, display_name, avatar, avatar_tone FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    plan_grants: await rows(
+      env,
+      "SELECT plan, reason, expires_at, created_at, revoked_at FROM plan_grants WHERE account_id = ?1 ORDER BY created_at",
+      a,
+    ),
     terms_acceptances: await rows(
       env,
       `SELECT user_id, version, accepted_at FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY accepted_at`,
@@ -62,7 +67,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
     ),
     tasks: await rows(
       env,
-      `SELECT id, column_id, title, description, position, created_at, updated_at, source, origin_voice_note_id
+      `SELECT id, column_id, title, description, position, created_at, updated_at, source, origin_voice_note_id, assignee_id
          FROM tasks WHERE id IN (${ACCOUNT_TASKS}) ORDER BY column_id, position`,
       a,
     ),
@@ -116,7 +121,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
   const me = who.actorId;
   const vis = visibleBoards(who, "b");
   return redactMoney(who, {
-    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at FROM users WHERE id = ?1", me),
+    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, display_name, avatar, avatar_tone FROM users WHERE id = ?1", me),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
     terms_acceptances: await rows(
       env,
@@ -220,6 +225,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
+    s("DELETE FROM plan_grants WHERE account_id = ?1"),
     purgeOldDeletedIds(env, now),
     env.DB.prepare(`INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) SELECT id, ?2 FROM (${ACCOUNT_USERS})`).bind(
       accountId,

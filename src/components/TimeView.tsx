@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { usePerms } from "../permissions.ts";
+import { ProGate } from "./ProGate.tsx";
 import { Reports } from "./Reports.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Timesheet } from "./Timesheet.tsx";
@@ -17,6 +19,7 @@ function initialTab(): Tab {
 /** The Time screen: the Timesheet (entries by day) or the Report (totals, money, budgets). */
 export function TimeView() {
   const [tab, setTab] = useState<Tab>(initialTab);
+  const { hasPro } = usePerms();
   return (
     <div className="time-view">
       <Segmented
@@ -35,7 +38,15 @@ export function TimeView() {
           }
         }}
       />
-      {tab === "sheet" ? <Timesheet /> : <Reports />}
+      {tab === "sheet" ? (
+        <Timesheet />
+      ) : hasPro ? (
+        <Reports />
+      ) : (
+        <ProGate feature="Reports and budgets">
+          <p className="muted">Totals by client and board, billable share, earnings and budgets, for any period.</p>
+        </ProGate>
+      )}
     </div>
   );
 }

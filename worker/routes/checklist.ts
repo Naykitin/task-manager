@@ -6,7 +6,7 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 export const MAX_ITEMS_PER_TASK = 100;
-const MAX_TEXT = 500;
+export const MAX_TEXT = 500;
 
 const COLS = "id, task_id, text, done, position";
 

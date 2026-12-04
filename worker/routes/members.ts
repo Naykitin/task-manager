@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
+import { requirePlan } from "../plan.ts";
 import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
@@ -18,6 +19,7 @@ const MAX_CLIENT_IDS = 200;
 interface MemberRow {
   id: string;
   email: string;
+  display_name: string | null;
   created_at: string;
   role: string | null;
   viewer_scope: string | null;
@@ -26,7 +28,7 @@ interface MemberRow {
 /** The members of the account (optionally one), with a viewer's client list. */
 async function loadMembers(env: Env, accountId: string, onlyId?: string): Promise<AccountMember[]> {
   const { results } = await env.DB.prepare(
-    `SELECT id, email, created_at, role, viewer_scope FROM users
+    `SELECT id, email, display_name, created_at, role, viewer_scope FROM users
       WHERE account_id = ?1 ${onlyId ? "AND id = ?2" : ""} ORDER BY created_at ASC`,
   )
     .bind(...(onlyId ? [accountId, onlyId] : [accountId]))
@@ -55,6 +57,7 @@ async function loadMembers(env: Env, accountId: string, onlyId?: string): Promis
     return {
       id: r.id,
       email: r.email,
+      name: r.display_name ?? null,
       created_at: r.created_at,
       role: viewer ? "viewer" : "member",
       viewer_scope: scope,
@@ -115,6 +118,7 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
  */
 export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
   requireCan(who, "account:manage");
+  requirePlan(who, "members");
   const body = await readJson<{
     email?: string;
     password?: string;
@@ -285,6 +289,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     ).bind(memberId),
     env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
     env.DB.prepare("UPDATE pomodoro_done SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
+    env.DB.prepare("UPDATE tasks SET assignee_id = NULL WHERE assignee_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM api_keys WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?").bind(memberId),

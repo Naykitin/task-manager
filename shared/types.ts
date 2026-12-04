@@ -15,6 +15,14 @@ export interface User {
   account_email: string | null;
   /** False when rates and amounts are hidden from this person (members_see_money). */
   can_see_money: boolean;
+  /** The account's plan (worker/plan.ts). Members and viewers use the owner's. */
+  plan: "free" | "pro" | "team";
+  /** Logins in the account, the owner included (1 = working alone). Shows team features (src/features.ts). */
+  team_size: number;
+  /** Profile others in the account see (PATCH /api/account/profile); null = not set. */
+  display_name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
   /** Members and viewers with scope "selected": the client ids they may see. */
@@ -32,6 +40,7 @@ export interface User {
 export interface AccountMember {
   id: string;
   email: string;
+  name: string | null;
   created_at: string;
   role: "member" | "viewer";
   /** Which clients this login may see: every one, or only client_ids. Members default to "all". */
@@ -149,6 +158,8 @@ export interface Task {
   updated_at: string;
   source: "manual" | "ai_voice";
   origin_voice_note_id: string | null;
+  /** Owner or member the task is assigned to (GET /api/account/people), or null. */
+  assignee_id: string | null;
   // Aggregates joined in by the board/task endpoints:
   total_seconds: number; // sum of completed time entries
   running_entry: TimeEntry | null; // the active (unstopped) entry, if any
@@ -226,6 +237,7 @@ export interface TimesheetResponse {
 export interface TimesheetPerson {
   user_id: string;
   email: string;
+  name: string | null;
   duration_seconds: number;
 }
 
@@ -371,4 +383,17 @@ export interface PomodoroSession {
   duration_seconds: number;
   /** Focus intervals completed in this session. */
   cycle: number;
+}
+
+/** Someone in the account (GET /api/account/people), for assignees and card initials. */
+export interface Person {
+  id: string;
+  email: string;
+  role: "owner" | "member" | "viewer";
+  /** Display name, avatar key (shared/avatars.ts) and tone; null = not set. */
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
+  /** With ?board_id=: may be assigned tasks on that board. */
+  assignable?: boolean;
 }

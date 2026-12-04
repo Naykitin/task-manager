@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Naykit — the board your AI agent runs</title>
+    <meta
+      name="description"
+      content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself."
+    />
+    <meta name="theme-color" content="#efede8" />
+    <!-- Draft: kept out of search engines until the launch on its own domain
+         (then: drop this line, add canonical, og:url and absolute image URLs). -->
+    <meta name="robots" content="noindex" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Naykit" />
+    <meta property="og:title" content="Naykit — the board your AI agent runs" />
+    <meta property="og:description" content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself." />
+    <meta property="og:image" content="/landing/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Naykit: Kanban + timer your AI agent runs, with the Naykit raccoon" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/fonts/questrial.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/urbanist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/landing/media/raccoon-scrub.jpg" as="image" fetchpriority="high" />
+    <link rel="stylesheet" href="/landing/landing.css" />
+    <script type="module" src="/landing/landing.js"></script>
+  </head>
+  <body>
+    <!-- ============ FIXED CHROME: nav + pill menu ============ -->
+    <div class="chrome">
+      <div class="menu-backdrop" data-close></div>
+      <nav class="menu" id="menu" aria-label="Main menu">
+        <ul class="menu__list">
+          <li class="menu__item"><a class="menu__link" href="#tour"><small>01</small>inside the app<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#agents"><small>02</small>AI agents<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#pricing"><small>03</small>pricing<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#faq"><small>04</small>faq<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="/"><small>05</small>sign in<span class="arrow">&rarr;</span></a></li>
+        </ul>
+        <div class="menu__foot">
+          <a class="cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+          <div class="menu__social">
+            <a href="https://github.com/Naykitin/task-manager">github</a>
+          </div>
+        </div>
+      </nav>
+
+      <header class="nav">
+        <nav class="nav__links" aria-label="Sections">
+          <a href="#story">how it works</a>
+          <a href="#agents">agents</a>
+          <a class="hide-sm" href="#pricing">pricing</a>
+        </nav>
+        <div class="brand">
+          <span class="brand__logo"><img src="/favicon.svg" alt="" width="26" height="26" /></span>
+          <span class="brand__name">NAYKIT</span>
+          <button class="brand__menu" aria-label="Open menu" aria-expanded="false" aria-controls="menu">
+            <span></span><span></span><span></span>
+          </button>
+        </div>
+      </header>
+    </div>
+
+    <!-- ============ STORY: one scroll-scrubbed video, panels on top ============ -->
+    <main class="story" id="top">
+      <div class="scene">
+        <p class="wordmark" aria-hidden="true">naykit</p>
+        <video
+          class="scene__video"
+          data-src="/landing/media/raccoon-scrub.mp4"
+          data-src-m="/landing/media/raccoon-scrub-m.mp4"
+          data-load="first"
+          poster="/landing/media/raccoon-scrub.jpg"
+          muted
+          playsinline
+          preload="none"
+          aria-hidden="true"
+        ></video>
+
+        <div class="intro">
+          <h1 class="visually-hidden">Naykit: Kanban and time tracking for freelancers who work with AI</h1>
+          <p class="copy copy--a">
+            <span class="line"><span><b>Kanban + timer</b> for</span></span>
+            <span class="line"><span>freelancers who</span></span>
+            <span class="line"><span>work with AI</span></span>
+          </p>
+          <p class="copy copy--b">
+            <span class="line"><span>your agent moves</span></span>
+            <span class="line"><span><b>the cards.</b> you do</span></span>
+            <span class="line"><span>the work.</span></span>
+          </p>
+          <a class="cta intro__cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+          <p class="scroll-hint" aria-hidden="true">scroll <span>&darr;</span></p>
+        </div>
+
+        <article class="panel panel--1" data-side="left">
+          <p class="panel__label">01 /</p>
+          <h2 class="panel__title"><span class="line"><span>say it.</span></span><span class="line"><span>the board moves.</span></span></h2>
+          <p class="panel__text">Connect Claude or ChatGPT over MCP once. Then <em>“move the login fix to Done”</em> is all it takes, and the cards follow.</p>
+        </article>
+        <article class="panel panel--2" data-side="right">
+          <p class="panel__label">02 /</p>
+          <h2 class="panel__title"><span class="line"><span>honest hours,</span></span><span class="line"><span>no guessing.</span></span></h2>
+          <p class="panel__text">One click starts the timer on a task. Forgot to stop it? Naykit <em>tells you</em>, and nothing slips into tomorrow.</p>
+        </article>
+        <article class="panel panel--3" data-side="left">
+          <p class="panel__label">03 /</p>
+          <h2 class="panel__title"><span class="line"><span>the client sees</span></span><span class="line"><span>what you did.</span></span></h2>
+          <p class="panel__text">Hours by client and board, budgets that warn you at 80%, and <em>a report you never had to write</em>.</p>
+        </article>
+
+        <div class="dashes" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
+      </div>
+    </main>
+
+    <!-- ============ NIGHT: scroll-scrubbed too, the copy changes in beats ============ -->
+    <section class="night" aria-label="Reminders">
+      <div class="night__stick">
+        <video class="night__video" data-src="/landing/media/night.mp4" data-src-m="/landing/media/night-m.mp4" poster="/landing/media/night.jpg" muted playsinline preload="none" aria-hidden="true"></video>
+        <div class="night__shade" aria-hidden="true"></div>
+        <div class="night__copy">
+          <p class="eyebrow eyebrow--light">after hours</p>
+          <div class="beats">
+            <div class="beat">
+              <h2><span class="line"><span>hours sneak away.</span></span><span class="line"><span class="hot">the timer doesn’t.</span></span></h2>
+              <p>Every minute lands on the right task and the right client, even the ones you would rather forget.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>left it running</span></span><span class="line"><span class="hot">all night?</span></span></h2>
+              <p>After a few hours Naykit asks if you are still on it. Stop it, or fix the entry in two clicks.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>nothing tracked</span></span><span class="line"><span class="hot">by six?</span></span></h2>
+              <p>A gentle nudge at the time you choose, while you still remember what you worked on.</p>
+            </div>
+            <div class="beat">
+              <h2><span class="line"><span>budget at 80%?</span></span><span class="line"><span class="hot">you know first.</span></span></h2>
+              <p>Hours or money, per client or board. You hear about it before the client does.</p>
+            </div>
+          </div>
+          <div class="night__ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ MOSAIC ============ -->
+    <section class="mosaic" id="how" aria-label="What Naykit does">
+      <div class="mosaic__intro">
+        <p class="eyebrow">04 / for freelancers who bill clients</p>
+        <h2>One board. One timer.<br />One report the client gets<br /><span class="mark">without you writing it.</span></h2>
+      </div>
+
+      <div class="stage">
+        <!-- Toast: forgotten timer -->
+        <article class="card notif" aria-label="Reminders">
+          <div class="toast-wrap">
+            <div class="toast-ledge"></div>
+            <div class="toast">
+              <img class="toast__face" src="/icons/raccoon-head.svg" alt="" width="52" height="52" />
+              <div class="toast__text">
+                <strong>Timer still running</strong>
+                <span>Fix the mobile bars · 3h 02m. Stop it if you are done.</span>
+              </div>
+              <time>18:40</time>
+            </div>
+          </div>
+          <p class="card__note">Forgot the timer? It tells you. Nothing tracked by six? It tells you that too.</p>
+        </article>
+
+        <!-- Agents -->
+        <article class="card connect" id="agents" aria-label="AI agents">
+          <h3>Your AI<br />runs the board.</h3>
+          <p class="sub">Connect once over MCP. Then just talk.</p>
+          <div class="chips">
+            <div class="chip-row r1"><span class="chip"><i class="dot dot--a"></i>Claude</span></div>
+            <div class="chip-row r2"><span class="chip"><i class="dot dot--b"></i>ChatGPT</span><span class="chip"><i class="dot dot--c"></i>Claude Code</span></div>
+            <div class="chip-row r3"><span class="chip"><i class="dot dot--d"></i>Cursor</span><span class="chip"><i class="dot dot--e"></i>any MCP client</span></div>
+          </div>
+          <span class="chip chip--tilt"><i class="dot dot--f"></i>OAuth, no keys</span>
+        </article>
+
+        <!-- Main -->
+        <article class="card automate" aria-label="Board and agent">
+          <div class="automate__copy">
+            <h3><span class="g">Say it.</span> The board<br />catches up.</h3>
+            <p class="sub">“Move the login fix to Done and log an hour twenty.” Done.</p>
+          </div>
+          <div class="illo" aria-hidden="true">
+            <div class="win win-back">
+              <div class="win__bar"><i></i><i></i><i></i></div>
+              <div class="board">
+                <div class="col"><b>To do</b><span class="tcard"></span><span class="tcard short"></span><span class="tcard"></span></div>
+                <div class="col"><b>Doing</b><span class="tcard live"></span></div>
+                <div class="col"><b>Done</b><span class="tcard done"></span><span class="tcard done short"></span></div>
+              </div>
+            </div>
+            <div class="win win-front">
+              <div class="win__bar"><i></i><i></i><i></i></div>
+              <div class="chat">
+                <p class="msg me">Move “Fix login” to Done and log 1h 20m.</p>
+                <p class="msg ai"><span class="tool">move_task</span><span class="tool">add_time_entry</span>Done. “Fix login” is in Done, 1h 20m logged to Acme.</p>
+              </div>
+            </div>
+            <div class="pill-wf"><span class="tick"></span>Moved by your agent</div>
+          </div>
+        </article>
+
+        <!-- Report -->
+        <article class="card insights" aria-label="Report">
+          <span class="tag">This month · Acme</span>
+          <h3>38.5 h</h3>
+          <p class="sub">billable · €2,310 earned</p>
+          <div class="budget" aria-label="Budget 82% used">
+            <div class="budget__head"><span>Budget</span><span>41 of 50 h</span></div>
+            <div class="budget__bar"><span></span></div>
+          </div>
+          <div class="chart" aria-label="Hours per week: 6, 9, 11.5, 12">
+            <div class="day"><div class="qbar b1"><span>6h</span></div><div class="dl">W1</div></div>
+            <div class="day"><div class="qbar b2"><span>9h</span></div><div class="dl">W2</div></div>
+            <div class="day"><div class="qbar b3"><span>11.5h</span></div><div class="dl">W3</div></div>
+            <div class="day"><div class="qbar b4 hot"><span>12h</span></div><div class="dl">W4</div></div>
+          </div>
+        </article>
+
+        <!-- Client link -->
+        <article class="card search" aria-label="Client link">
+          <h3>Send a link,<br />not a spreadsheet.</h3>
+          <div class="linkbar">
+            <span class="linkbar__icon" aria-hidden="true"></span>
+            <span class="linkbar__url">naykit.com/r/acme-4f9c</span>
+            <span class="soon">soon</span>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ TOUR: the real app, one tab per area ============ -->
+    <section class="tour" id="tour" aria-labelledby="tour-title">
+      <p class="eyebrow">05 / inside the app</p>
+      <h2 id="tour-title">The real thing,<br /><span class="mark">not a mock-up.</span></h2>
+      <div class="tour__tabs" role="tablist" aria-label="Product areas">
+          <button class="tour__tab" role="tab" id="tour-tab-board" aria-controls="tour-board" aria-selected="true" tabindex="0">Board</button>
+          <button class="tour__tab" role="tab" id="tour-tab-time" aria-controls="tour-time" aria-selected="false" tabindex="-1">Timesheet</button>
+          <button class="tour__tab" role="tab" id="tour-tab-report" aria-controls="tour-report" aria-selected="false" tabindex="-1">Reports & budgets</button>
+          <button class="tour__tab" role="tab" id="tour-tab-agents" aria-controls="tour-agents" aria-selected="false" tabindex="-1">AI agents</button>
+          <button class="tour__tab" role="tab" id="tour-tab-clients" aria-controls="tour-clients" aria-selected="false" tabindex="-1">Clients & team</button>
+      </div>
+        <div class="tour__panel" role="tabpanel" id="tour-board" aria-labelledby="tour-tab-board">
+          <div class="tour__copy">
+            <h3>Kanban that knows the time.</h3>
+            <ul><li>Drag tasks across columns, with checklists and links between tasks</li><li>Start the timer right on a card; one runs at a time</li><li>A board per client, and private boards for your own things</li><li>Changes show up live on every device</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/board.webp" alt="The Acme web app board with tasks in To Do, In Progress and Done, and a running timer on one card" width="1600" height="866" loading="eager" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-time" aria-labelledby="tour-tab-time" hidden>
+          <div class="tour__copy">
+            <h3>Every hour, by client and task.</h3>
+            <ul><li>Day by day, by task, by board and by client</li><li>Earned at each client's own hourly rate</li><li>Add or fix time after the fact</li><li>Import and export CSV</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/timesheet.webp" alt="The timesheet for November: 36 hours, €2,287.50 earned, hours by client, task and board" width="1600" height="1000" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-report" aria-labelledby="tour-tab-report" hidden>
+          <div class="tour__copy">
+            <h3>The month at a glance.</h3>
+            <ul><li>Tracked, billable and earned, side by side</li><li>Budgets in hours or money, per month or in total</li><li>A heads-up at 80% and when a budget is used up</li><li>Where the time went, by client or board</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/report.webp" alt="The report for November: tracked, billable and earned tiles, two budgets with progress bars, and a ring chart by client" width="1600" height="944" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-agents" aria-labelledby="tour-tab-agents" hidden>
+          <div class="tour__copy">
+            <h3>Your assistant runs the board.</h3>
+            <ul><li>Claude, ChatGPT, Cursor, Claude Code or any MCP client</li><li>Sign in once with OAuth, no keys to copy</li><li>Or API keys with read, write and delete scopes</li><li>Built-in prompts: daily standup, weekly review, plan my day</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/integrations.webp" alt="The Integrations settings: a setup prompt for agents, the MCP URL for chat apps, and an API key used by Claude Desktop" width="1600" height="1274" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+        <div class="tour__panel" role="tabpanel" id="tour-clients" aria-labelledby="tour-tab-clients" hidden>
+          <div class="tour__copy">
+            <h3>Rates, clients, and who sees what.</h3>
+            <ul><li>A rate and currency for each client</li><li>Invite members and read-only viewers</li><li>Narrow a member to the clients they work on</li><li>Viewers see boards and hours, change nothing</li></ul>
+          </div>
+          <figure class="tour__shot">
+            <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
+            <img src="/landing/shots/clients.webp" alt="The Clients settings: Acme Corp, Globex and Initech with their hourly rates and budgets" width="1600" height="912" loading="lazy" decoding="async" />
+          </figure>
+        </div>
+    </section>
+
+    <!-- ============ WITHOUT / WITH ============ -->
+    <section class="versus" aria-labelledby="versus-title">
+      <p class="eyebrow">06 / why bother</p>
+      <h2 id="versus-title">Friday, without and<br /><span class="mark">with Naykit.</span></h2>
+      <div class="versus__grid">
+        <div class="versus__card versus__card--without">
+          <h3>Without</h3>
+          <ul>
+            <li>You rebuild the week from memory and chat history on Friday.</li>
+            <li>The timer ran all night, and nobody noticed.</li>
+            <li>Tasks live in Slack, notes, and your head.</li>
+            <li>The budget overrun shows up on invoice day.</li>
+            <li>The client asks what exactly they are paying for.</li>
+          </ul>
+        </div>
+        <div class="versus__card versus__card--with">
+          <h3>With Naykit</h3>
+          <ul>
+            <li>Your AI agent moves tasks and logs time as you talk.</li>
+            <li>A nudge when a timer runs for hours.</li>
+            <li>One board per client, always up to date.</li>
+            <li>A warning at 80% of the budget, not after.</li>
+            <li>Hours by client and board, ready to send.</li>
+          </ul>
+        </div>
+      </div>
+      <a class="cta versus__cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
+    </section>
+
+    <!-- ============ PRICING (draft) ============ -->
+    <section class="pricing" id="pricing" aria-label="Pricing">
+      <h2>Free while in beta.</h2>
+      <p class="lede">Everything is open while we build it with the first freelancers. Paid plans come later, and you will hear first.</p>
+      <div class="plans">
+        <div class="plan">
+          <h3>Free</h3>
+          <p class="price">€0</p>
+          <ul>
+            <li>Boards, timer, timesheet</li>
+            <li>Clients and rates</li>
+            <li>AI agents over MCP</li>
+            <li>Pomodoro and reminders</li>
+          </ul>
+        </div>
+        <div class="plan plan--pro">
+          <h3>Pro <span class="soon">later</span></h3>
+          <p class="price">TBD</p>
+          <ul>
+            <li>Client report links</li>
+            <li>Invoice drafts</li>
+            <li>Team members and roles</li>
+            <li>Budgets and alerts</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ FAQ (draft) ============ -->
+    <section class="faq" id="faq" aria-label="Questions">
+      <h2>Questions</h2>
+      <details>
+        <summary>What is MCP and do I need it?</summary>
+        <p>MCP is how AI apps like Claude or ChatGPT use outside tools. You do not need it: Naykit is a normal board and timer. With it, your agent can create tasks, move them and log time for you.</p>
+      </details>
+      <details>
+        <summary>Can my client see my board?</summary>
+        <p>Only if you invite them. A viewer sees the boards and hours of the clients you pick and changes nothing. Private boards stay yours.</p>
+      </details>
+      <details>
+        <summary>Where is my data?</summary>
+        <p>In the EU, on Cloudflare. You can export everything or delete your account in Settings at any time.</p>
+      </details>
+      <details>
+        <summary>Is it open source?</summary>
+        <p>Yes, under AGPL-3.0. The code is on GitHub.</p>
+      </details>
+    </section>
+
+    <footer class="foot">
+      <div class="foot__stick">
+      <video class="foot__raccoon" data-src="/landing/media/foot-sleep.mp4" data-src-m="/landing/media/foot-sleep-m.mp4" poster="/landing/media/foot-sleep.jpg" muted playsinline preload="none" aria-label="The Naykit raccoon falling asleep"></video>
+      <div class="foot__big" aria-hidden="true"></div>
+      <p class="foot__small">Made by a freelancer, for freelancers. <a href="https://github.com/Naykitin/task-manager">GitHub</a></p>
+      <nav class="foot__legal" aria-label="Legal">
+        <a href="/legal/terms">Terms</a>
+        <a href="/legal/privacy">Privacy</a>
+        <a href="/legal/cookies">Cookies</a>
+        <a href="/legal/notice">Legal notice</a>
+        <a href="/legal/dpa">DPA</a>
+      </nav>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,6 +1,6 @@
 {
   "name": "task-manager",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -8,7 +8,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "deploy": "vite build && wrangler deploy",
+    "deploy": "vite build && node scripts/strip-unreleased.mjs && wrangler deploy",
     "build:staging": "tsc -b && vite build --mode staging",
     "deploy:staging": "npm run build:staging && wrangler deploy",
     "db:staging:migrate": "wrangler d1 migrations apply task-manager-db-staging --remote --env staging",

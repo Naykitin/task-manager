@@ -14,3 +14,12 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)
   Cross-Origin-Opener-Policy: same-origin
+
+# Landing media: cache in the browser for a week (files are sometimes replaced
+# under the same name, so not immutable). Fonts change even less often.
+/landing/media/*
+  Cache-Control: public, max-age=604800
+/landing/shots/*
+  Cache-Control: public, max-age=604800
+/fonts/*
+  Cache-Control: public, max-age=2592000

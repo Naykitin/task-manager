@@ -62,8 +62,7 @@ export function AuthPage() {
     <div className="center-screen">
       <form className="auth-card" onSubmit={onSubmit}>
         <div className="auth-brand">
-          <span className="brand-mark">◆</span> NayFlow
-          <span className="brand-by">by Naykitin</span>
+          <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
         </div>
         <h1 className="auth-title">
           {mode === "login" ? "Welcome back" : "Create your account"}

@@ -4,6 +4,12 @@ import { api, type AppSettings, type DeletionSummary, type MemberInput } from ".
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
+import { ProBadge, ProGate } from "./ProGate.tsx";
+import { getTeamMode, setTeamMode, useFeatures, type TeamMode } from "../features.ts";
+import { PERMISSIONS_EVENT } from "../api.ts";
+import { AVATARS, AVATAR_TONES, type AvatarKey, type AvatarTone } from "../../shared/avatars.ts";
+import { Avatar } from "../people.tsx";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
@@ -19,7 +25,6 @@ import { PasswordInput } from "./PasswordInput.tsx";
 type Section =
   | "account"
   | "members"
-  | "ai"
   | "time"
   | "pomodoro"
   | "notifications"
@@ -31,7 +36,6 @@ type Section =
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "account", label: "Account" },
   { id: "members", label: "Members" },
-  { id: "ai", label: "AI & Voice" },
   { id: "time", label: "Time tracking" },
   { id: "pomodoro", label: "Pomodoro" },
   { id: "notifications", label: "Notifications" },
@@ -40,6 +44,19 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "data", label: "Data" },
   { id: "integrations", label: "Integrations" },
 ];
+
+// The raccoon under the section list takes a pose that fits the section.
+const SECTION_POSE: Record<Section, RaccoonPose> = {
+  account: "tools",
+  members: "celebrate",
+  time: "clock",
+  pomodoro: "focus",
+  notifications: "alarm",
+  clients: "jar",
+  appearance: "sit",
+  data: "box",
+  integrations: "peek",
+};
 
 function useSettings() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -51,6 +68,97 @@ function useSettings() {
 }
 
 // ---------------------------------------------------------------- Account
+
+/**
+ * Name and avatar as the rest of the account sees them (assignees, Timesheet).
+ * Shown with team features only: working alone, nobody else sees them.
+ */
+function ProfileForm() {
+  const { user } = useAuth();
+  const { team } = useFeatures();
+  const [name, setName] = useState(user?.display_name ?? "");
+  const [avatar, setAvatar] = useState<AvatarKey | null>((user?.avatar as AvatarKey | null) ?? null);
+  const [tone, setTone] = useState<AvatarTone | null>((user?.avatar_tone as AvatarTone | null) ?? null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!team || !user) return null;
+  const preview = { id: user.id, email: user.email, name: name.trim() || null, avatar, avatar_tone: tone };
+  const dirty =
+    (name.trim() || null) !== (user.display_name ?? null) || avatar !== (user.avatar ?? null) || tone !== (user.avatar_tone ?? null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.updateProfile({ display_name: name.trim() || null, avatar, avatar_tone: tone });
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // re-read the user: the header and cards follow
+      setMsg({ ok: true, text: "Saved." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save} className="settings-form profile-form">
+      <h4>Profile</h4>
+      <p className="muted small">How your team sees you on tasks and in the Timesheet.</p>
+      <div className="profile-row">
+        <Avatar person={preview} size="lg" label="Your avatar" />
+        <label className="field">
+          <span>Name</span>
+          <input value={name} maxLength={40} placeholder={user.email.split("@")[0]} onChange={(e) => setName(e.target.value)} />
+        </label>
+      </div>
+      <div className="avatar-picker" role="radiogroup" aria-label="Avatar">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={avatar === null}
+          className={avatar === null ? "on" : undefined}
+          title="Initials"
+          onClick={() => setAvatar(null)}
+        >
+          Aa
+        </button>
+        {(Object.keys(AVATARS) as AvatarKey[]).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={avatar === k}
+            aria-label={k}
+            className={avatar === k ? "on" : undefined}
+            onClick={() => setAvatar(k)}
+          >
+            {AVATARS[k]}
+          </button>
+        ))}
+      </div>
+      <div className="tone-picker" role="radiogroup" aria-label="Colour">
+        {AVATAR_TONES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="radio"
+            aria-checked={tone === t}
+            aria-label={`Colour ${t.toUpperCase()}`}
+            className={`avatar-${t}${tone === t ? " on" : ""}`}
+            onClick={() => setTone(t)}
+          />
+        ))}
+      </div>
+      <div className="settings-actions">
+        <button type="submit" className="btn primary" disabled={busy || !dirty}>
+          {busy ? "Saving…" : "Save profile"}
+        </button>
+        {msg && <span className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</span>}
+      </div>
+    </form>
+  );
+}
 
 function AccountSection() {
   const { user } = useAuth();
@@ -95,12 +203,23 @@ function AccountSection() {
       <p className="muted">
         Signed in as <strong>{user?.email}</strong>
       </p>
+      <p className="muted">
+        Plan: <strong>{user?.plan === "team" ? "Team" : user?.plan === "pro" ? "Pro" : "Free"}</strong>
+        {user?.plan === "free" && (
+          <>
+            {" "}
+            · <ProBadge /> is invitation-only during the beta
+          </>
+        )}
+      </p>
       {user && user.role !== "owner" && (
         <p className="muted">
           <RoleBadge user={user} /> {user.role === "viewer" ? "You have read-only access to" : "You are a member of"}{" "}
           {user.account_email}&apos;s account.
         </p>
       )}
+
+      <ProfileForm />
 
       <form onSubmit={changePassword} className="settings-form">
         <h4>Change password</h4>
@@ -472,6 +591,7 @@ function MembersSection() {
       setMsg({ ok: true, text: `${member.email} can now sign in as ${member.role}.` });
       setFormKey((k) => k + 1); // clears the add form
       await load();
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // team size changed: team features may appear
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     } finally {
@@ -501,6 +621,7 @@ function MembersSection() {
       await api.deleteMember(member.id);
       setMsg({ ok: true, text: `${member.email} was removed. Their tracked time stays in your Timesheet.` });
       await load();
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT));
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     }
@@ -626,7 +747,9 @@ function AiSection() {
   if (user && user.role !== "owner") {
     return (
       <div className="settings-card">
-        <h3>AI &amp; Voice</h3>
+        <h3>
+          Voice inbox <span className="alpha-badge">Alpha</span>
+        </h3>
         <p className="muted">
           Dictation and AI task generation are managed by the account owner. Voice is{" "}
           <strong>{settings.voice_enabled ? "on" : "off"}</strong> and an Anthropic key is{" "}
@@ -638,7 +761,13 @@ function AiSection() {
 
   return (
     <div className="settings-card">
-      <h3>AI &amp; Voice</h3>
+      <h3>
+        Voice inbox <span className="alpha-badge">Alpha</span>
+      </h3>
+      <p className="muted small">
+        An experiment: dictate or paste a note, and Claude (with your own Anthropic key) proposes tasks to review.
+        Connecting an AI assistant above usually works better; this may change or go away.
+      </p>
 
       <label className="switch-row">
         <input
@@ -650,8 +779,8 @@ function AiSection() {
         <span>
           <strong>Dictation and AI task generation</strong>
           <small>
-            Shows &ldquo;Add tasks via voice/text&rdquo; on your boards. Claude turns a note into task proposals you
-            review before anything is added.
+            Shows a &ldquo;Capture&rdquo; button on your boards. Claude turns a note into task proposals you review
+            before anything is added.
           </small>
         </span>
       </label>
@@ -664,7 +793,12 @@ function AiSection() {
       <div className="settings-form">
         <h4>Anthropic API key</h4>
         <p className="muted">
-          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}
+          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}{" "}
+          Create one in the{" "}
+          <a href="https://platform.claude.com/dashboard" target="_blank" rel="noopener noreferrer">
+            Claude Console
+          </a>
+          .
         </p>
 
         {settings.encryption_available ? (
@@ -913,6 +1047,8 @@ function NotificationsSection() {
 // -------------------------------------------------------------- Appearance
 
 function AppearanceSection() {
+  const { user } = useAuth();
+  const [teamMode, setTeamModeState] = useState<TeamMode>(getTeamMode());
   const [mode, setMode] = useState<ThemeMode>(getThemeMode());
   const [skin, setSkinState] = useState<Skin>(getSkin());
   const skins: { id: Skin; label: string }[] = [
@@ -948,6 +1084,31 @@ function AppearanceSection() {
           }}
         />
       </div>
+      {user?.role === "owner" && (
+        <div className="team-mode">
+          <h4>Team features</h4>
+          <Segmented
+            label="Team features"
+            value={teamMode}
+            options={[
+              { id: "auto", label: "Auto" },
+              { id: "show", label: "Always" },
+              { id: "hide", label: "Off" },
+            ]}
+            onChange={(id) => {
+              setTeamModeState(id);
+              setTeamMode(id);
+            }}
+          />
+          <p className="muted small">
+            {teamMode === "auto"
+              ? "Shown once someone else joins your account; working alone keeps the interface simple."
+              : teamMode === "show"
+                ? "Always shown, even while you work alone."
+                : "Hidden while you work alone, Members included. Nothing is deleted or locked; switch back any time."}
+          </p>
+        </div>
+      )}
       <details className="display-info">
         <summary className="muted">Display info</summary>
         <DisplayInfo />
@@ -1004,10 +1165,12 @@ const SOURCE_URL = "https://github.com/Naykitin/task-manager";
 
 export function Settings() {
   const { user } = useAuth();
+  const perms = usePerms();
+  const features = useFeatures();
   const [section, setSection] = useState<Section>("account");
-  // Members is owner-only; a member never sees the tab.
+  // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
   const sections = SECTIONS.filter((s) => {
-    if (s.id === "members") return user?.role === "owner";
+    if (s.id === "members") return features.membersTab;
     // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
     if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
     return true;
@@ -1016,16 +1179,19 @@ export function Settings() {
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (
     <div className="settings">
-      <Segmented
-        kind="nav"
-        bare
-        label="Settings sections"
-        className="settings-nav"
-        itemClassName="settings-tab"
-        value={current}
-        options={sections}
-        onChange={setSection}
-      />
+      <div className="settings-side">
+        <Segmented
+          kind="nav"
+          bare
+          label="Settings sections"
+          className="settings-nav"
+          itemClassName="settings-tab"
+          value={current}
+          options={sections}
+          onChange={setSection}
+        />
+        <Raccoon pose={SECTION_POSE[current]} size={132} className="settings-raccoon" />
+      </div>
       <div className="settings-body">
         {current === "account" && (
           <>
@@ -1033,17 +1199,37 @@ export function Settings() {
             <YourDataSection />
           </>
         )}
-        {current === "members" && user?.role === "owner" && <MembersSection />}
-        {current === "ai" && <AiSection />}
+        {current === "members" && user?.role === "owner" &&
+          (perms.hasPro ? (
+            <MembersSection />
+          ) : (
+            <ProGate feature="Members" raccoon={false}>
+              <p className="muted">Invite people to your boards as members or read-only viewers, limited to the clients you choose.</p>
+            </ProGate>
+          ))}
         {current === "time" && <TimeSection />}
         {current === "pomodoro" && <PomodoroSettings />}
         {current === "notifications" && <NotificationsSection />}
-        {current === "clients" && <Clients />}
+        {current === "clients" && (
+          <>
+            {!perms.hasPro && (
+              <ProGate feature="Clients and rates" raccoon={false}>
+                <p className="muted">Group boards by client, set hourly rates and see what each client owes you.</p>
+              </ProGate>
+            )}
+            <Clients />
+          </>
+        )}
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}
-        {current === "integrations" && <Integrations />}
+        {current === "integrations" && (
+          <>
+            <Integrations />
+            {user?.role !== "viewer" && <AiSection />}
+          </>
+        )}
         <p className="settings-foot muted">
-          NayFlow is open source under the AGPL-3.0.{" "}
+          Naykit is open source under the AGPL-3.0.{" "}
           <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
             Source code
           </a>

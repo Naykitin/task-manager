@@ -63,6 +63,12 @@ const probes: Probe[] = [
   ["create board for client", "POST", () => "/api/boards", () => ({ name: "pwned", client_id: A.clientId })],
   ["link own board to client", "PATCH", () => `/api/boards/${B.boardId}`, () => ({ client_id: A.clientId })],
   ["start Pomodoro on task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
+  ["people of another account's board", "GET", () => `/api/account/people?board_id=${A.boardId}`],
+  ["assign A's task", "PATCH", () => `/api/tasks/${A.taskId}`, () => ({ assignee_id: B.owner.id })],
+  ["link A's task", "POST", () => `/api/tasks/${A.taskId}/links`, () => ({ task_id: B.taskId, relation_type: "related" })],
+  ["link own task to A's", "POST", () => `/api/tasks/${B.taskId}/links`, () => ({ task_id: A.taskId, relation_type: "blocks" })],
+  ["unlink A's task", "DELETE", () => `/api/tasks/${A.taskId}/links?task_id=${B.taskId}`],
+  ["unlink own task from A's", "DELETE", () => `/api/tasks/${B.taskId}/links?task_id=${A.taskId}`],
   ["discard voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/discard`],
   ["structure voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/structure`, () => ({ board_id: B.boardId })],
   [
@@ -83,6 +89,13 @@ describe("another account's resources answer 404", () => {
     expect(r.body.error, "probe did not reach the handler").not.toBe("Not found");
     expect(r.body.error).not.toMatch(/turned off/i);
     expect(r.text).not.toContain(A.marker);
+  });
+
+  it("assigning A's owner to an own task is refused like any unknown id", async () => {
+    const r = await api(`/api/tasks/${B.taskId}`, { method: "PATCH", as: B.owner, body: { assignee_id: A.owner.id } });
+    const unknown = await api(`/api/tasks/${B.taskId}`, { method: "PATCH", as: B.owner, body: { assignee_id: crypto.randomUUID() } });
+    expect(r.status).toBe(400);
+    expect(r.body).toEqual(unknown.body);
   });
 
   it("left account A's data untouched", async () => {
@@ -112,6 +125,10 @@ describe("lists and searches never include another account's data", () => {
     ["MCP activity", () => "/api/mcp/activity"],
     ["API keys", () => "/api/api-keys"],
     ["me", () => "/api/auth/me"],
+    ["people", () => "/api/account/people"],
+    ["people of own board", () => `/api/account/people?board_id=${B.boardId}`],
+    ["tasks assigned to A's owner", () => `/api/tasks/search?assignee=${A.owner.id}`],
+    ["tasks assigned to me", () => "/api/tasks/search?assignee=me"],
     ["account export", () => "/api/account/export"],
     ["deletion summary", () => "/api/account/deletion-summary"],
   ];

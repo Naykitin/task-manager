@@ -17,11 +17,13 @@ import { notifyUser } from "../hub.ts";
 // ---------------------------------------------------------------------------
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "task-manager", version: pkg.version };
+const SERVER_INFO = { name: "naykit", version: pkg.version };
 const INSTRUCTIONS =
   "Kanban task manager with time tracking. Call list_boards first to get board ids, then get_board for columns/tasks. " +
   "Columns can be referenced by name (e.g. 'Done') when board_id is known. Prefer get_board with detail='summary' on large boards. " +
-  "Time entries can be logged after the fact (add_time_entry) and corrected (update_time_entry). Destructive tools exist only if the API key has the delete scope.";
+  "Time entries can be logged after the fact (add_time_entry) and corrected (update_time_entry). Destructive tools exist only if the API key has the delete scope. " +
+  "Task descriptions are Markdown (headings, lists, links). Put actionable sub-tasks in steps (create_task steps, add_checklist_items), " +
+  "which people tick off on the card, not as '- [ ]' checkboxes in the description.";
 
 interface RpcMessage {
   jsonrpc?: string;

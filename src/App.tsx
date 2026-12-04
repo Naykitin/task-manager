@@ -8,7 +8,7 @@ import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
 import { TimeView } from "./components/TimeView.tsx";
-import { PomodoroBar } from "./components/PomodoroBar.tsx";
+import { PomodoroChip } from "./components/PomodoroChip.tsx";
 import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
@@ -60,10 +60,8 @@ export function App() {
       ) : isPhone ? (
         <header className="topbar topbar-phone">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              ◆
-            </span>
-            <span className="sr-only">NayFlow</span>
+            <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" />
+            <span className="sr-only">Naykit</span>
           </div>
           <div className="topbar-right">
             <AccountMenu />
@@ -73,8 +71,7 @@ export function App() {
         <>
           <header className="topbar">
             <div className="brand">
-              <span className="brand-mark">◆</span> NayFlow
-              <span className="brand-by">by Naykitin</span>
+              <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
             </div>
             <Segmented
               kind="nav"
@@ -86,6 +83,7 @@ export function App() {
               ]}
               onChange={setView}
             />
+            <PomodoroChip />
             <div className="topbar-right">
               <button
                 className={view === "settings" ? "icon-btn gear active" : "icon-btn gear"}
@@ -103,8 +101,6 @@ export function App() {
               </button>
             </div>
           </header>
-
-          <PomodoroBar />
         </>
       )}
 

@@ -1,0 +1,6 @@
+# The API, the MCP endpoint and the OAuth screens are not pages.
+# A sitemap comes with the launch on naykit.com.
+User-agent: *
+Disallow: /api/
+Disallow: /mcp
+Disallow: /oauth/

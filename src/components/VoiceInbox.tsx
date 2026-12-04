@@ -105,17 +105,41 @@ interface Props {
   onApplied?: (tasks: Task[]) => void;
 }
 
+/**
+ * What is on screen, per board, for this page load: closing the window by
+ * accident must not throw away a note or the proposals Claude made for it.
+ * Memory only (task text never goes to browser storage); cleared on apply or
+ * discard.
+ */
+interface Draft {
+  transcript: string;
+  board: BoardDetail | null;
+  noteId: string | null;
+  items: ReviewItem[] | null;
+  openQuestions: { question: string; context: string }[];
+}
+const drafts = new Map<string, Draft>();
+
 export function VoiceInbox({ boardId, onApplied }: Props) {
-  const [transcript, setTranscript] = useState("");
+  const saved = drafts.get(boardId);
+  const [transcript, setTranscript] = useState(saved?.transcript ?? "");
   const [structuring, setStructuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [board, setBoard] = useState<BoardDetail | null>(null);
-  const [noteId, setNoteId] = useState<string | null>(null);
-  const [items, setItems] = useState<ReviewItem[] | null>(null);
+  const [board, setBoard] = useState<BoardDetail | null>(saved?.board ?? null);
+  const [noteId, setNoteId] = useState<string | null>(saved?.noteId ?? null);
+  const [items, setItems] = useState<ReviewItem[] | null>(saved?.items ?? null);
   const [openQuestions, setOpenQuestions] = useState<
     { question: string; context: string }[]
-  >([]);
+  >(saved?.openQuestions ?? []);
+
+  useEffect(() => {
+    if (transcript.trim() || items || openQuestions.length > 0) {
+      drafts.set(boardId, { transcript, board, noteId, items, openQuestions });
+    } else {
+      drafts.delete(boardId);
+    }
+  }, [boardId, transcript, board, noteId, items, openQuestions]);
 
   const [applying, setApplying] = useState(false);
   const [appliedTasks, setAppliedTasks] = useState<Task[] | null>(null);
@@ -310,7 +334,7 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
         <p>🔒 Voice/text task creation is disabled on this server.</p>
         <p className="muted">
           The account owner needs to switch it on and add an Anthropic API key
-          in Settings &rarr; AI &amp; Voice.
+          in Settings &rarr; Integrations &rarr; Voice inbox.
         </p>
       </div>
     );
@@ -323,15 +347,14 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
           {pendingCount} pending note{pendingCount === 1 ? "" : "s"} awaiting review
         </div>
       )}
-      <label className="field">
-        <span>Voice note transcript</span>
-        <textarea
-          rows={6}
-          value={transcript}
-          onChange={(e) => setTranscript(e.target.value)}
-          placeholder="Paste or type what was said…"
-        />
-      </label>
+      <textarea
+        className="voice-text"
+        aria-label="Note"
+        rows={6}
+        value={transcript}
+        onChange={(e) => setTranscript(e.target.value)}
+        placeholder="Dictate or paste what needs doing…"
+      />
 
       <div className="voice-mic-row">
         {speechCtor && (
@@ -339,13 +362,13 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
             {listening ? (
               <button
                 type="button"
-                className="btn danger sm mic-btn listening"
+                className="btn danger mic-btn listening"
                 onClick={stopListening}
               >
                 ⏹ Stop
               </button>
             ) : (
-              <button type="button" className="btn ghost sm mic-btn" onClick={startListening}>
+              <button type="button" className="btn mic-btn" onClick={startListening}>
                 🎤 Dictate
               </button>
             )}
@@ -372,7 +395,7 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
             insecure connection.
           </span>
         )}
-        <button className="btn primary" onClick={handleStructure} disabled={structuring}>
+        <button className="btn primary voice-structure" onClick={handleStructure} disabled={structuring}>
           {structuring ? "Structuring…" : "Structure"}
         </button>
       </div>

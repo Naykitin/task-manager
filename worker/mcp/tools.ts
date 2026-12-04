@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
-import { assertColumnVisible, assertTaskVisible } from "../db.ts";
+import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import type { Action } from "../permissions.ts";
 import { visibleBoards } from "../permissions.ts";
@@ -13,6 +13,8 @@ import * as tasks from "../routes/tasks.ts";
 import * as timer from "../routes/timer.ts";
 import * as reports from "../routes/reports.ts";
 import * as timesheet from "../routes/timesheet.ts";
+import { listPeople } from "../lib/assignee.ts";
+import * as links from "../routes/links.ts";
 
 // ---------------------------------------------------------------------------
 // MCP tools. Each tool declares the scope it needs; tools the caller's key
@@ -146,8 +148,48 @@ async function boardOfColumn(ctx: ToolContext, columnId: string): Promise<string
 
 const str = (description: string) => ({ type: "string", description });
 
+/**
+ * A person by "me", email or display name, within the caller's account only
+ * (another account's email is "no one"). "" or "none" = nobody (unassign).
+ */
+async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null> {
+  if (ref === null || ref === "" || ref === "none") return null;
+  const raw = requireString(ref, "assignee", { max: 200 }).trim();
+  if (raw.toLowerCase() === "me") return ctx.actorId;
+  // Viewers see no people: they get no way to test names or emails either.
+  if (ctx.who.role === "viewer") throw new HttpError(403, "You do not have permission to do this");
+  const { results } = await ctx.env.DB.prepare(
+    "SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1",
+  )
+    .bind(ctx.who.accountId)
+    .all<{ id: string; email: string; display_name: string | null }>();
+  // An email always wins; a name counts only when no email matches.
+  const byEmail = results.find((u) => u.email.toLowerCase() === raw.toLowerCase());
+  if (byEmail) return byEmail.id;
+  const fold = (s: string) => s.normalize("NFC").toLocaleLowerCase();
+  const byName = results.filter((u) => u.display_name && fold(u.display_name) === fold(raw));
+  if (byName.length === 0) throw new HttpError(400, `No one called "${raw}" in this account (see list_people)`);
+  if (byName.length > 1) throw new HttpError(400, `More than one person is called "${raw}"; use their email`);
+  return byName[0].id;
+}
+
+const ASSIGNEE = str('Assignee: "me", the email or name of someone in the account (see list_people), or "" to unassign');
+
 export const TOOLS: Tool[] = [
   // ------------------------------- read --------------------------------
+  {
+    name: "list_people",
+    description:
+      "List the people in this account (owner, members, viewers) with their emails, to assign tasks. With board_id, says who may be assigned on that board.",
+    scope: "read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: { board_id: str("Optional board id") } },
+    async handler(a, { who, env }) {
+      const boardId = optString(a.board_id) ?? null;
+      if (boardId) await assertBoardVisible(env, who, boardId);
+      return { people: await listPeople(env, who, boardId), you: who.actorId };
+    },
+  },
   {
     name: "list_boards",
     description:
@@ -253,21 +295,26 @@ export const TOOLS: Tool[] = [
   {
     name: "search_tasks",
     description:
-      "Search tasks by text in title or description across all boards (or one board). Returns board/column context for each match.",
+      "Search tasks by text in title or description across all boards (or one board), and/or by assignee (\"me\" lists your tasks). Returns board/column context for each match.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
-        query: str("Text to look for"),
+        query: str("Text to look for (optional when assignee is given)"),
+        assignee: str('Optional: "me", "none" (unassigned) or the email of someone in the account'),
         board_id: str("Optional: restrict to one board"),
         limit: { type: "integer", description: "Max results (default 25, max 100)" },
       },
-      required: ["query"],
     },
-    async handler(a, { who, env }) {
+    async handler(a, ctx) {
+      const { who, env } = ctx;
       const url = new URL("https://internal.invalid/api/tasks/search");
-      url.searchParams.set("q", requireString(a.query, "query"));
+      if (a.query !== undefined && a.query !== "") url.searchParams.set("q", requireString(a.query, "query"));
+      if (a.assignee !== undefined) {
+        const id = a.assignee === "none" ? "none" : await personRef(ctx, a.assignee);
+        url.searchParams.set("assignee", id ?? "none");
+      }
       const board = optString(a.board_id);
       if (board) url.searchParams.set("board_id", board);
       if (typeof a.limit === "number") url.searchParams.set("limit", String(a.limit));
@@ -508,7 +555,8 @@ export const TOOLS: Tool[] = [
   {
     name: "create_task",
     description:
-      "Create a task. Give board_id (and optionally a column name, default first column), or give column as a column id.",
+      "Create a task. Give board_id (and optionally a column name, default first column), or give column as a column id. " +
+      "The description is Markdown; put actionable sub-tasks in steps (a checklist people tick off), not as '- [ ]' in the description.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -518,23 +566,41 @@ export const TOOLS: Tool[] = [
         description: str("Optional details"),
         board_id: str("Board id; needed when column is a name or omitted"),
         column: str("Column name (e.g. 'To Do') or column id"),
+        assignee: ASSIGNEE,
+        steps: {
+          type: "array",
+          maxItems: 50,
+          items: { type: "string" },
+          description: "Optional checklist steps, in order (max 50)",
+        },
       },
       required: ["title"],
     },
     async handler(a, ctx) {
+      if (a.steps !== undefined && (!Array.isArray(a.steps) || a.steps.length > 50)) {
+        throw new HttpError(400, "steps must be an array of up to 50 strings");
+      }
+      // Checked before the task exists, so a bad step never leaves a task without its steps.
+      if (Array.isArray(a.steps)) for (const t of a.steps) requireString(t, "step", { max: checklist.MAX_TEXT });
       const columnId = await resolveColumn(ctx, optString(a.column), optString(a.board_id));
-      return unwrap(
+      const created = await unwrap(
         await tasks.createTask(
           syntheticReq("POST", {
             column_id: columnId,
             title: a.title,
             description: a.description,
+            ...(a.assignee !== undefined ? { assignee_id: await personRef(ctx, a.assignee) } : {}),
           }),
           ctx.who,
           ctx.env,
           ctx.actorId,
         ),
       );
+      if (Array.isArray(a.steps) && a.steps.length > 0) {
+        // The same path as add_checklist_items: visibility, limits and validation.
+        created.task.checklist = await checklist.addItems(ctx.env, ctx.who, created.task.id, a.steps);
+      }
+      return created;
     },
   },
   {
@@ -623,7 +689,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "update_task",
-    description: "Change a task's title and/or description. Pass an empty description to clear it.",
+    description:
+      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -632,13 +699,16 @@ export const TOOLS: Tool[] = [
         task_id: str("Task id"),
         title: str("New title"),
         description: str("New description"),
+        assignee: ASSIGNEE,
       },
       required: ["task_id"],
     },
-    async handler(a, { env, actorId, who }) {
+    async handler(a, ctx) {
+      const { env, actorId, who } = ctx;
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
+      if (a.assignee !== undefined) body.assignee_id = await personRef(ctx, a.assignee);
       return unwrap(
         await tasks.updateTask(
           syntheticReq("PATCH", body),
@@ -857,21 +927,8 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      await assertTaskVisible(env, who, from);
-      await assertTaskVisible(env, who, to);
-      const rel = optString(a.relation_type);
-      if (rel && rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
-        throw new HttpError(400, "relation_type must be blocks, related or duplicate");
-      }
-      const res = await env.DB.prepare(
-        `DELETE FROM task_links
-          WHERE ((from_task_id = ?1 AND to_task_id = ?2)
-              OR (from_task_id = ?2 AND to_task_id = ?1 AND relation_type != 'blocks'))
-            AND (?3 IS NULL OR relation_type = ?3)`,
-      )
-        .bind(from, to, rel ?? null)
-        .run();
-      return { ok: true, removed: res.meta.changes ?? 0 };
+      const removed = await links.removeLink(env, who, from, to, optString(a.relation_type));
+      return { ok: true, removed };
     },
   },
   {
@@ -1006,18 +1063,7 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env }) {
       const from = requireString(a.from_task_id, "from_task_id");
       const to = requireString(a.to_task_id, "to_task_id");
-      const rel = a.relation_type;
-      if (rel !== "blocks" && rel !== "related" && rel !== "duplicate") {
-        throw new HttpError(400, "relation_type must be blocks, related or duplicate");
-      }
-      if (from === to) throw new HttpError(400, "A task cannot link to itself");
-      await assertTaskVisible(env, who, from);
-      await assertTaskVisible(env, who, to);
-      await env.DB.prepare(
-        "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
-      )
-        .bind(newId(), from, to, rel)
-        .run();
+      const rel = await links.createLink(env, who, from, to, a.relation_type);
       return { ok: true, from_task_id: from, to_task_id: to, relation_type: rel };
     },
   },

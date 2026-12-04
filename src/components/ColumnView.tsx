@@ -9,6 +9,7 @@ import type { ColumnWithTasks, Task } from "../../shared/types.ts";
 import { TaskCard } from "./TaskCard.tsx";
 import { KebabMenu } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
+import { Raccoon } from "./Raccoon.tsx";
 
 export const COLUMN_PREFIX = "col:";
 export const columnSortId = (id: string) => COLUMN_PREFIX + id;
@@ -29,6 +30,8 @@ interface Props {
   onHistory: (task: Task) => void;
   onNavigateToTask: (taskId: string) => void;
   onToggleChecklist: (taskId: string, itemId: string, done: boolean) => void;
+  /** Show the mascot in the empty state (the first column of a board with no tasks). */
+  mascot?: boolean;
 }
 
 export function ColumnView({
@@ -47,6 +50,7 @@ export function ColumnView({
   onHistory,
   onNavigateToTask,
   onToggleChecklist,
+  mascot = false,
 }: Props) {
   // Droppable so an empty column still accepts task drops (raw column id).
   const { canEdit } = usePerms();
@@ -126,9 +130,15 @@ export function ColumnView({
               onToggleChecklist={onToggleChecklist}
             />
           ))}
-          {column.tasks.length === 0 && (
-            <div className="column-empty">{canEdit ? "Drop tasks here" : "No tasks"}</div>
-          )}
+          {column.tasks.length === 0 &&
+            (mascot ? (
+              <div className="column-empty with-mascot">
+                <Raccoon pose="box" size={96} />
+                {canEdit ? "Nothing here yet. Add the first task." : "No tasks yet"}
+              </div>
+            ) : (
+              <div className="column-empty">{canEdit ? "Drop tasks here" : "No tasks"}</div>
+            ))}
         </div>
       </SortableContext>
 

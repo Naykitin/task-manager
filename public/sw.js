@@ -1,4 +1,4 @@
-// NayFlow PWA Service Worker (Installability & passthrough)
+// Naykit PWA Service Worker (Installability & passthrough)
 const CACHE_NAME = "nayflow-v1";
 
 self.addEventListener("install", (event) => {

@@ -26,6 +26,9 @@ import { notifyUser } from "./hub.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
+import { listPeople } from "./lib/assignee.ts";
+import * as links from "./routes/links.ts";
+import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
 const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
@@ -84,7 +87,7 @@ async function handle(req: Request, env: Env, url: URL, ctx: ExecutionContext): 
   try {
     return await route(req, env, url, ctx);
   } catch (e) {
-    if (e instanceof HttpError) return error(e.status, e.message);
+    if (e instanceof HttpError) return error(e.status, e.message, e.code);
     console.error("Unhandled error:", e);
     reportError(e, "api");
     return error(500, "Internal server error");
@@ -259,6 +262,12 @@ async function authedRoute(
     if (method === "PATCH") return tasks.updateTask(req, b, who, env, actorId);
     if (method === "DELETE") return tasks.deleteTask(b, who, env);
   }
+  if (a === "tasks" && b && c === "links" && !d && method === "POST") {
+    return links.addTaskLink(req, b, who, env);
+  }
+  if (a === "tasks" && b && c === "links" && !d && method === "DELETE") {
+    return links.deleteTaskLink(url, b, who, env);
+  }
   if (a === "tasks" && b && c === "move" && method === "PATCH") {
     return tasks.moveTask(req, b, who, env, actorId);
   }
@@ -299,6 +308,15 @@ async function authedRoute(
   if (a === "account" && b === "members" && c && !d) {
     if (method === "PATCH") return members.updateMember(req, c, who, env);
     if (method === "DELETE") return members.deleteMember(c, who, env);
+  }
+  if (a === "account" && b === "profile" && !c && method === "PATCH") {
+    return account.updateProfile(req, actorId, env);
+  }
+  if (a === "account" && b === "people" && !c && method === "GET") {
+    // Everyone in the caller's account, for assignee pickers and card initials.
+    const boardId = url.searchParams.get("board_id");
+    if (boardId) await assertBoardVisible(env, who, boardId);
+    return json({ people: await listPeople(env, who, boardId) });
   }
   if (a === "account" && b === "onboarding" && !c && method === "POST") {
     return authRoutes.finishOnboarding(actorId, env);

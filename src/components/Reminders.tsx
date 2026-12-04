@@ -16,7 +16,7 @@ const BUDGET_EVERY_MS = 15 * 60_000;
  */
 export function Reminders() {
   const { user } = useAuth();
-  const { canTrack } = usePerms();
+  const { canTrack, hasPro } = usePerms();
   const { active, elapsed } = useActiveTimer();
   const [prefs, setPrefsState] = useState(getPrefs);
   const [minute, setMinute] = useState(() => Date.now());
@@ -40,13 +40,15 @@ export function Reminders() {
       "Timer still running",
       `${active.task_title} · ${formatDuration(elapsed)}. Stop it if you are done.`,
       `timer-${active.entry_id}`,
+      "alarm",
     );
   }, [prefs.timer, prefs.timerHours, active, elapsed]);
 
   // Budgets: the report lists every budget the user may see, with how much is used.
   const lastBudgetCheck = useRef(0);
   const checkBudgets = useCallback(async () => {
-    if (!prefs.budgets) return;
+    // Budgets (and the report they come from) are Pro.
+    if (!prefs.budgets || !hasPro) return;
     // Live updates can come in bursts: at most one check a minute.
     if (Date.now() - lastBudgetCheck.current < 60_000) return;
     lastBudgetCheck.current = Date.now();
@@ -63,12 +65,13 @@ export function Reminders() {
           b.ratio >= 1 ? `Budget used up: ${b.name}` : `Budget at ${Math.round(b.ratio * 100)}%: ${b.name}`,
           `${fmt(b.spent)} of ${fmt(b.limit)}${b.period === "month" ? " this month" : ""}.`,
           `budget-${b.scope}-${b.id}`,
+          "jar",
         );
       }
     } catch {
       // try again next time
     }
-  }, [prefs.budgets, prefs.budgetAt]);
+  }, [prefs.budgets, prefs.budgetAt, hasPro]);
   useEffect(() => {
     lastBudgetCheck.current = 0; // settings changed: check now
     void checkBudgets();
@@ -94,7 +97,7 @@ export function Reminders() {
         const sheet = await api.timesheet(today, today, "", user.id);
         if (!firstTime(key)) return;
         if (sheet.total_seconds > 0 || sheet.in_progress_seconds > 0) return;
-        notify("Nothing tracked today", "Add what you worked on while you still remember it.", "nothing-today");
+        notify("Nothing tracked today", "Add what you worked on while you still remember it.", "nothing-today", "clock");
       } catch {
         // try again in a minute
       }

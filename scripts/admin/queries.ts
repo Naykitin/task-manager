@@ -4,6 +4,7 @@ import { literal, recordingDb, type Recorded, render } from "./sql.ts";
 import { deleteWholeAccount } from "../../worker/routes/accountData.ts";
 import { removeMemberLogin } from "../../worker/routes/members.ts";
 import type { Env } from "../../worker/env.ts";
+import { PLAN_SQL } from "../../worker/plan.ts";
 
 /** The account an id's data lives in: the owner's id. */
 const ACCOUNT_OF = (u: string) => `COALESCE(${u}.account_id, ${u}.id)`;
@@ -22,6 +23,10 @@ export function findSql(email: string): string {
   (SELECT COUNT(*) FROM api_keys WHERE user_id = u.id AND revoked_at IS NULL) AS api_keys,
   (SELECT COUNT(*) FROM oauth_tokens WHERE user_id = u.id AND revoked_at IS NULL) AS ai_connections,
   (SELECT group_concat(version || ' ' || accepted_at, ', ') FROM terms_acceptances WHERE user_id = u.id) AS terms,
+  ${PLAN_SQL} AS plan,
+  (SELECT group_concat(g.plan || ' ' || g.reason || ' until ' || COALESCE(g.expires_at, 'forever'), ', ')
+     FROM plan_grants g WHERE g.account_id = ${ACCOUNT_OF("u")} AND g.revoked_at IS NULL
+       AND (g.expires_at IS NULL OR g.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) AS grants,
   (SELECT MAX(x) FROM (
      SELECT MAX(e.started_at) AS x FROM time_entries e JOIN users v ON v.id = e.user_id WHERE ${ACCOUNT_OF("v")} = ${ACCOUNT_OF("u")}
      UNION ALL SELECT MAX(updated_at) FROM (${ACCOUNT_TASKS(ACCOUNT_OF("u"))})
@@ -53,7 +58,10 @@ export function statsSql(): string {
   (SELECT COUNT(*) FROM users WHERE account_id IS NULL AND created_at >= ${AGO(30)}) AS new_accounts_30d,
   (${activeAccounts(AGO(7))}) AS active_accounts_7d,
   (${activeAccounts(AGO(30))}) AS active_accounts_30d,
-  (SELECT COUNT(*) FROM deleted_accounts WHERE deleted_at >= ${AGO(30)}) AS deleted_logins_30d`;
+  (SELECT COUNT(*) FROM deleted_accounts WHERE deleted_at >= ${AGO(30)}) AS deleted_logins_30d,
+  (SELECT COUNT(*) FROM user_settings WHERE voice_enabled = 1) AS voice_inbox_on,
+  (SELECT COUNT(DISTINCT user_id) FROM voice_notes WHERE created_at >= ${AGO(30)}) AS voice_accounts_30d,
+  (SELECT COUNT(*) FROM voice_notes WHERE created_at >= ${AGO(30)}) AS voice_notes_30d`;
 }
 
 /** New accounts per ISO-ish week (Monday start) for the last 8 weeks. */
@@ -97,4 +105,46 @@ export async function deletionStatements(
 
 export function renderAll(statements: Recorded[]): string[] {
   return statements.map((s) => render(s.sql, s.args).trim());
+}
+
+// ---- Plans -----------------------------------------------------------------
+
+export const GRANT_PLANS = ["pro", "team"] as const;
+export const GRANT_REASONS = ["owner", "tester", "promo", "referral", "early_user", "support"] as const;
+export type GrantPlan = (typeof GRANT_PLANS)[number];
+export type GrantReason = (typeof GRANT_REASONS)[number];
+
+/** A plan grant for an owner's account; `expiresAt` null = forever. */
+export function grantSql(
+  accountId: string,
+  plan: GrantPlan,
+  reason: GrantReason,
+  expiresAt: string | null,
+  id: string = crypto.randomUUID(),
+): string {
+  if (!GRANT_PLANS.includes(plan)) throw new Error(`unknown plan ${plan}`);
+  if (!GRANT_REASONS.includes(reason)) throw new Error(`unknown reason ${reason}`);
+  return `INSERT INTO plan_grants (id, account_id, plan, reason, expires_at)
+VALUES (${literal(id)}, ${literal(accountId)}, ${literal(plan)}, ${literal(reason)}, ${literal(expiresAt)})`;
+}
+
+/** Ends every active grant of an account now (rows are kept for the history). */
+export function revokeSql(accountId: string): string {
+  return `UPDATE plan_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE account_id = ${literal(accountId)} AND revoked_at IS NULL`;
+}
+
+/** Accounts per current plan. Counts only. */
+export function planCountsSql(): string {
+  return `SELECT plan, COUNT(*) AS accounts FROM (SELECT ${PLAN_SQL} AS plan FROM users u WHERE u.account_id IS NULL)
+GROUP BY plan ORDER BY plan`;
+}
+
+/** "YYYY-MM-DD" -> the end of that day in UTC, as stored in expires_at. */
+export function untilToIso(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("--until needs a date like 2027-06-01");
+  const d = new Date(`${day}T23:59:59.999Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== day) throw new Error(`not a date: ${day}`);
+  if (d.getTime() <= Date.now()) throw new Error("--until must be in the future");
+  return d.toISOString();
 }

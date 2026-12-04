@@ -1,23 +1,31 @@
-import { useRef, useState, type FormEvent } from "react";
-import type { Task } from "../../shared/types.ts";
+import { useId, useRef, useState, type FormEvent } from "react";
+import type { Person, RelationType, Task, TaskLinkView } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
-import { linkPrefix } from "./TaskCard.tsx";
+import { LinkRow } from "./TaskCard.tsx";
 import { formatDuration } from "../format.ts";
+import { Markdown } from "./Markdown.tsx";
+import { Popover } from "./Popover.tsx";
+import { Avatar, personLabel } from "../people.tsx";
+import { usePerms } from "../permissions.ts";
+import { useFeatures } from "../features.ts";
+import { ProBadge } from "./ProGate.tsx";
 
 interface Props {
   mode: "create" | "edit";
   initial?: Task;
   onCancel: () => void;
   /** `steps` is only used when creating; in edit mode steps save immediately. */
-  onSubmit: (values: { title: string; description: string; steps: string[] }) => Promise<void>;
+  onSubmit: (values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) => Promise<void>;
   /** Called after a step was added/changed/removed on an existing task. */
   onChecklistChanged?: () => void;
   /** View mode (viewers): nothing can be changed. */
   readOnly?: boolean;
   onNavigateToTask?: (taskId: string) => void;
   onTimeLog?: (task: Task) => void;
+  /** People of the account (team features on); empty = no assignee field. */
+  people?: Person[];
 }
 
 export function TaskModal({
@@ -29,7 +37,10 @@ export function TaskModal({
   readOnly = false,
   onNavigateToTask,
   onTimeLog,
+  people = [],
 }: Props) {
+  const [assignee, setAssignee] = useState<string>(initial?.assignee_id ?? "");
+  const assigneePerson = people.find((p) => p.id === initial?.assignee_id);
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [busy, setBusy] = useState(false);
@@ -102,6 +113,7 @@ export function TaskModal({
         title: title.trim(),
         description: description.trim(),
         steps: taskId ? [] : steps.map((s) => s.text),
+        ...(people.length > 0 && assignee !== (initial?.assignee_id ?? "") ? { assignee_id: assignee || null } : {}),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
@@ -116,8 +128,15 @@ export function TaskModal({
       <Modal title="Task" onClose={onCancel}>
         <div className="task-view">
           <h4 className="task-view-title">{task.title}</h4>
+          {assigneePerson && (
+            <div className="task-props">
+              <span className="prop-chip static">
+                <Avatar person={assigneePerson} /> {personLabel(assigneePerson)}
+              </span>
+            </div>
+          )}
           {task.description ? (
-            <p className="task-view-desc">{task.description}</p>
+            <Markdown source={task.description} className="task-view-desc" />
           ) : (
             <p className="muted">No description.</p>
           )}
@@ -143,14 +162,7 @@ export function TaskModal({
               <ul className="card-links">
                 {task.links.map((link, i) => (
                   <li key={i} className="card-link-row">
-                    <span className="card-link-prefix">{linkPrefix(link)}</span>{" "}
-                    <button
-                      type="button"
-                      className="card-link-title"
-                      onClick={() => onNavigateToTask?.(link.task_id)}
-                    >
-                      {link.title}
-                    </button>
+                    <LinkRow link={link} onOpen={() => onNavigateToTask?.(link.task_id)} />
                   </li>
                 ))}
               </ul>
@@ -182,25 +194,48 @@ export function TaskModal({
       title={mode === "create" ? "New task" : "Edit task"}
       onClose={onCancel}
     >
-      <form onSubmit={submit}>
-        <label className="field">
-          <span>Title</span>
-          <input
-            autoFocus
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={500}
-          />
-        </label>
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            value={description}
-            rows={4}
-            onChange={(e) => setDescription(e.target.value)}
-          />
-        </label>
+      <form onSubmit={submit} className="task-form">
+        <input
+          className="task-title-input"
+          aria-label="Title"
+          placeholder="Task title"
+          autoFocus
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={500}
+        />
+        {(people.length > 0 || initial) && (
+          <div className="task-props">
+            {people.length > 0 && (
+              <AssigneeChip
+                people={people.filter((p) => p.assignable || p.id === initial?.assignee_id)}
+                value={assignee}
+                onChange={setAssignee}
+              />
+            )}
+            {initial && (
+              <button
+                type="button"
+                className="prop-chip"
+                title="Time tracked; open the time log"
+                onClick={() => onTimeLog?.(initial)}
+                disabled={!onTimeLog}
+              >
+                <span aria-hidden="true">⏱</span> {formatDuration(initial.total_seconds)}
+              </button>
+            )}
+            {initial && (initial.pomodoro_count ?? 0) > 0 && (
+              <span className="prop-chip static" title="Completed Pomodoro focus intervals">
+                🍅 {initial.pomodoro_count}
+              </span>
+            )}
+          </div>
+        )}
+        <DescriptionField value={description} onChange={setDescription} />
         <ChecklistEditor items={steps} {...stepOps} />
+        {initial && taskId && (
+          <LinksField taskId={taskId} initial={initial.links} onChanged={onChecklistChanged} onNavigate={onNavigateToTask} />
+        )}
         {error && <div className="auth-error">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onCancel}>
@@ -214,3 +249,258 @@ export function TaskModal({
     </Modal>
   );
 }
+
+/** Who the task is assigned to: a chip that opens the list of people. */
+function AssigneeChip({
+  people,
+  value,
+  onChange,
+}: {
+  people: Person[];
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const current = people.find((p) => p.id === value);
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={`prop-chip${current ? "" : " empty"}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {current ? (
+          <>
+            <Avatar person={current} /> <span className="prop-chip-text">{personLabel(current)}</span>
+          </>
+        ) : (
+          <>
+            <span className="avatar-empty" aria-hidden="true">+</span> Assign
+          </>
+        )}
+      </button>
+      {open && (
+        <Popover anchorRef={ref} onClose={close} id={menuId} label="Assignee" align="start" className="assignee-menu">
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={!value}
+            className="menu-item"
+            onClick={() => {
+              onChange("");
+              close();
+            }}
+          >
+            <span className="avatar-empty" aria-hidden="true">–</span> Nobody
+          </button>
+          {people.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={p.id === value}
+              className="menu-item"
+              onClick={() => {
+                onChange(p.id);
+                close();
+              }}
+            >
+              <Avatar person={p} /> <span className="ellipsis">{personLabel(p)}</span>
+              {p.role === "owner" && <span className="muted small"> owner</span>}
+            </button>
+          ))}
+        </Popover>
+      )}
+    </>
+  );
+}
+
+/** The description in Markdown, with a preview of how it will look. */
+function DescriptionField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  // An existing description opens as it reads; an empty one opens for writing.
+  const [tab, setTab] = useState<"write" | "preview">(() => (value.trim() ? "preview" : "write"));
+  return (
+    <div className="desc-field">
+      <div className="desc-head">
+        <span className="desc-label" id="desc-label">
+          Description
+        </span>
+        <div className="desc-tabs" role="tablist" aria-label="Description view">
+          {(["write", "preview"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              className={tab === t ? "on" : undefined}
+              onClick={() => setTab(t)}
+            >
+              {t === "write" ? "Write" : "Preview"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {tab === "write" ? (
+        <>
+          <textarea
+            aria-labelledby="desc-label"
+            value={value}
+            rows={5}
+            placeholder="Details, links, a plan…"
+            onChange={(e) => onChange(e.target.value)}
+          />
+          <p className="desc-hint muted">
+            <code>**bold**</code> <code>*italic*</code> <code># Heading</code> <code>- list</code>{" "}
+            <code>[link](https://…)</code>
+          </p>
+        </>
+      ) : value.trim() ? (
+        <div className="desc-preview" onDoubleClick={() => setTab("write")} title="Double-click to edit">
+          <Markdown source={value} />
+        </div>
+      ) : (
+        <p className="muted desc-preview">Nothing to preview yet.</p>
+      )}
+    </div>
+  );
+}
+
+type LinkKind = "blocks" | "blocked_by" | "related" | "duplicate";
+const KINDS: { id: LinkKind; label: string }[] = [
+  { id: "blocks", label: "Blocks" },
+  { id: "blocked_by", label: "Is blocked by" },
+  { id: "related", label: "Related to" },
+  { id: "duplicate", label: "Duplicate of" },
+];
+function toWire(kind: LinkKind): { relation_type: RelationType; direction: "outgoing" | "incoming" } {
+  if (kind === "blocked_by") return { relation_type: "blocks", direction: "incoming" };
+  return { relation_type: kind, direction: "outgoing" };
+}
+
+/**
+ * The task's links: always listed (removable by anyone who can edit); adding
+ * them by hand is Pro and shown with team features.
+ */
+function LinksField({
+  taskId,
+  initial,
+  onChanged,
+  onNavigate,
+}: {
+  taskId: string;
+  initial: TaskLinkView[];
+  onChanged?: () => void;
+  onNavigate?: (taskId: string) => void;
+}) {
+  const { canEdit, hasPro } = usePerms();
+  const { team } = useFeatures();
+  const [links, setLinks] = useState<TaskLinkView[]>(initial);
+  const [kind, setKind] = useState<LinkKind>("related");
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<{ id: string; title: string; board_name: string }[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const canAdd = canEdit && team;
+
+  async function search(q: string) {
+    setQuery(q);
+    if (q.trim().length < 2) return setResults([]);
+    try {
+      const { tasks } = await api.searchTasks(q.trim());
+      setResults(tasks.filter((t) => t.id !== taskId && !links.some((l) => l.task_id === t.id)));
+    } catch {
+      setResults([]);
+    }
+  }
+
+  async function add(other: { id: string; title: string }) {
+    setError(null);
+    const wire = toWire(kind);
+    try {
+      await api.addTaskLink(taskId, { task_id: other.id, ...wire });
+      setLinks((ls) => [...ls, { task_id: other.id, title: other.title, ...wire }]);
+      setQuery("");
+      setResults([]);
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to link");
+    }
+  }
+
+  async function remove(l: TaskLinkView) {
+    setError(null);
+    try {
+      await api.removeTaskLink(taskId, l.task_id, l.relation_type, l.direction);
+      setLinks((ls) => ls.filter((x) => x !== l));
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to unlink");
+    }
+  }
+
+  if (links.length === 0 && !canAdd) return null;
+  return (
+    <div className="links-field">
+      <span className="desc-label">Links</span>
+      {links.length > 0 && (
+        <ul className="links-list">
+          {links.map((l, i) => (
+            <li key={`${l.task_id}-${l.relation_type}-${i}`}>
+              <LinkRow link={l} onOpen={() => onNavigate?.(l.task_id)} />
+              {canEdit && (
+                <button type="button" className="icon-btn link-remove" aria-label={`Remove link to ${l.title}`} onClick={() => void remove(l)}>
+                  ✕
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canAdd &&
+        (hasPro ? (
+          <div className="link-add">
+            <select aria-label="Link type" value={kind} onChange={(e) => setKind(e.target.value as LinkKind)}>
+              {KINDS.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+            <div className="link-search">
+              <input
+                type="search"
+                aria-label="Find a task to link"
+                placeholder="Find a task…"
+                value={query}
+                onChange={(e) => void search(e.target.value)}
+              />
+              {results.length > 0 && (
+                <ul className="link-results" role="listbox" aria-label="Tasks">
+                  {results.map((t) => (
+                    <li key={t.id}>
+                      <button type="button" role="option" aria-selected={false} onClick={() => void add(t)}>
+                        <span className="ellipsis">{t.title}</span>
+                        <span className="muted small">{t.board_name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        ) : (
+          <p className="muted small">
+            Linking tasks by hand is <ProBadge />.
+          </p>
+        ))}
+      {error && <div className="auth-error">{error}</div>}
+    </div>
+  );
+}
+

@@ -1,8 +1,10 @@
-# Weekly dependency update PRs; CI runs on each of them.
+# Weekly dependency update PRs; CI runs on each of them. They target develop
+# (git-flow): master only takes releases.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -18,5 +20,6 @@ updates:
         update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly

@@ -15,6 +15,8 @@ import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "..
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { assigneeColumn } from "../lib/assignee.ts";
+import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
@@ -61,10 +63,23 @@ export async function createBoard(
   if (isNarrowed(who) && !clientId) {
     throw new HttpError(400, "Choose one of your clients for the new board");
   }
+  await requireBoardSlot(env, who);
   const id = newId();
-  await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
-    .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
-    .run();
+  if (hasFeature(who, "boards")) {
+    await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
+      .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
+      .run();
+  } else {
+    // Free: the count and the insert in one statement, so parallel requests
+    // cannot slip past the limit between requireBoardSlot and here.
+    const res = await env.DB.prepare(
+      `INSERT INTO boards (id, user_id, name, client_id, private)
+       SELECT ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM boards WHERE user_id = ?) < ?`,
+    )
+      .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0, who.accountId, FREE_BOARD_LIMIT)
+      .run();
+    if (!res.meta.changes) requirePlan(who, "boards");
+  }
   // Seed the usual three columns.
   const stmts = ["To Do", "In Progress", "Done"].map((n, i) =>
     env.DB.prepare(
@@ -128,6 +143,8 @@ export async function updateBoard(
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
+    // Clearing a budget stays possible on Free; setting one needs the plan.
+    if (body.budget !== null) requirePlan(who, "budgets");
     const [kind, amount, period] = parseBudget(body.budget);
     if (kind === "money") {
       // A money budget is counted in the client's currency: the board needs a client.
@@ -236,7 +253,7 @@ export async function getBoard(
   // Tasks for the whole board, each with summed completed time.
   const tasks = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
-            t.created_at, t.updated_at, t.source, t.origin_voice_note_id,
+            t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
             (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id) AS pomodoro_count
        FROM tasks t

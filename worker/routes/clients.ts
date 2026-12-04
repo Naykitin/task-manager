@@ -5,6 +5,7 @@ import { assertClientVisible } from "../db.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
+import { requirePlan } from "../plan.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 interface ClientRow {
@@ -89,6 +90,7 @@ export async function listClients(who: Identity, env: Env): Promise<Response> {
 /** POST /api/clients */
 export async function createClient(req: Request, who: Identity, env: Env): Promise<Response> {
   requireCan(who, "client:manage");
+  requirePlan(who, "clients");
   const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
   const name = requireString(body.name, "name", { max: 100 });
@@ -125,7 +127,10 @@ export async function updateClient(
 ): Promise<Response> {
   requireCan(who, "client:manage");
   const userId = who.accountId;
+  // 404 for another account's client first, then the plan (403).
   await assertClientVisible(env, who, clientId);
+  // Existing clients stay readable (and deletable) without the plan; editing them does not.
+  requirePlan(who, "clients");
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -162,6 +167,7 @@ export async function updateClient(
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
+    if (body.budget !== null) requirePlan(who, "budgets");
     const [kind, amount, period] = parseBudget(body.budget);
     sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
     binds.push(kind, amount, period);
