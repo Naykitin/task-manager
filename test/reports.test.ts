@@ -9,6 +9,7 @@ const NOV = "start=2026-11-01&end=2026-11-30";
 let A: AccountData;
 let member: Session;
 let narrowed: Session;
+let viewer: Session;
 let personalBoardId: string;
 
 /** A finished entry straight in the database, at a given time, with the client's rate snapshot. */
@@ -40,6 +41,7 @@ beforeAll(async () => {
 
   member = await addMember(A.owner, "member-reports@example.test", "member");
   narrowed = await addMember(A.owner, "narrowed-reports@example.test", "member", { scope: "selected", clientIds: [A.clientId] });
+  viewer = await addMember(A.owner, "viewer-reports@example.test", "viewer");
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     throw new Error("outbound fetch is not allowed in report tests");
   });
@@ -89,6 +91,37 @@ describe("report", () => {
     expect(r.totals.seconds).toBe(5400);
     expect(r.clients.map((c: { id: string }) => c.id)).toEqual([A.clientId]);
     expect(JSON.stringify(r)).not.toContain("Other board");
+  });
+});
+
+describe("report by person", () => {
+  it("lists every login with its time; people add up to the total", async () => {
+    const r = await ok(`/api/reports?${NOV}`, { as: A.owner });
+    expect(r.people).toHaveLength(4); // owner, member, narrowed member, viewer
+    const owner = r.people.find((p: { id: string }) => p.id === A.owner.id);
+    expect(owner.seconds).toBe(r.totals.seconds);
+    expect(r.people.reduce((s: number, p: { seconds: number }) => s + p.seconds, 0)).toBe(r.totals.seconds);
+    expect(owner.amounts).toEqual(r.totals.amounts);
+  });
+
+  it("a member sees people without money; a narrowed one only the time on their clients", async () => {
+    const m = await ok(`/api/reports?${NOV}`, { as: member });
+    expect(m.people).toHaveLength(4);
+    expect(JSON.stringify(m.people)).not.toMatch(/amount|currency|billable_seconds/);
+    const n = await ok(`/api/reports?${NOV}`, { as: narrowed });
+    const total = n.people.reduce((s: number, p: { seconds: number }) => s + p.seconds, 0);
+    expect(total).toBe(5400);
+  });
+
+  it("a viewer sees no people", async () => {
+    const r = await ok(`/api/reports?${NOV}`, { as: viewer });
+    expect(r.people).toEqual([]);
+  });
+
+  it("an account with one login has no people rows", async () => {
+    const solo = await seedAccount("reports-solo");
+    const r = await ok(`/api/reports?${NOV}`, { as: solo.owner });
+    expect(r.people).toEqual([]);
   });
 });
 
