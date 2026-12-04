@@ -92,3 +92,18 @@ describe("the board snapshot sent to the model", () => {
     expect(text).not.toContain("d".repeat(301));
   });
 });
+
+describe("sign-in attempts per email", () => {
+  it("are limited whatever the IP; another email is not affected", async () => {
+    const { register, PASSWORD } = await import("./helpers.ts");
+    const { allowLoginAttempt } = await import("../worker/ratelimit.ts");
+    await register("limits-login@example.test");
+    await register("limits-login-other@example.test");
+    // One wrong guess from a fresh IP answers 401 as usual.
+    expect((await api("/api/auth/login", { method: "POST", body: { email: "limits-login@example.test", password: "wrong password" } })).status).toBe(401);
+    // Use up this email's budget at once (as guesses from many IPs would), then sign in.
+    for (let i = 0; i < 10; i++) await allowLoginAttempt(env as never, "Limits-Login@example.test");
+    expect((await api("/api/auth/login", { method: "POST", body: { email: "limits-login@example.test", password: PASSWORD } })).status).toBe(429);
+    expect((await api("/api/auth/login", { method: "POST", body: { email: "limits-login-other@example.test", password: PASSWORD } })).status).toBe(200);
+  });
+});

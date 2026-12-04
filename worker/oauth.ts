@@ -13,7 +13,7 @@ import { HttpError, newId } from "./util.ts";
 import { effectiveScopes } from "./permissions.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
-import { allow, clientIp } from "./ratelimit.ts";
+import { allow, allowLoginAttempt, clientIp } from "./ratelimit.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -491,6 +491,9 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     } catch (e) {
       return rerender(e instanceof HttpError ? e.message : "Verification failed. Please try again.");
     }
+    if (!(await allowLoginAttempt(env, email))) {
+      return rerender("Too many sign-in attempts for this email. Wait a minute and try again.");
+    }
     const row = email
       ? await env.DB.prepare("SELECT id, password_hash FROM users WHERE email = ?")
           .bind(email)
@@ -696,7 +699,9 @@ export async function handleOAuth(
 
   if (req.method === "POST") {
     const limiter = (path === "/oauth/authorize" || path === "/oauth/register") ? env.AUTH_LIMITER : env.MCP_LIMITER;
-    if (!(await allow(limiter, `oauth:${path}:${clientIp(req)}`))) {
+    // The consent form also takes a password: it shares the app login's budget per IP.
+    const key = path === "/oauth/authorize" ? `auth:${clientIp(req)}` : `oauth:${path}:${clientIp(req)}`;
+    if (!(await allow(limiter, key))) {
       await req.arrayBuffer().catch(() => undefined);
       return new Response(JSON.stringify({ error: "rate_limited", error_description: "Too many requests, slow down" }), {
         status: 429,

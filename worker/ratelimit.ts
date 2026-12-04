@@ -19,6 +19,17 @@ export async function allow(limiter: RateLimit | undefined, key: string): Promis
   }
 }
 
+/**
+ * Password guesses per email (10 a minute, AUTH_LIMITER), whatever the IP: a login
+ * spread over many addresses still meets a limit. Called after Turnstile, so locking
+ * someone else out costs a solved challenge per attempt. The email is hashed in the key.
+ */
+export async function allowLoginAttempt(env: { AUTH_LIMITER?: RateLimit }, email: string): Promise<boolean> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.trim().toLowerCase()));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return allow(env.AUTH_LIMITER, `login:${hex}`);
+}
+
 export function tooManyRequests(): Response {
   return json(
     { error: "Too many requests, slow down" },
