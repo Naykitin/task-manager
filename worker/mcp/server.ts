@@ -185,7 +185,14 @@ function visibleTools(p: ApiPrincipal): Tool[] {
   return TOOLS.filter((t) => p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
 }
 
-/** Records a tool call (name + outcome only; arguments are never stored). */
+/** How long the AI activity log is kept (days); stated in the Privacy Policy. */
+export const AUDIT_RETENTION_DAYS = 90;
+
+/**
+ * Records a tool call (name + outcome only; arguments are never stored) and drops this
+ * login's entries older than AUDIT_RETENTION_DAYS (no cron needed; the user + time
+ * index makes it cheap).
+ */
 function audit(
   env: Env,
   p: ApiPrincipal,
@@ -194,11 +201,13 @@ function audit(
   error?: string,
   ctx?: ExecutionContext,
 ) {
-  const pIns = env.DB.prepare(
-    "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  )
-    .bind(newId(), p.actorId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null)
-    .run()
+  const cutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 86_400_000).toISOString();
+  const pIns = env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).bind(newId(), p.actorId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null),
+    env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ? AND created_at < ?").bind(p.actorId, cutoff),
+  ])
     .catch((e) => console.error("audit log failure:", e));
 
   if (ctx) ctx.waitUntil(pIns);

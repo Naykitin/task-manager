@@ -155,6 +155,13 @@ async function exportOwnLogin(env: Env, who: Identity) {
       "SELECT source, tool, ok, error, created_at FROM mcp_audit_log WHERE user_id = ?1 ORDER BY created_at",
       me,
     ),
+    // Voice notes this login dictated: theirs to see (right of access), even though they
+    // stay with the account (they are its work data, like the tasks made from them).
+    voice_notes: await rows(
+      env,
+      "SELECT id, transcript, status, created_at, reviewed_at FROM voice_notes WHERE author_id = ?1 ORDER BY created_at",
+      me,
+    ),
   });
 }
 
