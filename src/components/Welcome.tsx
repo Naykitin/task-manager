@@ -13,9 +13,11 @@ import { Avatar } from "../people.tsx";
 
 /**
  * First-run welcome for a new login (User.onboarding_pending). An owner gets:
- * hello (and the look of the app), connect an AI assistant, a first task. A
- * member or viewer joins a team instead: hello with their name and avatar (so
- * colleagues tell them apart), then the assistant. Every step can be skipped;
+ * hello with the AI assistant first (the main thing Naykit adds, so it comes
+ * before anything skippable), then the look of the app, then a first task. A
+ * member or viewer joins a team instead: hello with their name, avatar and
+ * look, then the assistant. Not connecting now is fine: AiNudge on the board
+ * offers it again. Every step can be skipped;
  * finishing or skipping is stored on the server, so it shows once per login,
  * on any device. The board carries a "Getting started" checklist for the rest.
  */
@@ -23,8 +25,9 @@ export function Welcome() {
   const { user, finishOnboarding } = useAuth();
   const { canEdit } = usePerms();
   const joined = user?.role !== "owner";
-  const steps: ("hello" | "ai" | "task")[] = joined ? ["hello", "ai"] : canEdit ? ["hello", "ai", "task"] : ["hello", "ai"];
-  const [step, setStep] = useState<"hello" | "ai" | "task">("hello");
+  type Step = "hello" | "ai" | "look" | "task";
+  const steps: Step[] = joined ? ["hello", "ai"] : canEdit ? ["ai", "look", "task"] : ["ai", "look"];
+  const [step, setStep] = useState<Step>(steps[0]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,17 +86,26 @@ export function Welcome() {
         </p>
 
         {step === "hello" ? (
-          joined ? (
-            <JoinedHello teamOf={user?.account_email ?? "your team"} onNext={next} onSkip={() => void done()} busy={busy} />
-          ) : (
-            <OwnerHello onNext={next} onSkip={() => void done()} busy={busy} />
-          )
+          <JoinedHello teamOf={user?.account_email ?? "your team"} onNext={next} onSkip={() => void done()} busy={busy} />
+        ) : step === "look" ? (
+          <OwnerLook onNext={next} onSkip={() => void done()} busy={busy} isLast={isLast} />
         ) : step === "ai" ? (
           <>
-            <h2 id="welcome-title">Connect your AI assistant</h2>
+            {joined ? (
+              <h2 id="welcome-title">Connect your AI assistant</h2>
+            ) : (
+              <div className="welcome-hello">
+                <Raccoon pose="wave" size={104} />
+                <div>
+                  <h2 id="welcome-title">Hi, welcome to {BRAND}!</h2>
+                  <p>Your tasks and hours in one place, kept up to date by your AI assistant.</p>
+                </div>
+              </div>
+            )}
+            <h3 className="welcome-sub">Connect your assistant first</h3>
             <p>
-              {BRAND} works best with your AI assistant: it can plan your day, create and move tasks, and log time
-              for you.
+              It is what makes {BRAND} different: tell it what you did and it creates and moves tasks, logs time and
+              plans your day.
             </p>
             <p className="muted">
               Copy this prompt and paste it to Claude Code, Codex, Gemini CLI, Cursor or another agent. It connects
@@ -104,7 +116,7 @@ export function Welcome() {
             <div className="welcome-actions">
               {watch.state !== "connected" && (
                 <button type="button" className="btn ghost" onClick={next} disabled={busy}>
-                  Skip for now
+                  Later
                 </button>
               )}
               <button type="button" className="btn primary" onClick={next} disabled={busy}>
@@ -184,27 +196,20 @@ function LookPicker() {
   );
 }
 
-/** Owner, step 1: hello from the raccoon, and the look of the app. */
-function OwnerHello({ onNext, onSkip, busy }: { onNext: () => void; onSkip: () => void; busy: boolean }) {
+/** Owner, step 2: the look of the app. */
+function OwnerLook({ onNext, onSkip, busy, isLast }: { onNext: () => void; onSkip: () => void; busy: boolean; isLast: boolean }) {
   return (
     <>
-      <div className="welcome-hello">
-        <Raccoon pose="wave" size={112} />
-        <div>
-          <h2 id="welcome-title">Hi, welcome to {BRAND}!</h2>
-          <p>
-            Your tasks and your hours in one place, with an AI assistant that keeps them up to date. Two short steps
-            and you are set.
-          </p>
-        </div>
-      </div>
+      <h2 id="welcome-title">Make it yours</h2>
       <LookPicker />
       <div className="welcome-actions">
-        <button type="button" className="btn ghost" onClick={onSkip} disabled={busy}>
-          Skip the tour
-        </button>
+        {!isLast && (
+          <button type="button" className="btn ghost" onClick={onSkip} disabled={busy}>
+            Skip the rest
+          </button>
+        )}
         <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
-          Let's go
+          {isLast ? "Done" : "Next"}
         </button>
       </div>
     </>

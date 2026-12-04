@@ -44,6 +44,7 @@ import { KebabMenu } from "./Popover.tsx";
 import { IconLock } from "./Icons.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { Modal } from "./Modal.tsx";
+import { AiNudge } from "./AiNudge.tsx";
 import { Raccoon } from "./Raccoon.tsx";
 
 export const LAST_BOARD_KEY = "tm_last_board_id";
@@ -871,6 +872,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
       </div>
 
       {error && <div className="banner-error">{error}</div>}
+      {currentBoard && <AiNudge />}
 
 
       {!currentBoard ? (
