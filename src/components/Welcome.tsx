@@ -4,17 +4,30 @@ import { api, ApiError } from "../api.ts";
 import { notifyLocal } from "../live.ts";
 import { usePerms } from "../permissions.ts";
 import { BRAND, SetupPrompt, setupPrompt, useConnectionWatch, WatchStatus } from "./ConnectAI.tsx";
+import { PERMISSIONS_EVENT } from "../api.ts";
+import { Raccoon } from "./Raccoon.tsx";
+import { Segmented } from "./Segmented.tsx";
+import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
+import { AVATARS, type AvatarKey } from "../../shared/avatars.ts";
+import { Avatar } from "../people.tsx";
 
 /**
- * First-run welcome for a new login (User.onboarding_pending): connect an AI
- * assistant, then create a first task. Every step can be skipped; finishing or
- * skipping is stored on the server, so it shows once per login, on any device.
- * The board itself carries a "Getting started" checklist task for the rest.
+ * First-run welcome for a new login (User.onboarding_pending). An owner gets:
+ * hello with the AI assistant first (the main thing Naykit adds, so it comes
+ * before anything skippable), then the look of the app, then a first task. A
+ * member or viewer joins a team instead: hello with their name, avatar and
+ * look, then the assistant. Not connecting now is fine: AiNudge on the board
+ * offers it again. Every step can be skipped;
+ * finishing or skipping is stored on the server, so it shows once per login,
+ * on any device. The board carries a "Getting started" checklist for the rest.
  */
 export function Welcome() {
-  const { finishOnboarding } = useAuth();
+  const { user, finishOnboarding } = useAuth();
   const { canEdit } = usePerms();
-  const [step, setStep] = useState<"ai" | "task">("ai");
+  const joined = user?.role !== "owner";
+  type Step = "hello" | "ai" | "look" | "task";
+  const steps: Step[] = joined ? ["hello", "ai"] : canEdit ? ["ai", "look", "task"] : ["ai", "look"];
+  const [step, setStep] = useState<Step>(steps[0]);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +50,11 @@ export function Welcome() {
   }
 
   function next() {
-    if (canEdit) setStep("task");
+    const i = steps.indexOf(step);
+    if (i + 1 < steps.length) setStep(steps[i + 1]);
     else void done();
   }
+  const isLast = steps.indexOf(step) === steps.length - 1;
 
   async function createTask(e: FormEvent) {
     e.preventDefault();
@@ -67,17 +82,31 @@ export function Welcome() {
     <div className="modal-backdrop welcome-backdrop">
       <div className="modal welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
         <p className="welcome-progress muted small">
-          Step {step === "ai" ? 1 : 2} of {canEdit ? 2 : 1}
+          Step {steps.indexOf(step) + 1} of {steps.length}
         </p>
 
-        {step === "ai" ? (
+        {step === "hello" ? (
+          <JoinedHello teamOf={user?.account_email ?? "your team"} onNext={next} onSkip={() => void done()} busy={busy} />
+        ) : step === "look" ? (
+          <OwnerLook onNext={next} onSkip={() => void done()} busy={busy} isLast={isLast} />
+        ) : step === "ai" ? (
           <>
-            <h2 id="welcome-title">Welcome to {BRAND}</h2>
+            {joined ? (
+              <h2 id="welcome-title">Connect your AI assistant</h2>
+            ) : (
+              <div className="welcome-hello">
+                <Raccoon pose="wave" size={104} />
+                <div>
+                  <h2 id="welcome-title">Hi, welcome to {BRAND}!</h2>
+                  <p>Your tasks and hours in one place, kept up to date by your AI assistant.</p>
+                </div>
+              </div>
+            )}
+            <h3 className="welcome-sub">Connect your assistant first</h3>
             <p>
-              {BRAND} works best with your AI assistant: it can plan your day, create and move tasks, and log time
-              for you.
+              It is what makes {BRAND} different: tell it what you did and it creates and moves tasks, logs time and
+              plans your day.
             </p>
-            <h3 className="welcome-sub">Connect your assistant</h3>
             <p className="muted">
               Copy this prompt and paste it to Claude Code, Codex, Gemini CLI, Cursor or another agent. It connects
               itself; you only sign in. Using claude.ai or ChatGPT? Settings → Integrations shows how.
@@ -87,11 +116,11 @@ export function Welcome() {
             <div className="welcome-actions">
               {watch.state !== "connected" && (
                 <button type="button" className="btn ghost" onClick={next} disabled={busy}>
-                  Skip for now
+                  Later
                 </button>
               )}
               <button type="button" className="btn primary" onClick={next} disabled={busy}>
-                {canEdit ? "Next" : "Done"}
+                {isLast ? "Done" : "Next"}
               </button>
             </div>
           </>
@@ -127,3 +156,146 @@ export function Welcome() {
     </div>
   );
 }
+
+/** Theme and style, applied at once (Settings -> Appearance has the same). */
+function LookPicker() {
+  const [mode, setMode] = useState<ThemeMode>(getThemeMode());
+  const [skin, setSkinState] = useState<Skin>(getSkin());
+  return (
+    <>
+      <h3 className="welcome-sub">Pick a look</h3>
+      <div className="theme-options">
+        <Segmented
+          label="Theme"
+          value={mode}
+          options={[
+            { id: "light", label: "Light" },
+            { id: "dark", label: "Dark" },
+            { id: "system", label: "System" },
+          ]}
+          onChange={(id) => {
+            setMode(id);
+            setThemeMode(id);
+          }}
+        />
+        <Segmented
+          label="Style"
+          value={skin}
+          options={[
+            { id: "default", label: "Classic" },
+            { id: "glass", label: "Liquid Glass" },
+          ]}
+          onChange={(id) => {
+            setSkinState(id);
+            setSkin(id);
+          }}
+        />
+      </div>
+      <p className="muted small">You can change it any time in Settings → Appearance.</p>
+    </>
+  );
+}
+
+/** Owner, step 2: the look of the app. */
+function OwnerLook({ onNext, onSkip, busy, isLast }: { onNext: () => void; onSkip: () => void; busy: boolean; isLast: boolean }) {
+  return (
+    <>
+      <h2 id="welcome-title">Make it yours</h2>
+      <LookPicker />
+      <div className="welcome-actions">
+        {!isLast && (
+          <button type="button" className="btn ghost" onClick={onSkip} disabled={busy}>
+            Skip the rest
+          </button>
+        )}
+        <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
+          {isLast ? "Done" : "Next"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+const QUICK_AVATARS: AvatarKey[] = ["fox", "cat", "panda", "owl", "frog", "octopus", "whale", "bee", "rocket", "star", "coffee", "palette"];
+
+/** Member or viewer, step 1: you joined a team; a name and an avatar for your colleagues. */
+function JoinedHello({
+  teamOf,
+  onNext,
+  onSkip,
+  busy,
+}: {
+  teamOf: string;
+  onNext: () => void;
+  onSkip: () => void;
+  busy: boolean;
+}) {
+  const { user } = useAuth();
+  const [name, setName] = useState(user?.display_name ?? "");
+  const [avatar, setAvatar] = useState<AvatarKey | null>((user?.avatar as AvatarKey | null) ?? null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!user) return null;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim() && !avatar) return onNext();
+    setSaving(true);
+    setError(null);
+    try {
+      await api.updateProfile({ display_name: name.trim() || null, avatar });
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT));
+      onNext();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save");
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={save}>
+      <div className="welcome-hello">
+        <Raccoon pose="wave" size={112} />
+        <div>
+          <h2 id="welcome-title">Welcome to the team!</h2>
+          <p>
+            You have joined <strong>{teamOf}</strong>&apos;s account on {BRAND}. Tell your colleagues who you are:
+          </p>
+        </div>
+      </div>
+      <div className="profile-row">
+        <Avatar person={{ id: user.id, email: user.email, name: name.trim() || null, avatar, avatar_tone: user.avatar_tone }} size="lg" label="Your avatar" />
+        <label className="field">
+          <span>Your name</span>
+          <input value={name} maxLength={40} placeholder="e.g. Anna" onChange={(e) => setName(e.target.value)} autoFocus />
+        </label>
+      </div>
+      <div className="avatar-picker welcome-avatars" role="radiogroup" aria-label="Avatar">
+        {QUICK_AVATARS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={avatar === k}
+            aria-label={k}
+            className={avatar === k ? "on" : undefined}
+            onClick={() => setAvatar(avatar === k ? null : k)}
+          >
+            {AVATARS[k]}
+          </button>
+        ))}
+      </div>
+      <LookPicker />
+      {error && <div className="auth-error">{error}</div>}
+      <div className="welcome-actions">
+        <button type="button" className="btn ghost" onClick={onSkip} disabled={busy || saving}>
+          Skip the tour
+        </button>
+        <button type="submit" className="btn primary" disabled={busy || saving}>
+          {saving ? "Saving…" : "Next"}
+        </button>
+      </div>
+    </form>
+  );
+}
+

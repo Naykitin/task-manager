@@ -5,7 +5,7 @@ import { assertClientVisible } from "../db.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
-import { requirePlan } from "../plan.ts";
+import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
 
 interface ClientRow {
@@ -90,7 +90,7 @@ export async function listClients(who: Identity, env: Env): Promise<Response> {
 /** POST /api/clients */
 export async function createClient(req: Request, who: Identity, env: Env): Promise<Response> {
   requireCan(who, "client:manage");
-  requirePlan(who, "clients");
+  await requireClientSlot(env, who);
   const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
   const name = requireString(body.name, "name", { max: 100 });
@@ -101,20 +101,32 @@ export async function createClient(req: Request, who: Identity, env: Env): Promi
     .first();
   if (dup) throw new HttpError(409, "A client with this name already exists");
   const id = newId();
-  await env.DB.prepare(
-    `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      userId,
-      name,
-      body.color === undefined ? null : parseColor(body.color),
-      body.is_personal === true ? 1 : 0,
-      body.rate_minor === undefined ? null : parseRate(body.rate_minor),
-      body.currency === undefined ? "USD" : parseCurrency(body.currency),
+  const values = [
+    id,
+    userId,
+    name,
+    body.color === undefined ? null : parseColor(body.color),
+    body.is_personal === true ? 1 : 0,
+    body.rate_minor === undefined ? null : parseRate(body.rate_minor),
+    body.currency === undefined ? "USD" : parseCurrency(body.currency),
+  ];
+  if (hasFeature(who, "clients")) {
+    await env.DB.prepare(
+      `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run();
+      .bind(...values)
+      .run();
+  } else {
+    // Free: the limit is checked in the statement itself, so parallel requests cannot pass it.
+    const res = await env.DB.prepare(
+      `INSERT INTO clients (id, user_id, name, color, is_personal, rate_minor, currency)
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM clients WHERE user_id = ?) < ?`,
+    )
+      .bind(...values, userId, FREE_CLIENT_LIMIT)
+      .run();
+    if (!res.meta.changes) requirePlan(who, "clients");
+  }
   return json({ client: await getOne(env, who, id) }, { status: 201 });
 }
 
@@ -127,10 +139,8 @@ export async function updateClient(
 ): Promise<Response> {
   requireCan(who, "client:manage");
   const userId = who.accountId;
-  // 404 for another account's client first, then the plan (403).
+  // Editing an existing client (its rate included) works on every plan.
   await assertClientVisible(env, who, clientId);
-  // Existing clients stay readable (and deletable) without the plan; editing them does not.
-  requirePlan(who, "clients");
   const body = await readJson<Record<string, unknown>>(req);
   const sets: string[] = [];
   const binds: unknown[] = [];

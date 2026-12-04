@@ -2692,6 +2692,12 @@ select {
 .welcome-sub { margin: 1rem 0 .3rem; font-size: .95rem; }
 .welcome-progress { margin: 0 0 .4rem; }
 .welcome-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+.welcome-hello { display: flex; align-items: center; gap: 16px; margin-bottom: 4px; }
+.welcome-hello p { margin: 0; }
+.welcome-avatars { margin-top: 10px; }
+@media (max-width: 520px) {
+  .welcome-hello { flex-direction: column; text-align: center; }
+}
 .welcome .int-code { max-height: 220px; overflow: auto; }
 
 .card.drag-overlay * { pointer-events: none; }
@@ -4030,5 +4036,35 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 .link-results button:hover,
 .link-results button:focus-visible {
   background: var(--bg-elev-2);
+}
+
+/* ---- A nudge to connect an AI assistant (AiNudge.tsx) ---- */
+.ai-nudge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 8px 10px 8px 6px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+  max-width: 760px;
+}
+.ai-nudge-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+}
+.ai-nudge-close {
+  width: 28px;
+  height: 28px;
+  font-size: 11px;
+}
+@media (max-width: 600px) {
+  .ai-nudge { flex-wrap: wrap; }
+  .ai-nudge-text { flex-basis: calc(100% - 80px); }
 }
 

@@ -1210,16 +1210,7 @@ export function Settings() {
         {current === "time" && <TimeSection />}
         {current === "pomodoro" && <PomodoroSettings />}
         {current === "notifications" && <NotificationsSection />}
-        {current === "clients" && (
-          <>
-            {!perms.hasPro && (
-              <ProGate feature="Clients and rates" raccoon={false}>
-                <p className="muted">Group boards by client, set hourly rates and see what each client owes you.</p>
-              </ProGate>
-            )}
-            <Clients />
-          </>
-        )}
+        {current === "clients" && <Clients />}
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}
         {current === "integrations" && (
