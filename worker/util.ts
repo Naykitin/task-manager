@@ -66,6 +66,8 @@ export function requireString(
 /**
  * D1 surfaces SQLite's constraint errors only as text. `column` ("users.email") narrows
  * it to one constraint, so another unique index in the same batch is not misreported.
+ * This matches a column constraint (`email TEXT UNIQUE`); an expression index such as
+ * lower(email) reports "index '<name>'" instead and would need its own match.
  */
 export function isUniqueViolation(e: unknown, column?: string): boolean {
   if (!(e instanceof Error) || !/UNIQUE constraint failed/i.test(e.message)) return false;

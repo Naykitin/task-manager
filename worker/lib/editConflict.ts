@@ -25,6 +25,7 @@ export interface FieldWrite {
    * Extra WHERE condition added only when this field is written (e.g. "no other client
    * has this name"), so the rule holds in the same statement as the write. When it
    * fails, casUpdate answers { ok: false, conflicts: [] , guard: field }.
+   * `sql` is a literal from the caller, never user input; values go in `binds`.
    */
   guard?: { sql: string; binds: unknown[] };
 }
@@ -98,10 +99,11 @@ export async function casUpdate(env: Env, o: CasOptions): Promise<CasResult> {
     if (res.meta.changes) return { ok: true, wrote: true };
     // A failed guard is not a lost race: retrying would fail the same way.
     for (const w of guards) {
-      const ok = await env.DB.prepare(`SELECT 1 FROM ${o.table} WHERE id = ? AND (${w.guard!.sql})`)
-        .bind(o.id, ...w.guard!.binds)
-        .first();
-      if (!ok) return { ok: false, conflicts: [], current, guard: w.field };
+      const row = await env.DB.prepare(`SELECT (${w.guard!.sql}) AS ok FROM ${o.table} WHERE id = ?`)
+        .bind(...w.guard!.binds, o.id)
+        .first<{ ok: number }>();
+      if (!row) return { ok: true, wrote: false }; // deleted meanwhile: the caller's re-read answers 404
+      if (!row.ok) return { ok: false, conflicts: [], current, guard: w.field };
     }
   }
   return { ok: false, conflicts: [], current: {} };
