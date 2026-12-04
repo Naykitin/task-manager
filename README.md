@@ -408,6 +408,19 @@ npx wrangler secret put SETTINGS_ENCRYPTION_KEY  # lets owners save their own An
 npm run deploy            # vite build && wrangler deploy
 ```
 
+**Rotating `SETTINGS_ENCRYPTION_KEY`** (e.g. after a suspected leak). Saved
+Anthropic keys name the secret they were encrypted with, so keep the old one
+during the switch:
+
+```bash
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY_PREVIOUS  # paste the CURRENT value
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY           # paste a NEW long random string
+```
+
+Each saved key moves to the new secret the next time it is used. After a few
+weeks, `npx wrangler secret delete SETTINGS_ENCRYPTION_KEY_PREVIOUS`; keys not
+used by then stop opening and their owners paste them again in Settings.
+
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
 Open it, register an account, and you're in. Registration is open to anyone with the URL.
 

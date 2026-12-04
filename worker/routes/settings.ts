@@ -1,5 +1,5 @@
 import type { Env } from "../env.ts";
-import { decryptSecret, encryptSecret, encryptionAvailable } from "../lib/secretbox.ts";
+import { encryptSecret, encryptionAvailable, openSecret } from "../lib/secretbox.ts";
 import type { PomodoroSettings } from "../../shared/types.ts";
 import { HttpError, json, readJson } from "../util.ts";
 import type { Identity } from "../auth.ts";
@@ -91,8 +91,17 @@ export async function resolveAnthropicKey(
 ): Promise<{ key: string; source: "user" } | null> {
   const row = await loadRow(env, userId);
   if (!row.anthropic_key_enc) return null;
-  const key = await decryptSecret(env, userId, row.anthropic_key_enc);
-  return key ? { key, source: "user" } : null;
+  const opened = await openSecret(env, userId, row.anthropic_key_enc);
+  if (!opened) return null;
+  if (opened.needsReencrypt) {
+    // Made with the previous key (a rotation is under way): store it with the current one,
+    // only if the row still holds what was just read.
+    const fresh = await encryptSecret(env, userId, opened.plain);
+    await env.DB.prepare("UPDATE user_settings SET anthropic_key_enc = ? WHERE user_id = ? AND anthropic_key_enc = ?")
+      .bind(fresh, userId, row.anthropic_key_enc)
+      .run();
+  }
+  return { key: opened.plain, source: "user" };
 }
 
 /** Upserts one or more columns of the user's settings row. */
