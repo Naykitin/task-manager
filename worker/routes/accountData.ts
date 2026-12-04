@@ -67,7 +67,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
     ),
     tasks: await rows(
       env,
-      `SELECT id, column_id, title, description, position, created_at, updated_at, source, origin_voice_note_id
+      `SELECT id, column_id, title, description, position, created_at, updated_at, source, origin_voice_note_id, assignee_id
          FROM tasks WHERE id IN (${ACCOUNT_TASKS}) ORDER BY column_id, position`,
       a,
     ),

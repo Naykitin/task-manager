@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -22,6 +22,10 @@ import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts
 import { api, ApiError } from "../api.ts";
 import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
 import { PRO_NOTE } from "./ProGate.tsx";
+import { useFeatures } from "../features.ts";
+import { PeopleProvider, type PeopleValue } from "../people.tsx";
+import { useAuth } from "../auth.tsx";
+import type { Person } from "../../shared/types.ts";
 import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
@@ -85,6 +89,16 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [busy, setBusy] = useState(false);
   const perms = usePerms();
   const { canEdit, canDeleteBoard, canVoice, isOwner } = perms;
+  const features = useFeatures();
+  const { user } = useAuth();
+  const [people, setPeople] = useState<Person[]>([]);
+  const [onlyMine, setOnlyMine] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("tm_only_mine") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [activeTask, setActiveTask] = useState<Task | null>(null);
 
   const [modal, setModal] = useState<
@@ -228,6 +242,41 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   }, [loadBoard, setColumns]);
   useLive(syncFromServer);
 
+  // People of the account, for assignees: only while team features are on.
+  const loadPeople = useCallback(async () => {
+    if (!features.team || !currentBoardId) {
+      setPeople([]);
+      return;
+    }
+    try {
+      setPeople((await api.people(currentBoardId)).people);
+    } catch {
+      setPeople([]);
+    }
+  }, [features.team, currentBoardId]);
+  useEffect(() => {
+    void loadPeople();
+  }, [loadPeople, user?.team_size]);
+  useLive(loadPeople);
+
+  const peopleValue: PeopleValue = useMemo(
+    () => ({
+      people,
+      byId: new Map(people.map((p) => [p.id, p])),
+      meId: user?.id ?? null,
+      onlyMine: features.team && onlyMine,
+      assign: async (taskId, personId) => {
+        try {
+          await api.updateTask(taskId, { assignee_id: personId });
+          await reload();
+        } catch (e) {
+          setError(e instanceof Error ? e.message : "Failed to assign");
+        }
+      },
+    }),
+    [people, user?.id, features.team, onlyMine, reload],
+  );
+
   // Initial boards load.
   useEffect(() => {
     let cancelled = false;
@@ -340,15 +389,16 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
 
   // ---- Task CRUD ----
-  async function submitTask(values: { title: string; description: string; steps: string[] }) {
+  async function submitTask(values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) {
     if (!modal) return;
     if (modal.mode === "create") {
-      const { task } = await api.createTask(modal.columnId, values.title, values.description);
+      const { task } = await api.createTask(modal.columnId, values.title, values.description, values.assignee_id);
       if (values.steps.length > 0) await api.addChecklistItems(task.id, values.steps);
     } else {
       await api.updateTask(modal.task.id, {
         title: values.title,
         description: values.description,
+        ...(values.assignee_id !== undefined ? { assignee_id: values.assignee_id } : {}),
       });
     }
     setModal(null);
@@ -717,6 +767,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const boardEmpty = columns.every((c) => c.tasks.length === 0);
 
   return (
+    <PeopleProvider value={peopleValue}>
     <div className="board-wrap">
       <div className="board-head">
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
@@ -731,6 +782,25 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
               <span className="board-client-tag" title={`Client: ${currentClient.name}`}>
                 {currentClient.name}
               </span>
+            )}
+            {features.team && people.length > 1 && (
+              <button
+                type="button"
+                className={`btn sm ghost mine-toggle${onlyMine ? " on" : ""}`}
+                aria-pressed={onlyMine}
+                title="Fade the tasks not assigned to you"
+                onClick={() => {
+                  const next = !onlyMine;
+                  setOnlyMine(next);
+                  try {
+                    localStorage.setItem("tm_only_mine", next ? "1" : "0");
+                  } catch {
+                    // per-device convenience only
+                  }
+                }}
+              >
+                My tasks
+              </button>
             )}
             <span className="board-head-total" title="Total tracked on this board">
               {formatDuration(boardTotal)}
@@ -768,10 +838,16 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                               ? setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency))
                               : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
                         },
-                        {
-                          label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
-                          onSelect: () => void onTogglePrivate(),
-                        },
+                        // Private only means something with other people around; an already
+                        // private board can always be made shared again.
+                        ...(features.team || currentBoard.private === 1
+                          ? [
+                              {
+                                label: currentBoard.private === 1 ? "Make shared again" : "Make private (only me)",
+                                onSelect: () => void onTogglePrivate(),
+                              },
+                            ]
+                          : []),
                       ]
                     : []),
                   ...(canDeleteBoard
@@ -893,6 +969,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           onSubmit={submitTask}
           onChecklistChanged={reload}
           readOnly={!canEdit}
+          people={features.team ? people : []}
           onNavigateToTask={onNavigateToTask}
           onTimeLog={(task) => setHistoryTask(task)}
         />
@@ -981,5 +1058,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         />
       )}
     </div>
+    </PeopleProvider>
   );
 }

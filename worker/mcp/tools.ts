@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Scope } from "../apikeys.ts";
-import { assertColumnVisible, assertTaskVisible } from "../db.ts";
+import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import type { Action } from "../permissions.ts";
 import { visibleBoards } from "../permissions.ts";
@@ -13,6 +13,7 @@ import * as tasks from "../routes/tasks.ts";
 import * as timer from "../routes/timer.ts";
 import * as reports from "../routes/reports.ts";
 import * as timesheet from "../routes/timesheet.ts";
+import { listPeople } from "../lib/assignee.ts";
 
 // ---------------------------------------------------------------------------
 // MCP tools. Each tool declares the scope it needs; tools the caller's key
@@ -146,8 +147,40 @@ async function boardOfColumn(ctx: ToolContext, columnId: string): Promise<string
 
 const str = (description: string) => ({ type: "string", description });
 
+/**
+ * A person by "me" or email, within the caller's account only (another
+ * account's email is "no one"). "" or "none" = nobody (unassign).
+ */
+async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null> {
+  if (ref === null || ref === "" || ref === "none") return null;
+  const v = requireString(ref, "assignee", { max: 200 }).toLowerCase();
+  if (v === "me") return ctx.actorId;
+  const row = await ctx.env.DB.prepare(
+    "SELECT id FROM users WHERE lower(email) = ?1 AND (id = ?2 OR account_id = ?2)",
+  )
+    .bind(v, ctx.who.accountId)
+    .first<{ id: string }>();
+  if (!row) throw new HttpError(400, `No one with the email "${v}" in this account (see list_people)`);
+  return row.id;
+}
+
+const ASSIGNEE = str('Assignee: "me", the email of someone in the account (see list_people), or "" to unassign');
+
 export const TOOLS: Tool[] = [
   // ------------------------------- read --------------------------------
+  {
+    name: "list_people",
+    description:
+      "List the people in this account (owner, members, viewers) with their emails, to assign tasks. With board_id, says who may be assigned on that board.",
+    scope: "read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: { board_id: str("Optional board id") } },
+    async handler(a, { who, env }) {
+      const boardId = optString(a.board_id) ?? null;
+      if (boardId) await assertBoardVisible(env, who, boardId);
+      return { people: await listPeople(env, who, boardId), you: who.actorId };
+    },
+  },
   {
     name: "list_boards",
     description:
@@ -253,21 +286,26 @@ export const TOOLS: Tool[] = [
   {
     name: "search_tasks",
     description:
-      "Search tasks by text in title or description across all boards (or one board). Returns board/column context for each match.",
+      "Search tasks by text in title or description across all boards (or one board), and/or by assignee (\"me\" lists your tasks). Returns board/column context for each match.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
-        query: str("Text to look for"),
+        query: str("Text to look for (optional when assignee is given)"),
+        assignee: str('Optional: "me", "none" (unassigned) or the email of someone in the account'),
         board_id: str("Optional: restrict to one board"),
         limit: { type: "integer", description: "Max results (default 25, max 100)" },
       },
-      required: ["query"],
     },
-    async handler(a, { who, env }) {
+    async handler(a, ctx) {
+      const { who, env } = ctx;
       const url = new URL("https://internal.invalid/api/tasks/search");
-      url.searchParams.set("q", requireString(a.query, "query"));
+      if (a.query !== undefined && a.query !== "") url.searchParams.set("q", requireString(a.query, "query"));
+      if (a.assignee !== undefined) {
+        const id = a.assignee === "none" ? "none" : await personRef(ctx, a.assignee);
+        url.searchParams.set("assignee", id ?? "none");
+      }
       const board = optString(a.board_id);
       if (board) url.searchParams.set("board_id", board);
       if (typeof a.limit === "number") url.searchParams.set("limit", String(a.limit));
@@ -518,6 +556,7 @@ export const TOOLS: Tool[] = [
         description: str("Optional details"),
         board_id: str("Board id; needed when column is a name or omitted"),
         column: str("Column name (e.g. 'To Do') or column id"),
+        assignee: ASSIGNEE,
       },
       required: ["title"],
     },
@@ -529,6 +568,7 @@ export const TOOLS: Tool[] = [
             column_id: columnId,
             title: a.title,
             description: a.description,
+            ...(a.assignee !== undefined ? { assignee_id: await personRef(ctx, a.assignee) } : {}),
           }),
           ctx.who,
           ctx.env,
@@ -623,7 +663,8 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "update_task",
-    description: "Change a task's title and/or description. Pass an empty description to clear it.",
+    description:
+      "Change a task's title, description and/or assignee. Pass an empty description to clear it, an empty assignee to unassign.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -632,13 +673,16 @@ export const TOOLS: Tool[] = [
         task_id: str("Task id"),
         title: str("New title"),
         description: str("New description"),
+        assignee: ASSIGNEE,
       },
       required: ["task_id"],
     },
-    async handler(a, { env, actorId, who }) {
+    async handler(a, ctx) {
+      const { env, actorId, who } = ctx;
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
+      if (a.assignee !== undefined) body.assignee_id = await personRef(ctx, a.assignee);
       return unwrap(
         await tasks.updateTask(
           syntheticReq("PATCH", body),

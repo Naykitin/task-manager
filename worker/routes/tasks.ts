@@ -19,6 +19,7 @@ import {
   requireString,
 } from "../util.ts";
 import { listItems } from "./checklist.ts";
+import { assigneeColumn, boardOfColumn, boardOfTask, checkAssignee } from "../lib/assignee.ts";
 
 /**
  * Builds (without executing) the INSERT statement for a new task row.
@@ -65,6 +66,7 @@ export async function createTask(
     column_id?: string;
     title?: string;
     description?: string;
+    assignee_id?: string | null;
   }>(req);
   const columnId = requireString(body.column_id, "column_id");
   const title = requireString(body.title, "title", { max: 500 });
@@ -72,6 +74,8 @@ export async function createTask(
     typeof body.description === "string" ? body.description.trim() : null;
 
   await assertColumnVisible(env, who, columnId);
+  const assignee =
+    body.assignee_id === undefined ? null : await checkAssignee(env, who, body.assignee_id, await boardOfColumn(env, columnId));
 
   const posRow = await env.DB.prepare(
     "SELECT COALESCE(MAX(position), -1) + 1 AS pos FROM tasks WHERE column_id = ?",
@@ -89,6 +93,9 @@ export async function createTask(
     source: "manual",
     originVoiceNoteId: null,
   }).run();
+  if (assignee) {
+    await env.DB.prepare("UPDATE tasks SET assignee_id = ? WHERE id = ?").bind(assignee, id).run();
+  }
 
   const task = await loadTask(env, id, actorId, who);
   return json({ task }, { status: 201 });
@@ -103,7 +110,7 @@ export async function updateTask(
 ): Promise<Response> {
   requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
-  const body = await readJson<{ title?: string; description?: string }>(req);
+  const body = await readJson<{ title?: string; description?: string; assignee_id?: string | null }>(req);
 
   const sets: string[] = [];
   const binds: unknown[] = [];
@@ -118,6 +125,10 @@ export async function updateTask(
         ? body.description.trim()
         : null,
     );
+  }
+  if (body.assignee_id !== undefined) {
+    sets.push("assignee_id = ?");
+    binds.push(await checkAssignee(env, who, body.assignee_id, await boardOfTask(env, taskId)));
   }
   if (sets.length === 0) throw new HttpError(400, "Nothing to update");
 
@@ -142,7 +153,12 @@ export async function searchTasks(
   env: Env,
 ): Promise<Response> {
   const q = (url.searchParams.get("q") ?? "").trim();
-  if (!q) throw new HttpError(400, "q is required");
+  // assignee=me | none | <user id>: tasks assigned to someone (q may then be empty).
+  const assigneeParam = url.searchParams.get("assignee");
+  if (assigneeParam !== null && assigneeParam.length > 100) throw new HttpError(400, "assignee is too long");
+  // Viewers do not see assignments, so they cannot filter by them either.
+  if (assigneeParam && who.role === "viewer") throw new HttpError(403, "You do not have permission to do this");
+  if (!q && !assigneeParam) throw new HttpError(400, "q or assignee is required");
   if (q.length > 200) throw new HttpError(400, "q is too long (max 200)");
   const boardId = url.searchParams.get("board_id");
   const limit = Math.min(
@@ -153,6 +169,13 @@ export async function searchTasks(
 
   const vis = visibleBoards(who, "b");
   const binds: unknown[] = [...vis.binds, like, like];
+  let assigneeFilter = "";
+  if (assigneeParam === "none") assigneeFilter = "AND t.assignee_id IS NULL";
+  else if (assigneeParam) {
+    // Only ids of this account can match: tasks are already limited to its boards.
+    assigneeFilter = "AND t.assignee_id = ?";
+    binds.push(assigneeParam === "me" ? who.actorId : assigneeParam);
+  }
   let boardFilter = "";
   if (boardId) {
     boardFilter = "AND b.id = ?";
@@ -161,7 +184,7 @@ export async function searchTasks(
   binds.push(limit);
 
   const { results } = await env.DB.prepare(
-    `SELECT t.id, t.title, t.description, t.updated_at,
+    `SELECT t.id, t.title, t.description, t.updated_at, ${assigneeColumn(who)},
             c.id AS column_id, c.name AS column_name,
             b.id AS board_id, b.name AS board_name
        FROM tasks t
@@ -169,6 +192,7 @@ export async function searchTasks(
        JOIN boards b ON b.id = c.board_id
       WHERE ${vis.sql}
         AND (t.title LIKE ? ESCAPE '\\' OR COALESCE(t.description, '') LIKE ? ESCAPE '\\')
+        ${assigneeFilter}
         ${boardFilter}
       ORDER BY t.updated_at DESC
       LIMIT ?`,
@@ -403,7 +427,7 @@ export async function loadTask(
 ): Promise<Task> {
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
-            t.created_at, t.updated_at, t.source, t.origin_voice_note_id,
+            t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds
        FROM tasks t
        LEFT JOIN time_entries te

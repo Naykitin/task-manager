@@ -83,6 +83,8 @@ const crossAccount: ToolProbe[] = [
   ["get_timesheet of A's client", "get_timesheet", () => ({ start: "2026-01-01", end: "2026-12-31", client: A.clientId })],
   ["get_report of A's client", "get_report", () => ({ start: "2026-01-01", end: "2026-12-31", client: A.clientId })],
   ["budget on A's board", "update_board", () => ({ board_id: A.boardId, budget: { kind: "hours", hours: 1 } })],
+  ["list_people of A's board", "list_people", () => ({ board_id: A.boardId })],
+  ["assign A's task", "update_task", () => ({ task_id: A.taskId, assignee: "me" })],
 ];
 
 describe("MCP: another account's resources are not found", () => {
@@ -111,11 +113,19 @@ describe("MCP: another account's resources are not found", () => {
     ["get_timesheet", { start: "2026-01-01", end: "2026-12-31" }],
     ["get_report", { start: "2026-01-01", end: "2026-12-31" }],
     ["search_tasks", { query: "Task" }],
+    ["list_people", {}],
+    ["search_tasks", { assignee: "me" }],
   ] as const)("%s shows only own data", async (tool, args) => {
     const r = await callTool(keyB, tool, { ...args });
     expect(r.isError, r.text).toBe(false);
     expect(r.text).not.toContain(A.marker);
     expect(r.text).not.toContain(A.owner.id);
+  });
+
+  it("another account's email is no one to assign to", async () => {
+    const r = await callTool(keyB, "update_task", { task_id: B.taskId, assignee: A.owner.email });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/No one with the email/);
   });
 
   it("search_tasks for another account's marker finds nothing", async () => {

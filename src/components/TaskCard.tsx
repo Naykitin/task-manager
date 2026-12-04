@@ -6,6 +6,7 @@ import { formatClock, formatDuration } from "../format.ts";
 import { IconChecklist, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
+import { Avatar, usePeople } from "../people.tsx";
 
 interface Props {
   task: Task;
@@ -38,18 +39,21 @@ export function TaskCard(props: Props) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: task.id, disabled: !canEdit });
   const running = task.running_entry != null;
+  const { onlyMine, meId, people } = usePeople();
+  const faded = onlyMine && people.length > 0 && task.assignee_id !== meId;
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    opacity: isDragging ? 0.4 : 1,
+    // Only while dragging, so the "My tasks" fade (a class) is not overridden.
+    ...(isDragging ? { opacity: 0.4 } : {}),
   };
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className={`${running ? "card running" : "card"}`}
+      className={`${running ? "card running" : "card"}${faded ? " not-mine" : ""}`}
     >
       <TaskCardContent
         {...props}
@@ -88,6 +92,10 @@ export function TaskCardContent({
 }: Props & { handle?: ReactNode }) {
   const [stepsOpen, setStepsOpen] = useState(false);
   const { canEdit, canTrack } = usePerms();
+  const { byId, meId, assign } = usePeople();
+  // Team features off: byId is empty, so no initials and no assign items.
+  const assignee = task.assignee_id ? byId.get(task.assignee_id) : undefined;
+  const me = meId ? byId.get(meId) : undefined;
   const running = task.running_entry != null;
   const liveExtra = running
     ? Math.max(0, Math.floor((nowMs - new Date(task.running_entry!.started_at).getTime()) / 1000))
@@ -99,6 +107,12 @@ export function TaskCardContent({
     { label: "Time log", onSelect: () => onHistory(task) },
     ...(canTrack && pomodoroEnabled && !running
       ? [{ label: "Start Pomodoro", onSelect: () => onPomodoro(task), disabled: busy }]
+      : []),
+    ...(canEdit && me?.assignable && task.assignee_id !== meId
+      ? [{ label: "Assign to me", onSelect: () => void assign(task.id, meId) }]
+      : []),
+    ...(canEdit && assignee
+      ? [{ label: "Unassign", onSelect: () => void assign(task.id, null) }]
       : []),
     ...(canEdit
       ? [
@@ -186,6 +200,11 @@ export function TaskCardContent({
         {(task.pomodoro_count ?? 0) > 0 && (
           <span className="pomo-count" title="Completed Pomodoro focus intervals">
             🍅 {task.pomodoro_count}
+          </span>
+        )}
+        {assignee && (
+          <span className="card-assignee">
+            <Avatar person={assignee} />
           </span>
         )}
       </div>

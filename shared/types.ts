@@ -17,6 +17,8 @@ export interface User {
   can_see_money: boolean;
   /** The account's plan (worker/plan.ts). Members and viewers use the owner's. */
   plan: "free" | "pro" | "team";
+  /** Logins in the account, the owner included (1 = working alone). Shows team features (src/features.ts). */
+  team_size: number;
   /** Viewers only: all boards or just the selected clients'. */
   viewer_scope?: "all" | "selected";
   /** Members and viewers with scope "selected": the client ids they may see. */
@@ -151,6 +153,8 @@ export interface Task {
   updated_at: string;
   source: "manual" | "ai_voice";
   origin_voice_note_id: string | null;
+  /** Owner or member the task is assigned to (GET /api/account/people), or null. */
+  assignee_id: string | null;
   // Aggregates joined in by the board/task endpoints:
   total_seconds: number; // sum of completed time entries
   running_entry: TimeEntry | null; // the active (unstopped) entry, if any
@@ -373,4 +377,13 @@ export interface PomodoroSession {
   duration_seconds: number;
   /** Focus intervals completed in this session. */
   cycle: number;
+}
+
+/** Someone in the account (GET /api/account/people), for assignees and card initials. */
+export interface Person {
+  id: string;
+  email: string;
+  role: "owner" | "member" | "viewer";
+  /** With ?board_id=: may be assigned tasks on that board. */
+  assignable?: boolean;
 }
