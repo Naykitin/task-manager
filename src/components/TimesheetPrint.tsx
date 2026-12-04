@@ -64,6 +64,7 @@ export function TimesheetPrint({
               <th>Date</th>
               <th>Client</th>
               <th>Task</th>
+              <th className="num">Time</th>
               <th className="num">Hours</th>
             </tr>
           </thead>
@@ -77,6 +78,7 @@ export function TimesheetPrint({
                     {t.task_title}
                     <span className="print-board"> · {t.board_name}</span>
                   </td>
+                  <td className="num">{formatDuration(t.duration_seconds)}</td>
                   <td className="num">{formatHours(t.duration_seconds)}</td>
                 </tr>
               )),

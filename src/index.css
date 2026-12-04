@@ -1576,8 +1576,9 @@ select {
   display: none;
 }
 @media print {
+  /* No page margin = no browser header/footer (date, title, address); the sheet pads itself. */
   @page {
-    margin: 16mm;
+    margin: 0;
   }
   body * {
     visibility: hidden;
@@ -1590,6 +1591,8 @@ select {
     display: block;
     position: absolute;
     inset: 0 0 auto 0;
+    box-sizing: border-box;
+    padding: 16mm;
     color: #000;
     background: #fff;
     font: 11px/1.4 system-ui, sans-serif;
@@ -1620,6 +1623,8 @@ select {
   .print-table .num {
     text-align: right;
     white-space: nowrap;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
   }
   .print-table tr {
     break-inside: avoid;
