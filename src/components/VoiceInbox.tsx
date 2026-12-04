@@ -105,17 +105,41 @@ interface Props {
   onApplied?: (tasks: Task[]) => void;
 }
 
+/**
+ * What is on screen, per board, for this page load: closing the window by
+ * accident must not throw away a note or the proposals Claude made for it.
+ * Memory only (task text never goes to browser storage); cleared on apply or
+ * discard.
+ */
+interface Draft {
+  transcript: string;
+  board: BoardDetail | null;
+  noteId: string | null;
+  items: ReviewItem[] | null;
+  openQuestions: { question: string; context: string }[];
+}
+const drafts = new Map<string, Draft>();
+
 export function VoiceInbox({ boardId, onApplied }: Props) {
-  const [transcript, setTranscript] = useState("");
+  const saved = drafts.get(boardId);
+  const [transcript, setTranscript] = useState(saved?.transcript ?? "");
   const [structuring, setStructuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [board, setBoard] = useState<BoardDetail | null>(null);
-  const [noteId, setNoteId] = useState<string | null>(null);
-  const [items, setItems] = useState<ReviewItem[] | null>(null);
+  const [board, setBoard] = useState<BoardDetail | null>(saved?.board ?? null);
+  const [noteId, setNoteId] = useState<string | null>(saved?.noteId ?? null);
+  const [items, setItems] = useState<ReviewItem[] | null>(saved?.items ?? null);
   const [openQuestions, setOpenQuestions] = useState<
     { question: string; context: string }[]
-  >([]);
+  >(saved?.openQuestions ?? []);
+
+  useEffect(() => {
+    if (transcript.trim() || items || openQuestions.length > 0) {
+      drafts.set(boardId, { transcript, board, noteId, items, openQuestions });
+    } else {
+      drafts.delete(boardId);
+    }
+  }, [boardId, transcript, board, noteId, items, openQuestions]);
 
   const [applying, setApplying] = useState(false);
   const [appliedTasks, setAppliedTasks] = useState<Task[] | null>(null);

@@ -3598,10 +3598,15 @@ select {
 .card.not-mine:focus-within {
   opacity: 0.85;
 }
-.mine-toggle.on {
+/* On stays solid on hover too (.btn.ghost:hover would turn it light under light text). */
+.btn.mine-toggle.on,
+.btn.mine-toggle.on:hover {
   background: var(--solid);
   border-color: var(--solid);
   color: var(--solid-text);
+}
+.btn.mine-toggle.on:hover {
+  filter: brightness(1.08);
 }
 @media (prefers-reduced-motion: reduce) {
   .card.not-mine { transition: none; }
