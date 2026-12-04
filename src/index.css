@@ -2658,6 +2658,15 @@ input[type="datetime-local"] {
 :root[data-skin="glass"] .column-body.over {
   background: rgba(255, 255, 255, 0.1);
 }
+/* Light glass: white borders vanish on the white Pomodoro bar; give its plain
+   buttons (Pause, Skip) a faint ink tint so they read as buttons. */
+:root[data-skin="glass"][data-theme="light"] .pomo-actions .btn:not(.primary, .danger) {
+  background: rgba(26, 29, 36, 0.06);
+  border-color: rgba(26, 29, 36, 0.12);
+}
+:root[data-skin="glass"][data-theme="light"] .pomo-actions .btn:not(.primary, .danger):hover {
+  background: rgba(26, 29, 36, 0.1);
+}
 :root[data-skin="glass"] .btn {
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
