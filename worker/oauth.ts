@@ -247,25 +247,32 @@ async function loadClient(env: Env, clientId: string | null | undefined): Promis
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-function html(status: number, title: string, body: string, extra: Record<string, string> = {}): Response {
-  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>
-:root{color-scheme:light dark}
+/**
+ * The consent and error pages' only stylesheet. Their CSP allows exactly this text by
+ * hash (no inline styles otherwise); test/oauth-clients.test.ts recomputes the hash, so
+ * an edit here without a new CONSENT_STYLE_HASH fails the tests.
+ */
+export const CONSENT_STYLE = `:root{color-scheme:light dark}
 body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:8vh auto;padding:0 1.25rem}
 h1{font-size:1.3rem}.box{border:1px solid #8884;border-radius:10px;padding:1rem 1.1rem;margin:1rem 0}
 label{display:block;margin:.6rem 0 .2rem}input[type=email],input[type=password]{width:100%;padding:.55rem;box-sizing:border-box}
 .scope{display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0}.muted{opacity:.7;font-size:.9rem}
 .err{color:#c0392b}.row{display:flex;gap:.6rem;margin-top:1rem}button{padding:.6rem 1.1rem;font-size:1rem;cursor:pointer}
 button.primary{font-weight:600}code{word-break:break-all}.cf-turnstile{margin-top:.8rem}
-</style></head><body>${body}</body></html>`;
+`;
+export const CONSENT_STYLE_HASH = "sha256-RJZUAPy58hGlPd/hNBcqEgzwvdYkzJX5ztVkXdWhypo=";
+
+function html(status: number, title: string, body: string, extra: Record<string, string> = {}): Response {
+  const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<style>${CONSENT_STYLE}</style></head><body>${body}</body></html>`;
   return new Response(page, {
     status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "x-frame-options": "DENY",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+      "content-security-policy": `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'; frame-ancestors 'none'`,
       // NOT "no-referrer": with it a browser sends `Origin: null` on the consent form's POST
       // (Fetch spec), and authorizePost would refuse every real user as cross-origin.
       // "same-origin" still sends no Referer to other sites (the redirect target, Turnstile).
@@ -400,7 +407,7 @@ ${error ? `<p class="err">${esc(error)}</p>` : ""}
     }`,
     turnstile
       ? {
-          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}; frame-ancestors 'none'`,
+          "content-security-policy": `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}; frame-ancestors 'none'`,
         }
       : {},
   );
