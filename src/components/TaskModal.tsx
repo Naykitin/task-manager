@@ -26,7 +26,7 @@ export interface TaskFormValues {
 type TaskBase = { title: string; description: string | null; assignee_id: string | null };
 const baseOf = (t: Task): TaskBase => ({ title: t.title, description: t.description, assignee_id: t.assignee_id });
 
-const FIELD_LABEL: Record<EditConflict["fields"][number], string> = {
+const FIELD_LABEL: Record<string, string> = {
   title: "title",
   description: "description",
   assignee_id: "assignee",
@@ -107,9 +107,27 @@ export function TaskModal({
       void persist(next, () => api.updateChecklistItem(id, { done }));
     },
     onRename: (id: string, text: string) => {
+      const from = steps.find((s) => s.id === id)?.text ?? "";
       const next = steps.map((s) => (s.id === id ? { ...s, text } : s));
       if (!taskId) return setSteps(next);
-      void persist(next, () => api.updateChecklistItem(id, { text }));
+      setSteps(next);
+      api
+        .updateChecklistItem(id, { text, base: { text: from } })
+        .then(() => onChecklistChanged?.())
+        .catch((err) => {
+          const conflict = editConflictOf(err);
+          const now = conflict?.item;
+          // Renamed meanwhile: show their text; renaming again replaces it.
+          setSteps((cur) => cur.map((s) => (s.id === id ? { ...s, text: now ? now.text : from } : s)));
+          setError(
+            now
+              ? `Someone renamed this step to "${now.text}" meanwhile. Rename it again to use your text.`
+              : err instanceof Error
+                ? err.message
+                : "Failed to save step",
+          );
+          if (now) onChecklistChanged?.();
+        });
     },
     onDelete: (id: string) => {
       const next = steps.filter((s) => s.id !== id);
@@ -288,7 +306,7 @@ export function TaskModal({
               {conflict.updated_by_you
                 ? "You changed this task elsewhere (another tab or an AI assistant) while editing it here"
                 : `${conflictAuthor ? personLabel(conflictAuthor) : "Someone else"} changed this task while you were editing it`}
-              {conflict.fields.length > 0 ? ` (${conflict.fields.map((f) => FIELD_LABEL[f]).join(", ")})` : ""}. Saving
+              {conflict.fields.length > 0 ? ` (${conflict.fields.map((f) => FIELD_LABEL[f] ?? f).join(", ")})` : ""}. Saving
               now would overwrite that change.
             </p>
             <div className="edit-conflict-actions">

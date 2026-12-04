@@ -7,6 +7,7 @@ import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 interface ClientRow {
   id: string;
@@ -142,51 +143,70 @@ export async function updateClient(
   // Editing an existing client (its rate included) works on every plan.
   await assertClientVisible(env, who, clientId);
   const body = await readJson<Record<string, unknown>>(req);
-  const sets: string[] = [];
-  const binds: unknown[] = [];
+  const base = baseOf(body);
+  // The editor's starting value of a field, in stored form (same parser as the new
+  // value); an unparsable base means "no check" rather than an error.
+  const baseFor = (field: string, parse: (v: unknown) => readonly unknown[]) => {
+    if (!base || !(field in base)) return undefined;
+    try {
+      return parse(base[field]);
+    } catch {
+      return undefined;
+    }
+  };
+  const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
     const name = requireString(body.name, "name", { max: 100 });
-    const dup = await env.DB.prepare(
-      "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?) AND id <> ?",
-    )
-      .bind(userId, name, clientId)
-      .first();
-    if (dup) throw new HttpError(409, "A client with this name already exists");
-    sets.push("name = ?");
-    binds.push(name);
+    const nameBase = baseFor("name", (v) => [requireString(v, "name")]);
+    // An unchanged name (equal to the form's base) is not written: no duplicate check.
+    if (nameBase?.[0] !== name) {
+      const dup = await env.DB.prepare(
+        "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?) AND id <> ?",
+      )
+        .bind(userId, name, clientId)
+        .first();
+      if (dup) throw new HttpError(409, "A client with this name already exists");
+    }
+    writes.push({ field: "name", cols: ["name"], values: [name], base: nameBase });
   }
   if (body.color !== undefined) {
-    sets.push("color = ?");
-    binds.push(parseColor(body.color));
+    writes.push({ field: "color", cols: ["color"], values: [parseColor(body.color)], base: baseFor("color", (v) => [parseColor(v)]) });
   }
   if (body.is_personal !== undefined) {
-    sets.push("is_personal = ?");
-    binds.push(body.is_personal === true ? 1 : 0);
+    const bit = (v: unknown) => [v === true ? 1 : 0];
+    writes.push({ field: "is_personal", cols: ["is_personal"], values: bit(body.is_personal), base: baseFor("is_personal", bit) });
   }
   if (body.rate_minor !== undefined) {
-    sets.push("rate_minor = ?");
-    binds.push(parseRate(body.rate_minor));
+    writes.push({ field: "rate_minor", cols: ["rate_minor"], values: [parseRate(body.rate_minor)], base: baseFor("rate_minor", (v) => [parseRate(v)]) });
   }
   if (body.currency !== undefined) {
-    sets.push("currency = ?");
-    binds.push(parseCurrency(body.currency));
+    writes.push({ field: "currency", cols: ["currency"], values: [parseCurrency(body.currency)], base: baseFor("currency", (v) => [parseCurrency(v)]) });
   }
   if (body.archived !== undefined) {
-    sets.push("archived_at = ?");
-    binds.push(body.archived === true ? new Date().toISOString() : null);
+    // An action (Archive / Restore), not a form field: no base.
+    writes.push({ field: "archived", cols: ["archived_at"], values: [body.archived === true ? new Date().toISOString() : null] });
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
     if (body.budget !== null) requirePlan(who, "budgets");
-    const [kind, amount, period] = parseBudget(body.budget);
-    sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
-    binds.push(kind, amount, period);
+    writes.push({
+      field: "budget",
+      cols: ["budget_kind", "budget_amount", "budget_period"],
+      values: parseBudget(body.budget),
+      base: baseFor("budget", parseBudget),
+    });
   }
-  if (sets.length === 0) throw new HttpError(400, "Nothing to update");
-  binds.push(clientId);
-  await env.DB.prepare(`UPDATE clients SET ${sets.join(", ")} WHERE id = ?`)
-    .bind(...binds)
-    .run();
+  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
+  const r = await casUpdate(env, {
+    table: "clients",
+    id: clientId,
+    writes,
+    force: body.force === true,
+    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+  });
+  if (!r.ok) {
+    return json(conflictBody(r.conflicts, { client: await getOne(env, who, clientId) }), { status: 409 });
+  }
   return json({ client: await getOne(env, who, clientId) });
 }
 
