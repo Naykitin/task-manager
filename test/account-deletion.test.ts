@@ -38,6 +38,7 @@ const KNOWN_TABLES = [
   "oauth_clients",
   "oauth_codes",
   "oauth_tokens",
+  "plan_grants",
   "pomodoro_done",
   "pomodoro_sessions",
   "task_checklist_items",

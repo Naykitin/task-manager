@@ -491,12 +491,22 @@ npm run admin -- find someone@example.com --prod    # ids, dates, counts; never 
 npm run admin -- stats --prod                        # accounts, new/active, deletions, weekly sign-ups
 npm run admin -- delete someone@example.com --prod   # deletion on request (asks to type the email)
 npm run admin -- log --prod                          # last operator actions
+npm run admin -- grant someone@example.com pro --forever --reason owner --prod
+                                                     # give an account Pro (or team); or --until 2027-06-01
+npm run admin -- revoke someone@example.com --prod   # end the account's grants now
+npm run admin -- plans --prod                        # accounts per plan (counts only)
 ```
 
 `--local` and `--staging` work the same. `delete` runs the app's own deletion
 code (an owner's whole account, or one member/viewer login), recorded as SQL;
-`test/admin.test.ts` checks it does exactly what the app does. Each `find` and
-`delete` is written to `admin_audit` (ids only). Needs Node 24+.
+`test/admin.test.ts` checks it does exactly what the app does. Each `find`,
+`delete`, `grant` and `revoke` is written to `admin_audit` (ids only).
+
+**Plans.** An account is on Free unless it has an active row in `plan_grants`
+(written only by `grant`; a payment provider will add its own table later).
+Free: one board, no clients, members, reports or budgets, and AI assistants /
+API keys can only read. What each plan allows is in `worker/plan.ts`; losing a
+plan never deletes data. Needs Node 24+.
 
 ## Bot check (optional)
 

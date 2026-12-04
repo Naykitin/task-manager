@@ -4,6 +4,7 @@ import type { Identity } from "../auth.ts";
 import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { isNarrowed, redactMoney, visibleBoards } from "../permissions.ts";
+import { requirePlan } from "../plan.ts";
 import { Money, periodWindow } from "./timesheet.ts";
 
 // GET /api/reports?start=&end=&tzOffset=&client_id= (client_id: an id, or "none").
@@ -45,6 +46,7 @@ const RATE_SQL = `COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
                  WHEN cl.rate_minor IS NOT NULL THEN cl.currency END AS currency`;
 
 export async function computeReport(url: URL, who: Identity, env: Env): Promise<ReportResponse> {
+  requirePlan(who, "reports");
   await autoStopExpired(env, who.actorId);
   const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
   const vis = visibleBoards(who, "b");

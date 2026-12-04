@@ -7,6 +7,11 @@
 //   delete <email>   delete on request: an owner's whole account, or one
 //                    member/viewer login; runs the app's own deletion code
 //   log              the last operator actions
+//   grant <email> <pro|team> --forever | --until YYYY-MM-DD [--reason R]
+//                    give the email's account a plan; R is one of owner,
+//                    tester (default), promo, referral, early_user, support
+//   revoke <email>   end every active grant of the email's account now
+//   plans            accounts per current plan (counts only)
 //
 // Runs `wrangler d1 execute` with your own Cloudflare login, so nothing here is
 // reachable from the internet. Every find and delete is written to admin_audit
@@ -22,9 +27,17 @@ import {
   auditSql,
   deletionStatements,
   findSql,
+  GRANT_PLANS,
+  GRANT_REASONS,
+  grantSql,
+  planCountsSql,
   renderAll,
+  revokeSql,
   statsSql,
+  untilToIso,
   weeklySql,
+  type GrantPlan,
+  type GrantReason,
 } from "./queries.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -40,7 +53,12 @@ const TARGETS: Record<Target, string[]> = {
 
 function usage(msg?: string): never {
   if (msg) console.error(`Error: ${msg}\n`);
-  console.error(`Usage: npm run admin -- <find <email> | stats | delete <email> | log> --local | --staging | --prod`);
+  console.error(
+    `Usage: npm run admin -- <command> --local | --staging | --prod
+  find <email> | stats | delete <email> | log
+  grant <email> <pro|team> --forever | --until YYYY-MM-DD [--reason owner|tester|promo|referral|early_user|support]
+  revoke <email> | plans`,
+  );
   process.exit(2);
   throw new Error("unreachable");
 }
@@ -89,11 +107,24 @@ function printFound(f: Found): void {
 
 async function main(): Promise<void> {
   const args: string[] = process.argv.slice(2);
-  const flags = args.filter((a) => a.startsWith("--"));
-  const [command, value] = args.filter((a) => !a.startsWith("--"));
+  // Options with a value: --until <date>, --reason <reason>.
+  const WITH_VALUE = new Set(["--until", "--reason"]);
+  const flags: string[] = [];
+  const opts: Record<string, string> = {};
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (WITH_VALUE.has(a)) {
+      const v = args[++i];
+      if (!v || v.startsWith("--")) usage(`${a} needs a value`);
+      opts[a] = v;
+    } else if (a.startsWith("--")) flags.push(a);
+    else positional.push(a);
+  }
+  const [command, value, extra] = positional;
   const targets = (["local", "staging", "prod"] as const).filter((t) => flags.includes(`--${t}`));
   if (targets.length !== 1) usage("choose exactly one of --local, --staging, --prod");
-  const unknown = flags.filter((f) => !["--local", "--staging", "--prod"].includes(f));
+  const unknown = flags.filter((f) => !["--local", "--staging", "--prod", "--forever"].includes(f));
   if (unknown.length) usage(`unknown option ${unknown[0]}`);
   const target = targets[0];
   console.error(`[${target}]`);
@@ -146,6 +177,58 @@ async function main(): Promise<void> {
       d1(target, [...statements, auditSql(kind, f.id, `on request`)].join(";\n") + ";");
       const left = findOne(target, f.email);
       console.log(left ? "Something is left; run the command again." : "Deleted.");
+      return;
+    }
+
+    case "grant": {
+      if (!value) usage("grant needs an email");
+      const plan = extra as GrantPlan;
+      if (!GRANT_PLANS.includes(plan)) usage(`grant needs a plan: ${GRANT_PLANS.join(" or ")}`);
+      const reason = (opts["--reason"] ?? "tester") as GrantReason;
+      if (!GRANT_REASONS.includes(reason)) usage(`--reason is one of ${GRANT_REASONS.join(", ")}`);
+      const forever = flags.includes("--forever");
+      if (forever === ("--until" in opts)) usage("say how long: --forever or --until YYYY-MM-DD");
+      const expiresAt = forever ? null : untilToIso(opts["--until"]);
+      const f = findOne(target, value);
+      if (!f) {
+        console.log("No login with that email.");
+        return;
+      }
+      if (f.account_id !== null) {
+        console.log(`That is a ${f.role} login; plans belong to the account. Grant to the owner (account ${f.account_id}).`);
+        return;
+      }
+      d1(target, `${grantSql(f.id, plan, reason, expiresAt)};
+${auditSql("grant", f.id, `${plan} ${reason} until ${expiresAt ?? "forever"}`)};`);
+      const after = findOne(target, value);
+      console.log(`Granted. The account's plan is now ${after?.plan ?? "?"} (${after?.grants ?? "no grants"}).`);
+      return;
+    }
+
+    case "revoke": {
+      if (!value) usage("revoke needs an email");
+      const f = findOne(target, value);
+      if (!f) {
+        console.log("No login with that email.");
+        return;
+      }
+      if (f.account_id !== null) {
+        console.log(`That is a ${f.role} login; plans belong to the account (owner ${f.account_id}).`);
+        return;
+      }
+      if (target === "prod" && !(await confirm(`End every active grant of ${f.email} on PRODUCTION? Type the email: `, f.email))) {
+        console.log("Cancelled.");
+        return;
+      }
+      d1(target, `${revokeSql(f.id)};
+${auditSql("revoke", f.id)};`);
+      console.log(`Revoked. The account's plan is now ${findOne(target, value)?.plan ?? "?"}.`);
+      return;
+    }
+
+    case "plans": {
+      const [rows] = d1(target, planCountsSql());
+      for (const r of rows) console.log(`  ${String(r.plan).padEnd(8)} ${r.accounts}`);
       return;
     }
 

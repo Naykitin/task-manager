@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import { buildInsertTaskStmt } from "./tasks.ts";
 import type { Identity } from "../auth.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { FREE_BOARD_LIMIT, hasFeature } from "../plan.ts";
 import { HttpError, json, newId, readJson } from "../util.ts";
 
 // ---------------------------------------------------------------------------
@@ -312,6 +313,11 @@ export async function importTimeEntriesCsv(
   // ---- plan ----
   const stmts: D1PreparedStatement[] = [];
   let createdBoards = 0;
+  // Free keeps to FREE_BOARD_LIMIT boards: lines for a new board are skipped.
+  const boardRoom = hasFeature(who, "boards")
+    ? Infinity
+    : FREE_BOARD_LIMIT -
+      ((await env.DB.prepare("SELECT COUNT(*) AS n FROM boards WHERE user_id = ?").bind(userId).first<{ n: number }>())?.n ?? 0);
   let createdTasks = 0;
   let imported = 0;
   let duplicates = 0;
@@ -320,6 +326,10 @@ export async function importTimeEntriesCsv(
     let boardId = boardByName.get(norm(e.board));
     if (!boardId && narrowed) {
       problems.push({ line: e.line, reason: "board not found among your clients' boards" });
+      continue;
+    }
+    if (!boardId && createdBoards >= boardRoom) {
+      problems.push({ line: e.line, reason: "a new board needs Pro (Free has one board); import into your board's name" });
       continue;
     }
     if (!boardId) {

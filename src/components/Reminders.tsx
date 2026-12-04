@@ -16,7 +16,7 @@ const BUDGET_EVERY_MS = 15 * 60_000;
  */
 export function Reminders() {
   const { user } = useAuth();
-  const { canTrack } = usePerms();
+  const { canTrack, hasPro } = usePerms();
   const { active, elapsed } = useActiveTimer();
   const [prefs, setPrefsState] = useState(getPrefs);
   const [minute, setMinute] = useState(() => Date.now());
@@ -47,7 +47,8 @@ export function Reminders() {
   // Budgets: the report lists every budget the user may see, with how much is used.
   const lastBudgetCheck = useRef(0);
   const checkBudgets = useCallback(async () => {
-    if (!prefs.budgets) return;
+    // Budgets (and the report they come from) are Pro.
+    if (!prefs.budgets || !hasPro) return;
     // Live updates can come in bursts: at most one check a minute.
     if (Date.now() - lastBudgetCheck.current < 60_000) return;
     lastBudgetCheck.current = Date.now();
@@ -70,7 +71,7 @@ export function Reminders() {
     } catch {
       // try again next time
     }
-  }, [prefs.budgets, prefs.budgetAt]);
+  }, [prefs.budgets, prefs.budgetAt, hasPro]);
   useEffect(() => {
     lastBudgetCheck.current = 0; // settings changed: check now
     void checkBudgets();

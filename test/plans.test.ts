@@ -1,0 +1,183 @@
+// Plans (worker/plan.ts): what Free refuses, what a grant opens, and that a
+// refused request changes nothing. Grants are written the way the operator
+// CLI writes them (helpers.grantPlan).
+import { env } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vitest";
+import {
+  addMember,
+  api,
+  callTool,
+  createApiKey,
+  grantPlan,
+  ok,
+  register,
+  snapshot,
+  toolNames,
+  type Session,
+} from "./helpers.ts";
+
+const csv = (board: string) => `date,board,task,duration_seconds\n2026-11-02,${board},a task,3600\n`;
+
+async function boardId(s: Session): Promise<string> {
+  return (await ok("/api/boards", { as: s })).boards[0].id;
+}
+
+describe("Free account", () => {
+  let free: Session;
+  let firstBoard: string;
+
+  beforeAll(async () => {
+    free = await register("free-owner@example.test", { plan: "free" });
+    firstBoard = await boardId(free);
+  });
+
+  it("reports its plan", async () => {
+    const me = await ok("/api/auth/me", { as: free });
+    expect(me.user.plan).toBe("free");
+  });
+
+  it("keeps working on its one board", async () => {
+    const board = await ok(`/api/boards/${firstBoard}`, { as: free });
+    const columnId = board.board.columns[0].id;
+    await ok("/api/tasks", { method: "POST", as: free, body: { column_id: columnId, title: "free task" } });
+    await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { name: "Renamed" } });
+  });
+
+  const refused: [string, string, () => string, () => unknown][] = [
+    ["a second board", "POST", () => "/api/boards", () => ({ name: "Second" })],
+    ["a client", "POST", () => "/api/clients", () => ({ name: "Acme", rate_minor: 5000, currency: "EUR" })],
+    ["a member", "POST", () => "/api/account/members", () => ({ email: "m-free@example.test", password: "correct horse battery staple", role: "member" })],
+    ["a board budget", "PATCH", () => `/api/boards/${firstBoard}`, () => ({ budget: { kind: "hours", amount: 36000, period: "month" } })],
+  ];
+
+  for (const [what, method, path, body] of refused) {
+    it(`is refused ${what} with plan_required, changing nothing`, async () => {
+      const before = await snapshot(free.id);
+      const r = await api(path(), { method, as: free, body: body() });
+      expect(r.status).toBe(403);
+      expect(r.body.code).toBe("plan_required");
+      expect(await snapshot(free.id)).toEqual(before);
+    });
+  }
+
+  it("may still clear a budget (null)", async () => {
+    await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { budget: null } });
+  });
+
+  it("is refused the report", async () => {
+    const r = await api("/api/reports?start=2026-11-01&end=2026-11-30&tzOffset=0", { as: free });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("plan_required");
+  });
+
+  it("CSV import does not create a second board, but fills the existing one", async () => {
+    const before = await snapshot(free.id);
+    const r = await ok("/api/time-entries/import", { method: "POST", as: free, body: { csv: csv("Brand new board") } });
+    expect(r.created_boards).toBe(0);
+    expect(r.imported).toBe(0);
+    expect(r.invalid).toBe(1);
+    expect(await snapshot(free.id)).toEqual(before);
+
+    const into = await ok("/api/time-entries/import", { method: "POST", as: free, body: { csv: csv("Renamed"), dry_run: true } });
+    expect(into.imported).toBe(1);
+  });
+
+  it("MCP is read-only, whatever scopes the key was given", async () => {
+    const key = await createApiKey(free, ["read", "write", "delete"]);
+    const names = await toolNames(key);
+    expect(names).toContain("list_boards");
+    expect(names).not.toContain("create_task");
+    expect(names).not.toContain("create_board");
+    const before = await snapshot(free.id);
+    const r = await callTool(key, "create_board", { name: "Via MCP" });
+    expect(r.isError).toBe(true);
+    expect(await snapshot(free.id)).toEqual(before);
+  });
+
+  it("MCP get_report is refused", async () => {
+    const key = await createApiKey(free, ["read"]);
+    const r = await callTool(key, "get_report", { start: "2026-11-01", end: "2026-11-30" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/Pro/);
+  });
+});
+
+describe("grants", () => {
+  it("a Pro grant opens what Free refuses", async () => {
+    const s = await register("grant-pro@example.test", { plan: "free" });
+    await grantPlan(s.id, "pro", { reason: "owner" });
+    expect((await ok("/api/auth/me", { as: s })).user.plan).toBe("pro");
+    await ok("/api/boards", { method: "POST", as: s, body: { name: "Second" } });
+    await ok("/api/clients", { method: "POST", as: s, body: { name: "Acme" } });
+    await ok("/api/reports?start=2026-11-01&end=2026-11-30&tzOffset=0", { as: s });
+    const key = await createApiKey(s);
+    expect(await toolNames(key)).toContain("create_task");
+  });
+
+  it("an expired grant is Free", async () => {
+    const s = await register("grant-expired@example.test", { plan: "free" });
+    await grantPlan(s.id, "pro", { expiresAt: "2020-01-01T00:00:00.000Z" });
+    expect((await ok("/api/auth/me", { as: s })).user.plan).toBe("free");
+    expect((await api("/api/boards", { method: "POST", as: s, body: { name: "x" } })).status).toBe(403);
+  });
+
+  it("a revoked grant is Free", async () => {
+    const s = await register("grant-revoked@example.test", { plan: "free" });
+    const id = await grantPlan(s.id, "pro");
+    await env.DB.prepare("UPDATE plan_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(id).run();
+    expect((await ok("/api/auth/me", { as: s })).user.plan).toBe("free");
+  });
+
+  it("the best active grant wins", async () => {
+    const s = await register("grant-best@example.test", { plan: "free" });
+    await grantPlan(s.id, "pro", { expiresAt: "2099-01-01T00:00:00.000Z" });
+    await grantPlan(s.id, "team");
+    expect((await ok("/api/auth/me", { as: s })).user.plan).toBe("team");
+  });
+
+  it("a grant on another account does not count", async () => {
+    const a = await register("grant-a@example.test", { plan: "free" });
+    const b = await register("grant-b@example.test", { plan: "free" });
+    await grantPlan(b.id, "pro");
+    expect((await ok("/api/auth/me", { as: a })).user.plan).toBe("free");
+  });
+});
+
+describe("losing the plan", () => {
+  let owner: Session;
+  let member: Session;
+  let grantId: string;
+  let clientId: string;
+
+  beforeAll(async () => {
+    owner = await register("downgrade-owner@example.test", { plan: "free" });
+    grantId = await grantPlan(owner.id, "pro");
+    clientId = (await ok("/api/clients", { method: "POST", as: owner, body: { name: "Kept" } })).client.id;
+    await ok("/api/boards", { method: "POST", as: owner, body: { name: "Second", client_id: clientId } });
+    member = await addMember(owner, "downgrade-member@example.test", "member");
+    await env.DB.prepare("UPDATE plan_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?")
+      .bind(grantId)
+      .run();
+  });
+
+  it("members use the account's plan", async () => {
+    expect((await ok("/api/auth/me", { as: member })).user.plan).toBe("free");
+  });
+
+  it("deletes nothing: boards and clients stay readable", async () => {
+    expect((await ok("/api/boards", { as: owner })).boards).toHaveLength(2);
+    expect((await ok("/api/clients", { as: owner })).clients.map((c: { name: string }) => c.name)).toContain("Kept");
+  });
+
+  it("refuses more boards and client edits, allows deleting a client", async () => {
+    expect((await api("/api/boards", { method: "POST", as: owner, body: { name: "Third" } })).status).toBe(403);
+    expect((await api(`/api/clients/${clientId}`, { method: "PATCH", as: owner, body: { name: "x" } })).status).toBe(403);
+    await ok(`/api/clients/${clientId}`, { method: "DELETE", as: owner });
+  });
+
+  it("the export carries the grants, the account deletion removes them", async () => {
+    const exp = await api("/api/account/export", { as: owner });
+    expect(exp.status).toBe(200);
+    expect(exp.text).toContain('"plan_grants"');
+  });
+});

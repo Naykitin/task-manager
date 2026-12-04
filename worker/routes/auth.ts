@@ -96,6 +96,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
     role: who.role,
     account_email: row.account_id ? row.owner_email : null,
     can_see_money: who.seesMoney,
+    plan: who.plan,
   };
   if (!row.onboarded_at) user.onboarding_pending = true;
   const pending = await pendingTerms(env, row.id);

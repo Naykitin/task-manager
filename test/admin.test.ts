@@ -4,8 +4,19 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { literal, recordingDb, render } from "../scripts/admin/sql.ts";
-import { auditSql, deletionStatements, findSql, renderAll, statsSql, weeklySql } from "../scripts/admin/queries.ts";
-import { addMember, api, ok, seedAccount, type AccountData, type Session } from "./helpers.ts";
+import {
+  auditSql,
+  deletionStatements,
+  findSql,
+  grantSql,
+  planCountsSql,
+  renderAll,
+  revokeSql,
+  statsSql,
+  untilToIso,
+  weeklySql,
+} from "../scripts/admin/queries.ts";
+import { addMember, api, ok, register, seedAccount, type AccountData, type Session } from "./helpers.ts";
 import { removeMemberLogin } from "../worker/routes/members.ts";
 
 beforeAll(() => {
@@ -203,5 +214,37 @@ describe("delete on request", () => {
     expect(b).toEqual(a);
     // And the cap really applied: 08:00 + 2 h.
     expect(a.time.some((t) => t.ended_at === "2026-01-01T10:00:00.000Z" && t.duration_seconds === 7200)).toBe(true);
+  });
+});
+
+describe("plan grants", () => {
+  it("grant, find and revoke work on the account the way the app reads them", async () => {
+    const s = await register("admin-plan@example.test", { plan: "free" });
+    const plan = async () => (await ok("/api/auth/me", { as: s })).user.plan;
+    expect(await plan()).toBe("free");
+
+    await env.DB.prepare(grantSql(s.id, "pro", "owner", null)).run();
+    expect(await plan()).toBe("pro");
+    const found = await env.DB.prepare(findSql("admin-plan@example.test")).first<{ plan: string; grants: string }>();
+    expect(found?.plan).toBe("pro");
+    expect(found?.grants).toBe("pro owner until forever");
+
+    const counts = await env.DB.prepare(planCountsSql()).all<{ plan: string; accounts: number }>();
+    expect(counts.results.find((r) => r.plan === "pro")?.accounts).toBeGreaterThan(0);
+
+    await env.DB.prepare(revokeSql(s.id)).run();
+    expect(await plan()).toBe("free");
+  });
+
+  it("refuses unknown plans and reasons, and dates in the past", () => {
+    expect(() => grantSql("x", "gold" as never, "owner", null)).toThrow();
+    expect(() => grantSql("x", "pro", "friend" as never, null)).toThrow();
+    expect(() => untilToIso("2020-01-01")).toThrow();
+    expect(() => untilToIso("2099-02-30")).toThrow();
+    expect(untilToIso("2099-06-01")).toBe("2099-06-01T23:59:59.999Z");
+  });
+
+  it("escapes what it is given", () => {
+    expect(grantSql("a'b", "pro", "owner", null, "id1")).toContain("'a''b'");
   });
 });

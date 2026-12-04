@@ -10,8 +10,8 @@ export function json(data: unknown, init: ResponseInit = {}): Response {
   });
 }
 
-export function error(status: number, message: string): Response {
-  return json({ error: message }, { status });
+export function error(status: number, message: string, code?: string): Response {
+  return json(code ? { error: message, code } : { error: message }, { status });
 }
 
 /** Thrown by handlers to short-circuit with a specific HTTP status. */
@@ -19,6 +19,8 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Machine-readable reason for the client, e.g. "plan_required". */
+    public code?: string,
   ) {
     super(message);
   }

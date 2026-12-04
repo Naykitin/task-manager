@@ -15,6 +15,7 @@ import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "..
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
 import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
@@ -61,6 +62,7 @@ export async function createBoard(
   if (isNarrowed(who) && !clientId) {
     throw new HttpError(400, "Choose one of your clients for the new board");
   }
+  await requireBoardSlot(env, who);
   const id = newId();
   await env.DB.prepare("INSERT INTO boards (id, user_id, name, client_id, private) VALUES (?, ?, ?, ?, ?)")
     .bind(id, who.accountId, name, clientId, isPrivate ? 1 : 0)
@@ -128,6 +130,8 @@ export async function updateBoard(
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
+    // Clearing a budget stays possible on Free; setting one needs the plan.
+    if (body.budget !== null) requirePlan(who, "budgets");
     const [kind, amount, period] = parseBudget(body.budget);
     if (kind === "money") {
       // A money budget is counted in the client's currency: the board needs a client.

@@ -5,6 +5,7 @@ import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
+import { ProBadge, ProGate } from "./ProGate.tsx";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
@@ -109,6 +110,15 @@ function AccountSection() {
       <h3>Account</h3>
       <p className="muted">
         Signed in as <strong>{user?.email}</strong>
+      </p>
+      <p className="muted">
+        Plan: <strong>{user?.plan === "team" ? "Team" : user?.plan === "pro" ? "Pro" : "Free"}</strong>
+        {user?.plan === "free" && (
+          <>
+            {" "}
+            · <ProBadge /> is invitation-only during the beta
+          </>
+        )}
       </p>
       {user && user.role !== "owner" && (
         <p className="muted">
@@ -1019,6 +1029,7 @@ const SOURCE_URL = "https://github.com/Naykitin/task-manager";
 
 export function Settings() {
   const { user } = useAuth();
+  const perms = usePerms();
   const [section, setSection] = useState<Section>("account");
   // Members is owner-only; a member never sees the tab.
   const sections = SECTIONS.filter((s) => {
@@ -1051,12 +1062,28 @@ export function Settings() {
             <YourDataSection />
           </>
         )}
-        {current === "members" && user?.role === "owner" && <MembersSection />}
+        {current === "members" && user?.role === "owner" &&
+          (perms.hasPro ? (
+            <MembersSection />
+          ) : (
+            <ProGate feature="Members" raccoon={false}>
+              <p className="muted">Invite people to your boards as members or read-only viewers, limited to the clients you choose.</p>
+            </ProGate>
+          ))}
         {current === "ai" && <AiSection />}
         {current === "time" && <TimeSection />}
         {current === "pomodoro" && <PomodoroSettings />}
         {current === "notifications" && <NotificationsSection />}
-        {current === "clients" && <Clients />}
+        {current === "clients" && (
+          <>
+            {!perms.hasPro && (
+              <ProGate feature="Clients and rates" raccoon={false}>
+                <p className="muted">Group boards by client, set hourly rates and see what each client owes you.</p>
+              </ProGate>
+            )}
+            <Clients />
+          </>
+        )}
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}
         {current === "integrations" && <Integrations />}

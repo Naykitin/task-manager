@@ -3501,3 +3501,43 @@ select {
   flex: 1;
   justify-content: center;
 }
+
+/* ---- Plans: Pro label and the card in place of a Pro screen ---- */
+.pro-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(var(--live-rgb), 0.16);
+  color: var(--live);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+.pro-gate {
+  flex-direction: row;
+  align-items: center;
+  gap: 18px;
+}
+.pro-gate-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pro-gate-text h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 520px) {
+  .pro-gate {
+    flex-direction: column;
+    text-align: center;
+  }
+  .pro-gate-text h3 {
+    justify-content: center;
+  }
+}
