@@ -33,7 +33,7 @@ import { clientGroupLabel, formatDuration, formatMoney } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { InputModal } from "./InputModal.tsx";
-import { TaskModal } from "./TaskModal.tsx";
+import { TaskModal, type TaskFormValues } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
 import { TaskCardContent } from "./TaskCard.tsx";
@@ -390,7 +390,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
 
   // ---- Task CRUD ----
-  async function submitTask(values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) {
+  async function submitTask(values: TaskFormValues) {
     if (!modal) return;
     if (modal.mode === "create") {
       const { task } = await api.createTask(modal.columnId, values.title, values.description, values.assignee_id);
@@ -400,6 +400,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         title: values.title,
         description: values.description,
         ...(values.assignee_id !== undefined ? { assignee_id: values.assignee_id } : {}),
+        ...(values.base ? { base: values.base } : {}),
+        ...(values.force ? { force: true } : {}),
       });
     }
     setModal(null);

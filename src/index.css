@@ -4200,3 +4200,21 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 .team-now-time {
   font-variant-numeric: tabular-nums;
 }
+
+/* Edit conflict in the task form: a colleague changed the same field meanwhile. */
+.edit-conflict {
+  background: rgba(240, 180, 60, 0.12);
+  border: 1px solid rgba(240, 180, 60, 0.4);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.edit-conflict p {
+  margin: 0 0 8px;
+}
+.edit-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

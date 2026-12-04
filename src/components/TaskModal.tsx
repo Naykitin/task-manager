@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import type { Person, RelationType, Task, TaskLinkView } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, editConflictOf, type EditConflict } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
 import { Modal } from "./Modal.tsx";
 import { LinkRow } from "./TaskCard.tsx";
@@ -12,12 +12,32 @@ import { usePerms } from "../permissions.ts";
 import { useFeatures } from "../features.ts";
 import { ProBadge } from "./ProGate.tsx";
 
+export interface TaskFormValues {
+  title: string;
+  description: string;
+  steps: string[];
+  assignee_id?: string | null;
+  /** Edit only: the values the form started from, so the server can spot a colleague's newer edit. */
+  base?: TaskBase;
+  /** Edit only: the person chose to overwrite a colleague's change. */
+  force?: boolean;
+}
+
+type TaskBase = { title: string; description: string | null; assignee_id: string | null };
+const baseOf = (t: Task): TaskBase => ({ title: t.title, description: t.description, assignee_id: t.assignee_id });
+
+const FIELD_LABEL: Record<EditConflict["fields"][number], string> = {
+  title: "title",
+  description: "description",
+  assignee_id: "assignee",
+};
+
 interface Props {
   mode: "create" | "edit";
   initial?: Task;
   onCancel: () => void;
   /** `steps` is only used when creating; in edit mode steps save immediately. */
-  onSubmit: (values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) => Promise<void>;
+  onSubmit: (values: TaskFormValues) => Promise<void>;
   /** Called after a step was added/changed/removed on an existing task. */
   onChecklistChanged?: () => void;
   /** View mode (viewers): nothing can be changed. */
@@ -45,6 +65,9 @@ export function TaskModal({
   const [description, setDescription] = useState(initial?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the form started from; replaced when the person loads a colleague's version.
+  const [base, setBase] = useState<TaskBase | undefined>(() => (initial ? baseOf(initial) : undefined));
+  const [conflict, setConflict] = useState<EditConflict | null>(null);
   const [steps, setSteps] = useState<StepItem[]>(
     () => initial?.checklist.map(({ id, text, done }) => ({ id, text, done })) ?? [],
   );
@@ -100,26 +123,48 @@ export function TaskModal({
     },
   };
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function save(force: boolean) {
     if (!title.trim()) {
       setError("Title is required");
       return;
     }
     setBusy(true);
     setError(null);
+    setConflict(null);
     try {
       await onSubmit({
         title: title.trim(),
         description: description.trim(),
         steps: taskId ? [] : steps.map((s) => s.text),
-        ...(people.length > 0 && assignee !== (initial?.assignee_id ?? "") ? { assignee_id: assignee || null } : {}),
+        ...(people.length > 0 && assignee !== (base?.assignee_id ?? "") ? { assignee_id: assignee || null } : {}),
+        ...(taskId && base ? { base, ...(force ? { force: true } : {}) } : {}),
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      const c = editConflictOf(err);
+      if (c) setConflict(c);
+      else setError(err instanceof Error ? err.message : "Failed to save");
       setBusy(false);
     }
   }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void save(false);
+  }
+
+  /** Drop this person's edits of the form fields and show the current task. */
+  function loadLatest() {
+    const t = conflict?.task;
+    if (t) {
+      setTitle(t.title);
+      setDescription(t.description ?? "");
+      setAssignee(t.assignee_id ?? "");
+      setBase(baseOf(t));
+    }
+    setConflict(null);
+  }
+
+  const conflictAuthor = conflict?.updated_by ? people.find((p) => p.id === conflict.updated_by) : undefined;
 
   if (readOnly && initial) {
     const task = initial;
@@ -237,11 +282,30 @@ export function TaskModal({
           <LinksField taskId={taskId} initial={initial.links} onChanged={onChecklistChanged} onNavigate={onNavigateToTask} />
         )}
         {error && <div className="auth-error">{error}</div>}
+        {conflict && (
+          <div className="edit-conflict" role="alert">
+            <p>
+              {conflict.updated_by_you
+                ? "You changed this task elsewhere (another tab or an AI assistant) while editing it here"
+                : `${conflictAuthor ? personLabel(conflictAuthor) : "Someone else"} changed this task while you were editing it`}
+              {conflict.fields.length > 0 ? ` (${conflict.fields.map((f) => FIELD_LABEL[f]).join(", ")})` : ""}. Saving
+              now would overwrite that change.
+            </p>
+            <div className="edit-conflict-actions">
+              <button type="button" className="btn ghost sm" onClick={loadLatest} disabled={busy}>
+                Load the latest version
+              </button>
+              <button type="button" className="btn sm" onClick={() => void save(true)} disabled={busy}>
+                Save mine anyway
+              </button>
+            </div>
+          </div>
+        )}
         <div className="modal-actions">
           <button type="button" className="btn ghost" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="btn primary" disabled={busy}>
+          <button type="submit" className="btn primary" disabled={busy || conflict !== null}>
             {busy ? "Saving…" : mode === "create" ? "Create" : "Save"}
           </button>
         </div>
