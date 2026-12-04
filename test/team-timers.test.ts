@@ -2,6 +2,7 @@
 // the account with a running timer, on boards the caller may see. Viewers see nobody;
 // a narrowed member never learns about work on clients they cannot see; a private
 // board stays private; the caller's own timer is not listed.
+import { env } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type AccountData, addMember, api, callTool, createApiKey, ok, seedAccount, type Session } from "./helpers.ts";
 
@@ -70,6 +71,23 @@ describe("who is tracking now", () => {
 
   it("answers 401 without a session", async () => {
     expect((await api("/api/timer/team")).status).toBe(401);
+  });
+});
+
+describe("forgotten timers", () => {
+  it("a colleague's timer past their auto-stop limit is ended, not shown", async () => {
+    // The member's timer from above is running; give them a 1 h limit and age it.
+    await env.DB.prepare("INSERT INTO user_settings (user_id, auto_stop_hours) VALUES (?, 1) ON CONFLICT(user_id) DO UPDATE SET auto_stop_hours = 1")
+      .bind(member.id)
+      .run();
+    await env.DB.prepare("UPDATE time_entries SET started_at = ? WHERE user_id = ? AND ended_at IS NULL")
+      .bind(new Date(Date.now() - 3 * 3_600_000).toISOString(), member.id)
+      .run();
+    expect((await running(A.owner)).some((r) => r.user_id === member.id)).toBe(false);
+    const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM time_entries WHERE user_id = ? AND ended_at IS NULL")
+      .bind(member.id)
+      .first<{ n: number }>();
+    expect(left?.n).toBe(0);
   });
 });
 
