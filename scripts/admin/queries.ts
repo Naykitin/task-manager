@@ -58,7 +58,10 @@ export function statsSql(): string {
   (SELECT COUNT(*) FROM users WHERE account_id IS NULL AND created_at >= ${AGO(30)}) AS new_accounts_30d,
   (${activeAccounts(AGO(7))}) AS active_accounts_7d,
   (${activeAccounts(AGO(30))}) AS active_accounts_30d,
-  (SELECT COUNT(*) FROM deleted_accounts WHERE deleted_at >= ${AGO(30)}) AS deleted_logins_30d`;
+  (SELECT COUNT(*) FROM deleted_accounts WHERE deleted_at >= ${AGO(30)}) AS deleted_logins_30d,
+  (SELECT COUNT(*) FROM user_settings WHERE voice_enabled = 1) AS voice_inbox_on,
+  (SELECT COUNT(DISTINCT user_id) FROM voice_notes WHERE created_at >= ${AGO(30)}) AS voice_accounts_30d,
+  (SELECT COUNT(*) FROM voice_notes WHERE created_at >= ${AGO(30)}) AS voice_notes_30d`;
 }
 
 /** New accounts per ISO-ish week (Monday start) for the last 8 weeks. */

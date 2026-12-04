@@ -25,7 +25,6 @@ import { PasswordInput } from "./PasswordInput.tsx";
 type Section =
   | "account"
   | "members"
-  | "ai"
   | "time"
   | "pomodoro"
   | "notifications"
@@ -37,7 +36,6 @@ type Section =
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "account", label: "Account" },
   { id: "members", label: "Members" },
-  { id: "ai", label: "AI & Voice" },
   { id: "time", label: "Time tracking" },
   { id: "pomodoro", label: "Pomodoro" },
   { id: "notifications", label: "Notifications" },
@@ -51,7 +49,6 @@ const SECTIONS: { id: Section; label: string }[] = [
 const SECTION_POSE: Record<Section, RaccoonPose> = {
   account: "tools",
   members: "celebrate",
-  ai: "laptop",
   time: "clock",
   pomodoro: "focus",
   notifications: "alarm",
@@ -750,7 +747,9 @@ function AiSection() {
   if (user && user.role !== "owner") {
     return (
       <div className="settings-card">
-        <h3>AI &amp; Voice</h3>
+        <h3>
+          Voice inbox <span className="alpha-badge">Alpha</span>
+        </h3>
         <p className="muted">
           Dictation and AI task generation are managed by the account owner. Voice is{" "}
           <strong>{settings.voice_enabled ? "on" : "off"}</strong> and an Anthropic key is{" "}
@@ -762,7 +761,13 @@ function AiSection() {
 
   return (
     <div className="settings-card">
-      <h3>AI &amp; Voice</h3>
+      <h3>
+        Voice inbox <span className="alpha-badge">Alpha</span>
+      </h3>
+      <p className="muted small">
+        An experiment: dictate or paste a note, and Claude (with your own Anthropic key) proposes tasks to review.
+        Connecting an AI assistant above usually works better; this may change or go away.
+      </p>
 
       <label className="switch-row">
         <input
@@ -774,8 +779,8 @@ function AiSection() {
         <span>
           <strong>Dictation and AI task generation</strong>
           <small>
-            Shows &ldquo;Add tasks via voice/text&rdquo; on your boards. Claude turns a note into task proposals you
-            review before anything is added.
+            Shows a &ldquo;Capture&rdquo; button on your boards. Claude turns a note into task proposals you review
+            before anything is added.
           </small>
         </span>
       </label>
@@ -788,7 +793,12 @@ function AiSection() {
       <div className="settings-form">
         <h4>Anthropic API key</h4>
         <p className="muted">
-          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}
+          {a.configured ? `Using your saved key (ends in ${a.last4 ?? "????"}).` : "No key yet."}{" "}
+          Create one in the{" "}
+          <a href="https://platform.claude.com/dashboard" target="_blank" rel="noopener noreferrer">
+            Claude Console
+          </a>
+          .
         </p>
 
         {settings.encryption_available ? (
@@ -1197,7 +1207,6 @@ export function Settings() {
               <p className="muted">Invite people to your boards as members or read-only viewers, limited to the clients you choose.</p>
             </ProGate>
           ))}
-        {current === "ai" && <AiSection />}
         {current === "time" && <TimeSection />}
         {current === "pomodoro" && <PomodoroSettings />}
         {current === "notifications" && <NotificationsSection />}
@@ -1213,7 +1222,12 @@ export function Settings() {
         )}
         {current === "appearance" && <AppearanceSection />}
         {current === "data" && <DataSection />}
-        {current === "integrations" && <Integrations />}
+        {current === "integrations" && (
+          <>
+            <Integrations />
+            {user?.role !== "viewer" && <AiSection />}
+          </>
+        )}
         <p className="settings-foot muted">
           Naykit is open source under the AGPL-3.0.{" "}
           <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
