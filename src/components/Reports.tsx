@@ -145,7 +145,7 @@ export function Reports() {
               </div>
             ) : (
               <div className="report-split">
-                <Ring rows={data.clients} total={total} />
+                <Ring rows={rows} total={total} label={`Share of time by ${by === "people" && hasPeople ? "person" : by === "boards" ? "board" : "client"}`} />
                 <ReportTable rows={rows} money={canSeeMoney} total={total} />
               </div>
             )}
@@ -161,12 +161,12 @@ function colorOf(row: ReportRow, i: number): string {
 }
 
 /** Share of time per client as a ring (inline SVG, no chart library). */
-function Ring({ rows, total }: { rows: ReportRow[]; total: number }) {
+function Ring({ rows, total, label }: { rows: ReportRow[]; total: number; label: string }) {
   const r = 52;
   const c = 2 * Math.PI * r;
   let offset = 0;
   return (
-    <svg className="report-ring" viewBox="0 0 140 140" role="img" aria-label="Share of time by client">
+    <svg className="report-ring" viewBox="0 0 140 140" role="img" aria-label={label}>
       <circle cx="70" cy="70" r={r} className="report-ring-track" />
       {rows.map((row, i) => {
         const len = (row.seconds / total) * c;
