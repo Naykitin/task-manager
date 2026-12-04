@@ -146,8 +146,9 @@ CREATE TABLE IF NOT EXISTS time_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id);
 CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
--- Fast lookup of the single running timer for a user (ended_at IS NULL).
-CREATE INDEX IF NOT EXISTS idx_time_entries_running
+-- At most one running timer per login (ended_at IS NULL), enforced here (0024);
+-- also the fast lookup of that timer.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_running
   ON time_entries(user_id) WHERE ended_at IS NULL;
 -- Timesheet queries scan completed entries by user + start time.
 CREATE INDEX IF NOT EXISTS idx_time_entries_user_started
