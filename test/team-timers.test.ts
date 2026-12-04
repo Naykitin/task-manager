@@ -117,6 +117,16 @@ describe("the owner's switch: members see what colleagues are working on", () =>
       const filtered = await ok(`/api/timesheet?${NOV}&user_id=${A.owner.id}`, { as: member });
       const all = await ok(`/api/timesheet?${NOV}`, { as: member });
       expect(filtered.total_seconds).toBe(all.total_seconds);
+      // The per-task log, the in-progress figure and the backup CSV must not give colleagues away either.
+      const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: member });
+      expect(log.entries.every((e: { user_id: string }) => e.user_id === member.id)).toBe(true);
+      const sheet = await ok(`/api/timesheet?${NOV}`, { as: member });
+      expect(sheet.in_progress_seconds).toBe(0); // the owner's running timer is not counted for them
+      const mt = await callTool(await createApiKey(member), "get_task", { task_id: A.taskId });
+      expect(mt.isError, mt.text).toBe(false);
+      expect(mt.text).not.toContain(A.owner.id);
+      const lines = async (as: Session) => String((await api("/api/time-entries/export", { as })).text).trim().split(/\r?\n/).length;
+      expect(await lines(member)).toBeLessThan(await lines(A.owner)); // the member's file leaves colleagues' entries out
       const m = await callTool(await createApiKey(member), "get_team_timers", {});
       expect(JSON.parse(m.text).running).toEqual([]);
       // The owner is unaffected.

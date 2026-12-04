@@ -255,15 +255,16 @@ async function computeTimesheet(
     }));
   }
 
-  // Running timers of everyone on the account (excluded from total, reported separately).
+  // Running timers of everyone on the account (excluded from total, reported separately);
+  // only the caller's own when colleagues' activity is hidden from them.
   const running = await env.DB.prepare(
     `SELECT te.started_at FROM time_entries te
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE ${vis.sql} AND te.ended_at IS NULL`,
+      WHERE ${vis.sql} AND te.ended_at IS NULL AND (? = 1 OR te.user_id = ?)`,
   )
-    .bind(...vis.binds)
+    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>

@@ -261,7 +261,12 @@ export async function stopTimer(
   return json({ entry });
 }
 
-/** GET /api/tasks/:id/time-entries — every member's entries (each carries user_id). */
+/**
+ * GET /api/tasks/:id/time-entries — every member's entries (each carries user_id).
+ * Without seesActivity (a viewer, or a member while the owner hides colleagues'
+ * activity) only the caller's own entries: others' rows would show who is working
+ * on the task and for how long.
+ */
 export async function listTimeEntries(
   taskId: string,
   who: Identity,
@@ -270,10 +275,10 @@ export async function listTimeEntries(
   await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
-       FROM time_entries WHERE task_id = ?
+       FROM time_entries WHERE task_id = ? AND (? = 1 OR user_id = ?)
       ORDER BY started_at DESC`,
   )
-    .bind(taskId)
+    .bind(taskId, who.seesActivity ? 1 : 0, who.actorId)
     .all<TimeEntry>();
   return json({ entries: results });
 }

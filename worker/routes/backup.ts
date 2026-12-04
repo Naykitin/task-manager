@@ -30,7 +30,8 @@ function csvEscape(value: string): string {
 
 /**
  * GET /api/time-entries/export - every completed entry on the boards the
- * caller can see (the whole account for owners and members). Hours only: the
+ * caller can see (the whole account for owners and members; only their own
+ * entries when colleagues' activity is hidden from them). Hours only: the
  * file has no money columns, so there is nothing to redact.
  */
 export async function exportTimeEntriesCsv(
@@ -45,10 +46,10 @@ export async function exportTimeEntriesCsv(
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE ${vis.sql} AND te.ended_at IS NOT NULL
+      WHERE ${vis.sql} AND te.ended_at IS NOT NULL AND (? = 1 OR te.user_id = ?)
       ORDER BY te.started_at ASC`,
   )
-    .bind(...vis.binds)
+    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId)
     .all<{
       id: string;
       board: string;
