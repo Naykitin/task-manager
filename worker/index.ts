@@ -373,6 +373,8 @@ async function authedRoute(
     if (method === "POST") return voice.createVoiceNote(req, who, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
+    // Each call spends the owner's Anthropic key: 10 a minute per login.
+    if (!(await allow(env.AUTH_LIMITER, `ai:${who.actorId}`))) return tooManyRequests();
     return voice.structureVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {

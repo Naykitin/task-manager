@@ -78,3 +78,17 @@ describe("voice apply descriptions", () => {
     expect(n?.n).toBe(0);
   });
 });
+
+describe("the board snapshot sent to the model", () => {
+  it("cuts long descriptions and the whole text", async () => {
+    const { formatSnapshotForPrompt } = await import("../worker/lib/structuring.ts");
+    const tasks = Array.from({ length: 400 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, description: "d".repeat(5000), source: "manual" }));
+    const text = formatSnapshotForPrompt({
+      boards: [{ id: "b", name: "Board", columns: [{ id: "c", name: "Col", tasks }] }],
+      links: [],
+    } as never);
+    expect(text.length).toBeLessThan(61_000);
+    expect(text).toContain("(board truncated)");
+    expect(text).not.toContain("d".repeat(301));
+  });
+});
