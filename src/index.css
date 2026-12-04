@@ -4140,3 +4140,63 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   .ai-nudge-text { flex-basis: calc(100% - 80px); }
 }
 
+
+/* "Who is tracking now": a chip with colleagues' faces; a panel lists the timers. */
+.team-now-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--text);
+  cursor: pointer;
+}
+.team-now-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+}
+.team-now-faces {
+  display: inline-flex;
+  gap: 2px;
+}
+.team-now-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.team-now-panel {
+  min-width: 280px;
+}
+.team-now-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.team-now-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.team-now-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.team-now-what span {
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.team-now-time {
+  font-variant-numeric: tabular-nums;
+}
