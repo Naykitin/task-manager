@@ -145,22 +145,12 @@ export function Welcome() {
   );
 }
 
-/** Owner, step 1: hello from the raccoon, and the look of the app. */
-function OwnerHello({ onNext, onSkip, busy }: { onNext: () => void; onSkip: () => void; busy: boolean }) {
+/** Theme and style, applied at once (Settings -> Appearance has the same). */
+function LookPicker() {
   const [mode, setMode] = useState<ThemeMode>(getThemeMode());
   const [skin, setSkinState] = useState<Skin>(getSkin());
   return (
     <>
-      <div className="welcome-hello">
-        <Raccoon pose="wave" size={112} />
-        <div>
-          <h2 id="welcome-title">Hi, welcome to {BRAND}!</h2>
-          <p>
-            Your tasks and your hours in one place, with an AI assistant that keeps them up to date. Two short steps
-            and you are set.
-          </p>
-        </div>
-      </div>
       <h3 className="welcome-sub">Pick a look</h3>
       <div className="theme-options">
         <Segmented
@@ -190,6 +180,25 @@ function OwnerHello({ onNext, onSkip, busy }: { onNext: () => void; onSkip: () =
         />
       </div>
       <p className="muted small">You can change it any time in Settings → Appearance.</p>
+    </>
+  );
+}
+
+/** Owner, step 1: hello from the raccoon, and the look of the app. */
+function OwnerHello({ onNext, onSkip, busy }: { onNext: () => void; onSkip: () => void; busy: boolean }) {
+  return (
+    <>
+      <div className="welcome-hello">
+        <Raccoon pose="wave" size={112} />
+        <div>
+          <h2 id="welcome-title">Hi, welcome to {BRAND}!</h2>
+          <p>
+            Your tasks and your hours in one place, with an AI assistant that keeps them up to date. Two short steps
+            and you are set.
+          </p>
+        </div>
+      </div>
+      <LookPicker />
       <div className="welcome-actions">
         <button type="button" className="btn ghost" onClick={onSkip} disabled={busy}>
           Skip the tour
@@ -271,6 +280,7 @@ function JoinedHello({
           </button>
         ))}
       </div>
+      <LookPicker />
       {error && <div className="auth-error">{error}</div>}
       <div className="welcome-actions">
         <button type="button" className="btn ghost" onClick={onSkip} disabled={busy || saving}>
