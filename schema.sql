@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   source               TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'ai_voice')),
   origin_voice_note_id TEXT REFERENCES voice_notes(id) ON DELETE SET NULL,
   -- Owner or member of the account who can see the board (migrations/0021_task_assignee.sql)
-  assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL
+  assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  -- Login that last changed title/description/assignee (0025); no FK, cleared on member removal
+  updated_by           TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_column ON tasks(column_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);

@@ -104,9 +104,28 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response body (e.g. an edit conflict's current task). */
+    public data: unknown = null,
   ) {
     super(message);
   }
+}
+
+/** 409 from PATCH /api/tasks/:id: someone changed the same field meanwhile. */
+export interface EditConflict {
+  code: "edit_conflict";
+  fields: ("title" | "description" | "assignee_id")[];
+  /** Login that changed it, or null when the caller may not see colleagues' activity. */
+  updated_by: string | null;
+  /** The caller's own login (another tab, an AI assistant). */
+  updated_by_you?: boolean;
+  task?: Task;
+}
+
+export function editConflictOf(e: unknown): EditConflict | null {
+  if (!(e instanceof ApiError) || e.status !== 409) return null;
+  const d = e.data as Partial<EditConflict> | null;
+  return d?.code === "edit_conflict" ? ({ fields: [], updated_by: null, ...d } as EditConflict) : null;
 }
 
 /** What "Delete account" removes: the whole account (owner) or one login. */
@@ -135,13 +154,15 @@ async function request<T>(
       window.dispatchEvent(new Event(PERMISSIONS_EVENT));
     }
     let message = res.statusText;
+    let data: unknown = null;
     try {
-      const data = (await res.json()) as { error?: string };
-      if (data?.error) message = data.error;
+      data = await res.json();
+      const err = (data as { error?: string } | null)?.error;
+      if (err) message = err;
     } catch {
       /* non-JSON error */
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -254,7 +275,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ column_id, title, description, assignee_id }),
     }),
-  updateTask: (id: string, patch: { title?: string; description?: string; assignee_id?: string | null }) =>
+  /** `base`: the values the editor started from (edit conflict check); `force`: overwrite anyway. */
+  updateTask: (
+    id: string,
+    patch: {
+      title?: string;
+      description?: string;
+      assignee_id?: string | null;
+      base?: { title: string; description: string | null; assignee_id: string | null };
+      force?: boolean;
+    },
+  ) =>
     request<{ task: Task }>(`/api/tasks/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),

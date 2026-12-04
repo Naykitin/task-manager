@@ -701,7 +701,7 @@ export const TOOLS: Tool[] = [
   {
     name: "update_task",
     description:
-      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description.",
+      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description. To avoid overwriting a person's edit made after you read the task, pass base_title / base_description (the values you read): if someone changed that field since, the call fails and you should get_task again.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -711,6 +711,8 @@ export const TOOLS: Tool[] = [
         title: str("New title"),
         description: str("New description"),
         assignee: ASSIGNEE,
+        base_title: str("Optional: the title as you read it (detects a newer edit by someone else)"),
+        base_description: str("Optional: the description as you read it (detects a newer edit by someone else)"),
       },
       required: ["task_id"],
     },
@@ -719,6 +721,10 @@ export const TOOLS: Tool[] = [
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
+      const base: Args = {};
+      if (a.base_title !== undefined) base.title = a.base_title;
+      if (a.base_description !== undefined) base.description = a.base_description;
+      if (Object.keys(base).length > 0) body.base = base;
       if (a.assignee !== undefined) body.assignee_id = await personRef(ctx, a.assignee);
       return unwrap(
         await tasks.updateTask(
