@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { visibleBoards } from "../permissions.ts";
+import { hasFeature } from "../plan.ts";
 import type { ApplyLinkInput, ApplyNewTaskInput, VoiceNote } from "../../shared/types.ts";
 import { buildInsertTaskStmt, getProjectSnapshot, loadTask } from "./tasks.ts";
 import { structureTranscript } from "../lib/structuring.ts";
@@ -282,7 +283,8 @@ export async function applyVoiceNote(
   }
   for (const t of newTasks) {
     const targetBoardId = boardIdByColumn.get(t.column_id)!;
-    for (const link of t.links ?? []) {
+    // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
+    for (const link of hasFeature(who, "links") ? (t.links ?? []) : []) {
       const linkedTaskBoardId = await getTaskBoardId(env, who, link.task_id);
       if (linkedTaskBoardId !== targetBoardId) {
         throw new HttpError(

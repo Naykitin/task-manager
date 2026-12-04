@@ -131,6 +131,8 @@ const writes: Write[] = [
   ["delete the checklist item", "DELETE", () => `/api/checklist/${A.checklistItemId}`],
   ["move a visible task into the private column", "PATCH", () => `/api/tasks/${A.otherTaskId}/move`, () => ({ column_id: columnId, position: 0 })],
   ["start a timer", "POST", () => `/api/tasks/${A.taskId}/timer/start`],
+  ["link a visible task to the private one", "POST", () => `/api/tasks/${A.otherTaskId}/links`, () => ({ task_id: A.taskId, relation_type: "related" })],
+  ["unlink the private task", "DELETE", () => `/api/tasks/${A.otherTaskId}/links?task_id=${A.taskId}`],
   ["start Pomodoro", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
   [
     "add a time entry",

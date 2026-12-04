@@ -97,6 +97,9 @@ type Write = [label: string, method: string, path: () => string, body?: () => un
 
 /** Every content write, aimed at things the member cannot see. */
 const hiddenWrites: Write[] = [
+  ["link a visible task to a hidden one", "POST", () => `/api/tasks/${A.taskId}/links`, () => ({ task_id: A.otherTaskId, relation_type: "related" })],
+  ["link a hidden task", "POST", () => `/api/tasks/${A.otherTaskId}/links`, () => ({ task_id: A.taskId, relation_type: "blocks" })],
+  ["unlink a hidden task", "DELETE", () => `/api/tasks/${A.taskId}/links?task_id=${A.otherTaskId}`],
   ["rename hidden board", "PATCH", () => `/api/boards/${A.otherBoardId}`, () => ({ name: "x" })],
   ["reorder hidden columns", "PUT", () => `/api/boards/${A.otherBoardId}/columns/order`, () => ({ column_ids: [otherColumnId] })],
   ["add column to hidden board", "POST", () => "/api/columns", () => ({ board_id: A.otherBoardId, name: "x" })],

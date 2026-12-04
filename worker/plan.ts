@@ -30,7 +30,7 @@ export type Feature =
   | "reports" // Time -> Report, get_report
   | "budgets" // budgets on clients and boards
   | "api_write" // MCP / API keys / OAuth beyond read
-  | "links"; // linking tasks by hand (blocks / related / duplicate)
+  | "links"; // linking tasks (by hand, over MCP, or from Voice inbox proposals)
 
 const RANK: Record<Plan, number> = { free: 0, pro: 1, team: 2 };
 
