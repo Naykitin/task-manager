@@ -28,6 +28,9 @@ export function withSecurityHeaders(res: Response): Response {
   for (const [name, value] of Object.entries(BASE_HEADERS)) {
     if (!out.headers.has(name)) out.headers.set(name, value);
   }
+  // Account data must not sit in a browser or proxy cache (a shared computer, the back
+  // button after sign-out). A handler that wants caching sets its own header.
+  if (!out.headers.has("cache-control")) out.headers.set("cache-control", "no-store");
   return out;
 }
 

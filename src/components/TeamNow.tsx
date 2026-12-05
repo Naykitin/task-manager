@@ -39,7 +39,11 @@ export function TeamNow() {
       return;
     }
     void load();
-    const t = setInterval(() => void load(), 60_000);
+    // A safety net next to live sync: skipped while the tab is hidden (it was
+    // 1,440 requests a day per open tab).
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 60_000);
     return () => clearInterval(t);
   }, [team, load]);
   useLive(() => void (team && load()));

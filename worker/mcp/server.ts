@@ -232,7 +232,8 @@ async function runTool(
     const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
     if (tool.scope !== "read") notifyUser(env, ctx, p.accountId);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    // Compact: the indented form was ~60% more bytes and model tokens for the same data.
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (e) {
     if (e instanceof HttpError) {
       // The log keeps a category, not the message: messages can echo what was sent
@@ -312,7 +313,7 @@ async function dispatch(
       }
       return {
         contents: [
-          { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data, null, 2) },
+          { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data) },
         ],
       };
     }
