@@ -1,16 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
-import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
-import { TimeView } from "./components/TimeView.tsx";
 import { PomodoroChip } from "./components/PomodoroChip.tsx";
 import { TeamNow } from "./components/TeamNow.tsx";
-import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
@@ -18,6 +15,46 @@ import { AccountMenu } from "./components/AccountMenu.tsx";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
+
+/**
+ * Loads a part of the app on first use instead of with the first page (Settings, the
+ * time pages and the welcome tour were ~90 KB of the 400 KB bundle). After a deploy an
+ * open tab may ask for a chunk name that no longer exists: reload once to get the new
+ * version (a flag in sessionStorage stops a reload loop if the chunk is truly broken).
+ */
+function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>) {
+  return lazy(async () => {
+    try {
+      const Component = await load();
+      try {
+        sessionStorage.removeItem("chunk-reload");
+      } catch {
+        /* storage unavailable */
+      }
+      return { default: Component };
+    } catch (e) {
+      let reloaded = false;
+      try {
+        reloaded = sessionStorage.getItem("chunk-reload") === "1";
+        if (!reloaded) sessionStorage.setItem("chunk-reload", "1");
+      } catch {
+        reloaded = true; // no storage: never risk a loop
+      }
+      if (!reloaded) location.reload();
+      throw e;
+    }
+  });
+}
+
+const Settings = lazyPart(() => import("./components/Settings.tsx").then((m) => m.Settings));
+const TimeView = lazyPart(() => import("./components/TimeView.tsx").then((m) => m.TimeView));
+const Welcome = lazyPart(() => import("./components/Welcome.tsx").then((m) => m.Welcome));
+
+const pageLoading = (
+  <div className="center-pad">
+    <div className="spinner" />
+  </div>
+);
 
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
@@ -118,12 +155,18 @@ export function App() {
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
-        {view === "timesheet" && <TimeView />}
-        {view === "settings" && <Settings />}
+        <Suspense fallback={pageLoading}>
+          {view === "timesheet" && <TimeView />}
+          {view === "settings" && <Settings />}
+        </Suspense>
       </main>
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
-      {user.onboarding_pending && <Welcome />}
+      {user.onboarding_pending && (
+        <Suspense fallback={null}>
+          <Welcome />
+        </Suspense>
+      )}
     </div>
       <Reminders />
       <Toasts />

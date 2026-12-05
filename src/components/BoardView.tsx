@@ -148,15 +148,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     setColumnsState(next);
   }, []);
 
-  // Live ticker only runs while some task has a running timer.
-  const hasRunning = columns.some((c) => c.tasks.some((t) => t.running_entry));
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!hasRunning) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [hasRunning]);
-
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, {
@@ -930,7 +921,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 key={column.id}
                 column={column}
                 mascot={i === 0 && boardEmpty}
-                nowMs={nowMs}
                 busy={busy}
                 onAddTask={(columnId) => setModal({ mode: "create", columnId })}
                 onRenameColumn={onRenameColumn}
@@ -959,7 +949,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
               <SwingOverlay>
                 <TaskCardContent
                   task={activeTask}
-                  nowMs={nowMs}
                   busy
                   handle={
                     <span className="drag-handle">⠿</span>

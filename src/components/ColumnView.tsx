@@ -16,7 +16,6 @@ export const columnSortId = (id: string) => COLUMN_PREFIX + id;
 
 interface Props {
   column: ColumnWithTasks;
-  nowMs: number;
   busy: boolean;
   onAddTask: (columnId: string) => void;
   onRenameColumn: (column: ColumnWithTasks) => void;
@@ -36,7 +35,6 @@ interface Props {
 
 export function ColumnView({
   column,
-  nowMs,
   busy,
   onAddTask,
   onRenameColumn,
@@ -117,7 +115,6 @@ export function ColumnView({
             <TaskCard
               key={task.id}
               task={task}
-              nowMs={nowMs}
               busy={busy}
               onStart={onStart}
               onStop={onStop}

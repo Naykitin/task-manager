@@ -843,6 +843,12 @@ select {
   border-radius: 10px;
   padding: 12px 14px 13px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  /* Off-screen cards skip layout and paint: on a 1,500-card board one text change used
+     to re-lay out ~47k nodes (opening a task 342 ms -> 22 ms measured). Card menus are
+     portaled (Popover.tsx), so the paint containment clips nothing; ctrl-F still finds
+     skipped cards. The size is the estimate used until a card is first rendered. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
 }
 .card.running {
   border-color: rgba(var(--live-rgb), 0.5);
