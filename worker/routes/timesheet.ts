@@ -27,7 +27,22 @@ interface CompletedRow {
   client_color: string | null;
   rate_minor: number | null; // snapshot, else the client's current rate
   currency: string | null;
+  user_id: string;
 }
+
+/**
+ * Entries of the account's logins, read login by login through
+ * idx_time_entries_user_started (and idx_time_entries_one_running for open ones) instead
+ * of walking every task of every board: a one-day timesheet read ~26k rows on a big
+ * account. CROSS JOIN pins that order (SQLite never reorders it), so statistics cannot
+ * flip the plan into a scan across tenants. The visibleBoards filter stays, so this can
+ * only narrow the result: every entry on an account's task belongs to one of its logins
+ * (removing a member hands their entries to the owner, members.ts).
+ * For long ranges the board-first plan reads less (measured: a year 18.7k vs 29.6k).
+ */
+export const BY_LOGIN = `FROM users u CROSS JOIN time_entries te ON te.user_id = u.id`;
+export const BY_LOGIN_WHERE = `AND (u.id = ? OR u.account_id = ?)`;
+export const BY_LOGIN_MAX_DAYS = 92;
 
 /**
  * The ?start=&end=&tzOffset= of a report: an inclusive local date range turned into a
@@ -111,6 +126,7 @@ async function computeTimesheet(
     binds.push(personFilter);
   }
 
+  const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
     `SELECT te.started_at        AS started_at,
             te.duration_seconds  AS duration_seconds,
@@ -123,8 +139,9 @@ async function computeTimesheet(
             cl.color             AS client_color,
             COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
             CASE WHEN te.rate_minor IS NOT NULL THEN te.currency
-                 WHEN cl.rate_minor IS NOT NULL THEN cl.currency END AS currency
-       FROM time_entries te
+                 WHEN cl.rate_minor IS NOT NULL THEN cl.currency END AS currency,
+            te.user_id           AS user_id
+       ${byLogin ? BY_LOGIN : "FROM time_entries te"}
        JOIN tasks t   ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b  ON b.id = c.board_id
@@ -135,9 +152,10 @@ async function computeTimesheet(
         AND te.started_at <  ?
         ${clientSql}
         ${personSql}
+        ${byLogin ? BY_LOGIN_WHERE : ""}
       ORDER BY te.started_at ASC`,
   )
-    .bind(...binds)
+    .bind(...binds, ...(byLogin ? [who.accountId, who.accountId] : []))
     .all<CompletedRow>();
 
   // day -> task_id -> row
@@ -234,7 +252,14 @@ async function computeTimesheet(
     .all<{ id: string; email: string; display_name: string | null }>();
   let people: TimesheetPerson[] = [];
   if (who.seesActivity && accountUsers.results.length > 1) {
-    const perPerson = await env.DB.prepare(
+    // Without a person filter the rows above already hold every person's time.
+    const perPerson = !personFilter
+      ? {
+          results: [...results.reduce((m, r) => m.set(r.user_id, (m.get(r.user_id) ?? 0) + r.duration_seconds), new Map<string, number>())].map(
+            ([user_id, secs]) => ({ user_id, secs }),
+          ),
+        }
+      : await env.DB.prepare(
       `SELECT te.user_id AS user_id, COALESCE(SUM(te.duration_seconds), 0) AS secs
          FROM time_entries te
          JOIN tasks t   ON t.id = te.task_id
@@ -260,14 +285,15 @@ async function computeTimesheet(
 
   // Running timers of everyone on the account (excluded from total, reported separately);
   // only the caller's own when colleagues' activity is hidden from them.
+  // (logins first: a handful of open entries, not every entry of the account)
   const running = await env.DB.prepare(
-    `SELECT te.started_at FROM time_entries te
+    `SELECT te.started_at ${BY_LOGIN} AND te.ended_at IS NULL
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE ${vis.sql} AND te.ended_at IS NULL AND (? = 1 OR te.user_id = ?)`,
+      WHERE ${vis.sql} AND (? = 1 OR te.user_id = ?) ${BY_LOGIN_WHERE}`,
   )
-    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId)
+    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId, who.accountId, who.accountId)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>
