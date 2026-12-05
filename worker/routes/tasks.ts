@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
+import { ACCOUNT_TASK_COUNT, isTaskLimitViolation, taskLimitError, taskQuota, type TaskQuota } from "../plan.ts";
 import type {
   ProjectSnapshot,
   ProjectSnapshotBoard,
@@ -52,9 +53,33 @@ export function buildInsertTaskStmt(
     position: number;
     source: Task["source"];
     originVoiceNoteId: string | null;
+    /**
+     * On the first task of a write: the account's task cap, checked again inside the
+     * insert (parallel writes cannot pass it together). Over it, the column id becomes
+     * NULL and the NOT NULL error rolls back the whole batch (isTaskLimitViolation).
+     */
+    quota?: TaskQuota;
   },
 ): D1PreparedStatement {
   checkDescription(params.description);
+  if (params.quota) {
+    const q = params.quota;
+    return env.DB.prepare(
+      `INSERT INTO tasks (id, column_id, title, description, position, source, origin_voice_note_id)
+       SELECT ?, CASE WHEN ${ACCOUNT_TASK_COUNT} + ? <= ? THEN ? END, ?, ?, ?, ?, ?`,
+    ).bind(
+      params.id,
+      q.accountId,
+      q.adding,
+      q.limit,
+      params.columnId,
+      params.title,
+      params.description,
+      params.position,
+      params.source,
+      params.originVoiceNoteId,
+    );
+  }
   return env.DB.prepare(
     "INSERT INTO tasks (id, column_id, title, description, position, source, origin_voice_note_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
   ).bind(
@@ -101,15 +126,22 @@ export async function createTask(
     .first<{ pos: number }>();
 
   const id = newId();
-  await buildInsertTaskStmt(env, {
-    id,
-    columnId,
-    title,
-    description: description || null,
-    position: posRow?.pos ?? 0,
-    source: "manual",
-    originVoiceNoteId: null,
-  }).run();
+  const quota = taskQuota(who, 1);
+  try {
+    await buildInsertTaskStmt(env, {
+      id,
+      columnId,
+      title,
+      description: description || null,
+      position: posRow?.pos ?? 0,
+      source: "manual",
+      originVoiceNoteId: null,
+      quota,
+    }).run();
+  } catch (e) {
+    if (isTaskLimitViolation(e)) throw taskLimitError(who);
+    throw e;
+  }
   // Assignee and author of the last change (shown in an edit conflict).
   await env.DB.prepare("UPDATE tasks SET assignee_id = ?, updated_by = (SELECT id FROM users WHERE id = ?) WHERE id = ?")
     .bind(assignee, who.actorId, id)
