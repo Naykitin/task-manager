@@ -7,10 +7,12 @@
 // `wrangler d1 export` does not import), then the indexes.
 //
 // Backups contain personal data: the bucket must be private and in the EU
-// jurisdiction, and they expire after BACKUP_RETENTION_DAYS (also stated in the
-// privacy policy). deleted_accounts is in every dump, so accounts deleted after
+// jurisdiction, every file is encrypted with BACKUP_ENCRYPTION_KEY (lib/backupCrypto.ts;
+// no key, no backup: never a plain-text one), and they expire after
+// BACKUP_RETENTION_DAYS (also stated in the privacy policy). deleted_accounts is in every dump, so accounts deleted after
 // a backup can be deleted again after a restore (README, "Restoring a backup").
 import type { Env } from "../env.ts";
+import { encryptBackup } from "./backupCrypto.ts";
 
 export const BACKUP_PREFIX = "d1/";
 export const BACKUP_RETENTION_DAYS = 30;
@@ -173,11 +175,14 @@ async function gzip(text: string): Promise<ArrayBuffer> {
 /** Writes today's dump to R2 and removes dumps older than the retention window. */
 export async function runBackup(env: Env, now = new Date()): Promise<{ key: string; deleted: string[] } & DumpStats> {
   if (!env.BACKUPS) throw new Error("BACKUPS (R2) binding is not configured");
+  if (!env.BACKUP_ENCRYPTION_KEY) {
+    throw new Error("BACKUP_ENCRYPTION_KEY is not set: refusing to write an unencrypted backup");
+  }
   const iso = now.toISOString();
   const { sql, stats } = await dumpDatabase(env.DB, iso);
-  const key = `${BACKUP_PREFIX}${iso.slice(0, 10)}.sql.gz`;
-  await env.BACKUPS.put(key, await gzip(sql), {
-    httpMetadata: { contentType: "application/gzip" },
+  const key = `${BACKUP_PREFIX}${iso.slice(0, 10)}.sql.gz.enc`;
+  await env.BACKUPS.put(key, await encryptBackup(env.BACKUP_ENCRYPTION_KEY, await gzip(sql)), {
+    httpMetadata: { contentType: "application/octet-stream" },
     customMetadata: { created_at: iso, tables: String(stats.tables), rows: String(stats.rows) },
   });
 

@@ -38,6 +38,11 @@ export interface Env {
   SENTRY_ENVIRONMENT?: string;
   /** Private EU R2 bucket for the daily D1 backup (worker/lib/backup.ts); optional. */
   BACKUPS?: R2Bucket;
+  /**
+   * Encrypts every backup (lib/backupCrypto.ts), at least 32 characters. Without it no
+   * backup is written. Losing it means the backups cannot be read.
+   */
+  BACKUP_ENCRYPTION_KEY?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

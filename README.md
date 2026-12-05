@@ -577,9 +577,14 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
 1. **Before restoring**, save the list of deleted logins from the current
    database (the backup may be older than some deletions):
    `npx wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
-2. **Restore** into a new database, from R2:
+2. **Restore** into a new database, from R2. Backups are encrypted with the
+   `BACKUP_ENCRYPTION_KEY` secret (set it once with
+   `npx wrangler secret put BACKUP_ENCRYPTION_KEY`, 32+ random characters, and
+   keep a copy in a password manager: without it no backup can be read, and
+   without the secret the Worker writes no backup at all):
    ```sh
-   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz --jurisdiction eu --remote --file=restore.sql.gz
+   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz.enc --jurisdiction eu --remote --file=restore.sql.gz.enc
+   BACKUP_ENCRYPTION_KEY=... npm run backup:decrypt -- restore.sql.gz.enc restore.sql.gz
    gzip -d restore.sql.gz
    npx wrangler d1 create task-manager-db-restore --jurisdiction=eu
    npx wrangler d1 execute task-manager-db-restore --remote --file=restore.sql
