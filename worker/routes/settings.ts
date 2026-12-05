@@ -95,11 +95,16 @@ export async function resolveAnthropicKey(
   if (!opened) return null;
   if (opened.needsReencrypt) {
     // Made with the previous key (a rotation is under way): store it with the current one,
-    // only if the row still holds what was just read.
-    const fresh = await encryptSecret(env, userId, opened.plain);
-    await env.DB.prepare("UPDATE user_settings SET anthropic_key_enc = ? WHERE user_id = ? AND anthropic_key_enc = ?")
-      .bind(fresh, userId, row.anthropic_key_enc)
-      .run();
+    // only if the row still holds what was just read. Best effort: the key opened, so the
+    // feature works even if this write fails (or the current secret is missing).
+    try {
+      const fresh = await encryptSecret(env, userId, opened.plain);
+      await env.DB.prepare("UPDATE user_settings SET anthropic_key_enc = ? WHERE user_id = ? AND anthropic_key_enc = ?")
+        .bind(fresh, userId, row.anthropic_key_enc)
+        .run();
+    } catch (e) {
+      console.error("re-encrypting a saved key failed:", e instanceof Error ? e.message : e);
+    }
   }
   return { key: opened.plain, source: "user" };
 }

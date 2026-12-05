@@ -2,6 +2,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type { Env } from "./env.ts";
 import { HttpError, newId } from "./util.ts";
 import { PLAN_SQL, parsePlan, type Plan } from "./plan.ts";
+import { auditCutoff } from "./lib/retention.ts";
 
 // ---------------------------------------------------------------------------
 // Password hashing — PBKDF2 via the Web Crypto API (works natively in Workers,
@@ -106,6 +107,10 @@ export async function createSessionToken(
   const expired = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND (created_at < ? OR revoked_at IS NOT NULL)").bind(userId, expired),
+    // Housekeeping on every sign-in (there is no cron): the AI activity log of logins that
+    // stopped using MCP is pruned here too, so the 90 days hold for everyone
+    // (idx_mcp_audit_created covers it).
+    env.DB.prepare("DELETE FROM mcp_audit_log WHERE created_at < ?").bind(auditCutoff()),
     env.DB.prepare("INSERT INTO sessions (id, user_id, user_agent, last_seen_at) VALUES (?, ?, ?, ?)").bind(
       sid,
       userId,
@@ -231,7 +236,11 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     }
     // "Last active" for the device list, at most once an hour per session.
     if (!row.session_seen_at || Date.now() - Date.parse(row.session_seen_at) > 3_600_000) {
-      await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").bind(new Date().toISOString(), payload.sid).run();
+      // Best effort: a failed write must never decide whether the person is signed in.
+      await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?")
+        .bind(new Date().toISOString(), payload.sid)
+        .run()
+        .catch(() => undefined);
     }
     return { ...identityFromRow(payload.sub, row), sessionId: payload.sid };
   } catch {
@@ -256,15 +265,17 @@ export function sessionCookie(token: string): string {
 }
 
 /** Revokes the session a token names (sign out); a bad or expired token is ignored. */
-export async function revokeSessionToken(token: string, env: Env): Promise<void> {
+/** Returns the login whose session was revoked, or null. */
+export async function revokeSessionToken(token: string, env: Env): Promise<string | null> {
   try {
     const { payload } = await jwtVerify(token, secretKey(env));
-    if (typeof payload.sid !== "string" || typeof payload.sub !== "string") return;
-    await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+    if (typeof payload.sid !== "string" || typeof payload.sub !== "string") return null;
+    const res = await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
       .bind(new Date().toISOString(), payload.sid, payload.sub)
       .run();
+    return res.meta.changes ? payload.sub : null;
   } catch {
-    // nothing to revoke
+    return null; // nothing to revoke
   }
 }
 

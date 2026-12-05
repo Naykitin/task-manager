@@ -88,7 +88,7 @@ export async function listSessions(who: Identity, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT id, created_at, last_seen_at, user_agent FROM sessions
       WHERE user_id = ? AND revoked_at IS NULL AND created_at > ?
-      ORDER BY COALESCE(last_seen_at, created_at) DESC`,
+      ORDER BY COALESCE(last_seen_at, created_at) DESC LIMIT 50`,
   )
     .bind(who.actorId, since)
     .all<{ id: string; created_at: string; last_seen_at: string | null; user_agent: string | null }>();
@@ -103,6 +103,8 @@ export async function revokeSession(sessionId: string, who: Identity, env: Env):
     .bind(new Date().toISOString(), sessionId, who.actorId)
     .run();
   if (!res.meta.changes) throw new HttpError(404, "Session not found");
+  // That device's live socket closes; this login's other tabs reconnect with valid cookies.
+  await closeActorSockets(env, who.accountId, who.actorId);
   return json({ ok: true });
 }
 

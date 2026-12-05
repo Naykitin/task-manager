@@ -113,10 +113,11 @@ async function exportWholeAccount(env: Env, accountId: string) {
         WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
+    // The owner's own devices only: members' sign-in times are theirs (their own export),
+    // not account data (an owner must not get a record of when each member was active).
     sessions: await rows(
       env,
-      `SELECT user_id, created_at, last_seen_at, user_agent, revoked_at FROM sessions
-        WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
   };

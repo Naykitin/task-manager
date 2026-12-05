@@ -9,6 +9,7 @@ import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
 import { pendingTerms } from "../lib/terms.ts";
+import { auditCutoff } from "../lib/retention.ts";
 
 // ---------------------------------------------------------------------------
 // Minimal stateless MCP server over Streamable HTTP (JSON responses only).
@@ -185,8 +186,7 @@ function visibleTools(p: ApiPrincipal): Tool[] {
   return TOOLS.filter((t) => p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
 }
 
-/** How long the AI activity log is kept (days); stated in the Privacy Policy. */
-export const AUDIT_RETENTION_DAYS = 90;
+export { AUDIT_RETENTION_DAYS } from "../lib/retention.ts";
 
 /**
  * Records a tool call (name + outcome only; arguments are never stored) and drops this
@@ -201,7 +201,7 @@ function audit(
   error?: string,
   ctx?: ExecutionContext,
 ) {
-  const cutoff = new Date(Date.now() - AUDIT_RETENTION_DAYS * 86_400_000).toISOString();
+  const cutoff = auditCutoff();
   const pIns = env.DB.batch([
     env.DB.prepare(
       "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
