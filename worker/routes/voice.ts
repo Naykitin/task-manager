@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { visibleBoards } from "../permissions.ts";
-import { hasFeature, isTaskLimitViolation, requireTaskSlots, taskLimitError, VOICE_NOTE_LIMIT } from "../plan.ts";
+import { hasFeature, isTaskLimitViolation, taskLimitError, taskQuota, VOICE_NOTE_LIMIT } from "../plan.ts";
 import type { ApplyLinkInput, ApplyNewTaskInput, VoiceNote } from "../../shared/types.ts";
 import { buildInsertTaskStmt, getProjectSnapshot, loadTask } from "./tasks.ts";
 import { structureTranscript } from "../lib/structuring.ts";
@@ -333,7 +333,7 @@ export async function applyVoiceNote(
 
   const stmts: D1PreparedStatement[] = [];
   const createdTaskIds: string[] = [];
-  const quota = newTasks.length > 0 ? await requireTaskSlots(env, who, newTasks.length) : undefined;
+  const quota = taskQuota(who, newTasks.length);
 
   for (const t of newTasks) {
     const id = newId();

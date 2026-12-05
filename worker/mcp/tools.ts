@@ -1,5 +1,5 @@
 import type { Env } from "../env.ts";
-import { isTaskLimitViolation, requireTaskSlots, taskLimitError } from "../plan.ts";
+import { isTaskLimitViolation, taskLimitError, taskQuota } from "../plan.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
@@ -660,7 +660,7 @@ export const TOOLS: Tool[] = [
       const now = new Date().toISOString();
       const stmts: D1PreparedStatement[] = [];
       const created: any[] = [];
-      const quota = await requireTaskSlots(ctx.env, ctx.who, (a.tasks as Args[]).length);
+      const quota = taskQuota(ctx.who, (a.tasks as Args[]).length);
 
       for (const t of a.tasks as Args[]) {
         const title = requireString(t.title, "title", { max: 500 , line: true });

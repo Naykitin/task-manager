@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
-import { ACCOUNT_TASK_COUNT, isTaskLimitViolation, requireTaskSlots, taskLimitError, type TaskQuota } from "../plan.ts";
+import { ACCOUNT_TASK_COUNT, isTaskLimitViolation, taskLimitError, taskQuota, type TaskQuota } from "../plan.ts";
 import type {
   ProjectSnapshot,
   ProjectSnapshotBoard,
@@ -126,7 +126,7 @@ export async function createTask(
     .first<{ pos: number }>();
 
   const id = newId();
-  const quota = await requireTaskSlots(env, who, 1);
+  const quota = taskQuota(who, 1);
   try {
     await buildInsertTaskStmt(env, {
       id,

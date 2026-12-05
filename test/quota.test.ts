@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { TASK_LIMIT } from "../worker/plan.ts";
 import { buildInsertTaskStmt } from "../worker/routes/tasks.ts";
 import { isTaskLimitViolation } from "../worker/plan.ts";
-import { api, callTool, createApiKey, ok, register, seedAnthropicKey, type Session } from "./helpers.ts";
+import { addMember, api, callTool, createApiKey, ok, register, seedAnthropicKey, type Session } from "./helpers.ts";
 
 /** The first column of the account's default board. */
 async function firstColumn(me: Session): Promise<{ boardId: string; columnId: string; boardName: string }> {
@@ -81,6 +81,19 @@ describe("the task cap", () => {
     await stmt.run().catch((e) => (error = e));
     expect(isTaskLimitViolation(error)).toBe(true);
     expect(await countTasks(columnId)).toBe(TASK_LIMIT.free);
+  });
+
+  it("counts the whole account: a member of a full account is refused too", async () => {
+    const me = await register("quota-member-owner@example.test", { plan: "free" });
+    const { columnId } = await firstColumn(me);
+    // Free has no members: the owner had Pro, added a member, then went back to Free.
+    const grant = await env.DB.prepare("INSERT INTO plan_grants (id, account_id, plan, reason) VALUES ('g-quota', ?, 'pro', 'tester') RETURNING id").bind(me.id).first();
+    const member = await addMember(me, "quota-member@example.test", "member");
+    await env.DB.prepare("DELETE FROM plan_grants WHERE id = ?").bind((grant as { id: string }).id).run();
+    await fill(columnId, "member", TASK_LIMIT.free - (await countTasks(columnId)));
+    const res = await api("/api/tasks", { method: "POST", as: member, body: { column_id: columnId, title: "Over" } });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("task_limit");
   });
 
   it("Pro has room past the Free cap", async () => {

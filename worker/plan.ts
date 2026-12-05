@@ -122,7 +122,16 @@ export function taskLimitError(who: Pick<Identity, "plan">): HttpError {
   );
 }
 
-/** Room for `adding` more tasks, or 403; returns the quota for the guarded insert. */
+/**
+ * The quota for a guarded insert, with no read of its own: the insert counts once and,
+ * past the cap, fails and is reported as taskLimitError (isTaskLimitViolation). Counting
+ * an account of 50,000 tasks is not free (D1 bills rows read), so writes count only there.
+ */
+export function taskQuota(who: Identity, adding: number): TaskQuota {
+  return { accountId: who.accountId, limit: TASK_LIMIT[who.plan], adding };
+}
+
+/** Room for `adding` more tasks, or 403 (the CSV import, whose preview must say so). */
 export async function requireTaskSlots(env: Env, who: Identity, adding: number): Promise<TaskQuota> {
   const limit = TASK_LIMIT[who.plan];
   const row = await env.DB.prepare(`SELECT ${ACCOUNT_TASK_COUNT} AS n`).bind(who.accountId).first<{ n: number }>();

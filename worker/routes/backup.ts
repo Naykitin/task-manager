@@ -443,7 +443,12 @@ export async function importTimeEntriesCsv(
         await env.DB.batch(stmts.slice(i, i + CHUNK));
       }
     } catch (e) {
-      if (isTaskLimitViolation(e)) throw taskLimitError(who);
+      // Only if a parallel write filled the account after the check above: chunks before
+      // the first new task may have landed (a re-run skips them as duplicates).
+      if (isTaskLimitViolation(e)) {
+        const err = taskLimitError(who);
+        throw new HttpError(403, `${err.message} Part of the file may have been imported already.`, "task_limit");
+      }
       throw e;
     }
   }
