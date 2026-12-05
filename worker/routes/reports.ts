@@ -5,7 +5,7 @@ import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { isNarrowed, ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { Money, periodWindow } from "./timesheet.ts";
+import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from "./timesheet.ts";
 
 // GET /api/reports?start=&end=&tzOffset=&client_id= (client_id: an id, or "none").
 // Finished time of everyone in the account on the boards the caller may see, summed
@@ -64,11 +64,14 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
     binds.push(who.actorId);
   }
 
+  // Logins first for ranges up to ~3 months (see BY_LOGIN in timesheet.ts); the Reminders
+  // budget check asks for today and read ~8.7k rows on a big account.
+  const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
     `SELECT te.duration_seconds AS secs, te.user_id AS user_id, b.id AS board_id, b.name AS board_name,
             cl.id AS client_id, cl.name AS client_name, cl.color AS client_color,
             cl.is_personal AS is_personal, ${RATE_SQL}
-       FROM time_entries te
+       ${byLogin ? BY_LOGIN : "FROM time_entries te"}
        JOIN tasks t   ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b  ON b.id = c.board_id
@@ -76,9 +79,10 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
       WHERE ${vis.sql}
         AND te.ended_at IS NOT NULL
         AND te.started_at >= ? AND te.started_at < ?
-        ${clientSql}`,
+        ${clientSql}
+        ${byLogin ? BY_LOGIN_WHERE : ""}`,
   )
-    .bind(...binds)
+    .bind(...binds, ...(byLogin ? [who.accountId, who.accountId] : []))
     .all<Row>();
 
   const total = new Acc();
