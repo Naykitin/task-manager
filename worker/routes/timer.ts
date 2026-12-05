@@ -7,7 +7,7 @@ import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
-import { entryProblem } from "../lib/timeBounds.ts";
+import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -394,9 +394,10 @@ export async function updateTimeEntry(
     if (endedAt) {
       const problem = entryProblem(Date.parse(startedAt), Date.parse(endedAt));
       if (problem) throw new HttpError(400, problem);
-    } else if (Date.parse(startedAt) > Date.now() + 60_000 || Date.parse(startedAt) < Date.UTC(2000, 0, 1)) {
-      // A running entry: its start may not move into the future or before 2000.
-      throw new HttpError(400, "started_at of a running timer must be in the past");
+    } else if (Date.parse(startedAt) > Date.now() + 60_000 || Date.parse(startedAt) < Date.now() - MAX_ENTRY_SECONDS * 1000) {
+      // A running entry: its start may not move into the future, nor further back than
+      // one entry may last (a backdated timer would bill for years when stopped).
+      throw new HttpError(400, "started_at of a running timer must be within the last 7 days");
     }
 
     const duration = endedAt ? durationSeconds(startedAt, endedAt) : null;

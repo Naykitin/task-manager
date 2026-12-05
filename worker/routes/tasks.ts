@@ -213,7 +213,7 @@ export async function searchTasks(
   if (q.length > 200) throw new HttpError(400, "q is too long (max 200)");
   const boardId = url.searchParams.get("board_id");
   const limit = Math.min(
-    Math.max(Number(url.searchParams.get("limit") ?? "25") || 25, 1),
+    Math.max(Math.trunc(Number(url.searchParams.get("limit") ?? "25")) || 25, 1),
     100,
   );
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

@@ -222,7 +222,7 @@ export async function importTimeEntriesCsv(
       }
       // 09:00 on that day in the user's timezone, expressed in UTC.
       const startMs = Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 0, 0) - tz * 60_000;
-      const dateProblem = entryProblem(startMs, startMs + Math.round(secs) * 1000);
+      const dateProblem = entryProblem(startMs, startMs + Math.round(secs) * 1000, Date.now(), true);
       if (dateProblem) {
         problems.push({ line, reason: dateProblem });
         continue;
@@ -234,7 +234,7 @@ export async function importTimeEntriesCsv(
       problems.push({ line, reason: "invalid or non-increasing started_at/ended_at" });
       continue;
     }
-    const bounds = entryProblem(Date.parse(startedAt), Date.parse(endedAt));
+    const bounds = entryProblem(Date.parse(startedAt), Date.parse(endedAt), Date.now(), !isFull);
     if (bounds) {
       problems.push({ line, reason: bounds });
       continue;

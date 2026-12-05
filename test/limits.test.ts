@@ -139,3 +139,40 @@ describe("CSV import size", () => {
     expect(n?.n).toBe(0);
   });
 });
+
+describe("a running timer", () => {
+  it("cannot be backdated past 7 days, and a stop never records more than 7 days", async () => {
+    const A = await seedAccount("limits-backdate");
+    const started = await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: A.owner });
+    const id = started.entry.id as string;
+    const r = await api(`/api/time-entries/${id}`, { method: "PATCH", as: A.owner, body: { started_at: "2000-01-01T00:00:00Z" } });
+    expect(r.status).toBe(400);
+    // A forgotten timer (no auto-stop): stopping caps it at 7 days.
+    const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+    await env.DB.prepare("UPDATE time_entries SET started_at = ? WHERE id = ?").bind(old, id).run();
+    const stopped = await ok(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: A.owner });
+    expect(stopped.entry.duration_seconds).toBe(7 * 24 * 3600);
+  });
+});
+
+describe("search", () => {
+  it("does not tell the account's other devices to reload", async () => {
+    const { exports } = await import("cloudflare:workers");
+    const { BASE, addMember } = await import("./helpers.ts");
+    const A = await seedAccount("limits-search-notify");
+    const member = await addMember(A.owner, "limits-search-member@example.test", "member");
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/api/live?cid=s1`, { headers: { Upgrade: "websocket", Origin: BASE, cookie: member.cookie } }),
+    );
+    const ws = res.webSocket!;
+    ws.accept();
+    let pings = 0;
+    ws.addEventListener("message", () => pings++);
+    for (let i = 0; i < 3; i++) await ok("/api/tasks/search", { method: "POST", as: A.owner, body: { q: `Task ${i}` } });
+    await new Promise((r) => setTimeout(r, 500));
+    expect(pings).toBe(0);
+    ws.close();
+    expect((await api("/api/tasks/search", { method: "POST", as: A.owner, body: null })).status).toBe(400);
+    expect((await api("/api/tasks/search", { method: "POST", as: A.owner, body: { q: "Task", limit: 1.5 } })).status).toBe(200);
+  });
+});

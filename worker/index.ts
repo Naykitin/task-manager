@@ -164,6 +164,8 @@ async function route(
   if (method !== "GET" && method !== "HEAD" && !isSearch && !(await allow(env.MCP_LIMITER, `write:${who.actorId}`))) {
     return tooManyRequests();
   }
+  // Searches have their own budget (each is a scan of the account's tasks).
+  if (isSearch && !(await allow(env.MCP_LIMITER, `search:${who.actorId}`))) return tooManyRequests();
 
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
@@ -180,8 +182,9 @@ async function route(
   }
 
   const res = await authedRoute(req, env, url, who, [a, b, c, d]);
-  // Any successful change tells the user's other devices to refresh.
-  if (method !== "GET" && method !== "HEAD" && res.ok) {
+  // Any successful change tells the user's other devices to refresh (search is a read
+  // sent as POST: it changes nothing, and it runs on every keystroke).
+  if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
     notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"));
   }
   return res;
@@ -429,10 +432,11 @@ async function authedRoute(
 
 /** POST /api/tasks/search body { q?, assignee?, board_id?, limit? } as the GET query it replaces. */
 async function searchUrl(req: Request): Promise<URL> {
-  const body = await readJson<Record<string, unknown>>(req);
+  const body = await readJson<unknown>(req);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
   const u = new URL("https://internal.invalid/api/tasks/search");
   for (const k of ["q", "assignee", "board_id", "limit"]) {
-    const v = body[k];
+    const v = (body as Record<string, unknown>)[k];
     if (typeof v === "string" || typeof v === "number") u.searchParams.set(k, String(v));
   }
   return u;
