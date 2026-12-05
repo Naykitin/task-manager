@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
@@ -11,7 +11,6 @@ import { DescriptionPreview, SafeContent } from "./Markdown.tsx";
 
 interface Props {
   task: Task;
-  nowMs: number;
   busy: boolean;
   onStart: (task: Task) => void;
   onStop: (task: Task) => void;
@@ -91,10 +90,25 @@ export function TaskCard(props: Props) {
   );
 }
 
+/**
+ * The current time, ticking every second only while `active`. Each card with a running
+ * timer ticks by itself: a ticker in the board used to re-render every card of the board
+ * each second (measured ~0.5 s of script per 5 s on a 1,500-card board).
+ */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
 /** The inside of a card. Also drawn (inert) in the drag overlay, so the whole card follows the pointer. */
 export function TaskCardContent({
   task,
-  nowMs,
   busy,
   onStart,
   onStop,
@@ -114,6 +128,7 @@ export function TaskCardContent({
   const assignee = task.assignee_id ? byId.get(task.assignee_id) : undefined;
   const me = meId ? byId.get(meId) : undefined;
   const running = task.running_entry != null;
+  const nowMs = useNow(running);
   const liveExtra = running
     ? Math.max(0, Math.floor((nowMs - new Date(task.running_entry!.started_at).getTime()) / 1000))
     : 0;

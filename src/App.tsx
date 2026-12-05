@@ -1,16 +1,13 @@
-import { useEffect, useState } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
-import { Welcome } from "./components/Welcome.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
-import { TimeView } from "./components/TimeView.tsx";
 import { PomodoroChip } from "./components/PomodoroChip.tsx";
 import { TeamNow } from "./components/TeamNow.tsx";
-import { Settings } from "./components/Settings.tsx";
 import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
@@ -18,6 +15,61 @@ import { AccountMenu } from "./components/AccountMenu.tsx";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
+
+/**
+ * Loads a part of the app on first use instead of with the first page (Settings, the
+ * time pages and the welcome tour were ~90 KB of the 400 KB bundle). After a deploy an
+ * open tab may ask for a chunk name that no longer exists: reload once to get the new
+ * version. The time of that reload is kept in sessionStorage: a second failure within
+ * 30 s is not a stale tab but a broken chunk, so it shows an error instead of looping.
+ */
+function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>) {
+  return lazy(async () => {
+    try {
+      return { default: await load() };
+    } catch (e) {
+      let recent = true; // no storage: never risk a loop
+      try {
+        recent = Date.now() - Number(sessionStorage.getItem("chunk-reload") ?? 0) < 30_000;
+        if (!recent) sessionStorage.setItem("chunk-reload", String(Date.now()));
+      } catch {
+        /* storage unavailable */
+      }
+      if (!recent) location.reload();
+      throw e;
+    }
+  });
+}
+
+/** A lazy part that failed to load shows this instead of blanking the whole app. */
+class PartBoundary extends Component<{ children: ReactNode; quiet?: boolean }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    if (this.props.quiet) return null; // an optional extra (the welcome tour): just skip it
+    return (
+      <div className="center-pad">
+        <p>This part of the app could not be loaded.</p>
+        <button type="button" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
+
+const Settings = lazyPart(() => import("./components/Settings.tsx").then((m) => m.Settings));
+const TimeView = lazyPart(() => import("./components/TimeView.tsx").then((m) => m.TimeView));
+const Welcome = lazyPart(() => import("./components/Welcome.tsx").then((m) => m.Welcome));
+
+const pageLoading = (
+  <div className="center-pad">
+    <div className="spinner" />
+  </div>
+);
 
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
@@ -118,12 +170,22 @@ export function App() {
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
-        {view === "timesheet" && <TimeView />}
-        {view === "settings" && <Settings />}
+        <PartBoundary key={view}>
+          <Suspense fallback={pageLoading}>
+            {view === "timesheet" && <TimeView />}
+            {view === "settings" && <Settings />}
+          </Suspense>
+        </PartBoundary>
       </main>
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
-      {user.onboarding_pending && <Welcome />}
+      {user.onboarding_pending && (
+        <PartBoundary quiet>
+          <Suspense fallback={null}>
+            <Welcome />
+          </Suspense>
+        </PartBoundary>
+      )}
     </div>
       <Reminders />
       <Toasts />
