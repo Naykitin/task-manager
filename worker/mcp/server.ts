@@ -301,10 +301,10 @@ async function dispatch(
       let data: unknown;
       try {
         data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
-        audit(env, p, tool.name, true, undefined);
+        audit(env, p, tool.name, true, undefined, ctx);
       } catch (e) {
         // Reads through resources show in the activity log like tool calls.
-        audit(env, p, tool.name, false, e instanceof HttpError ? auditError(e) : "internal error");
+        audit(env, p, tool.name, false, e instanceof HttpError ? auditError(e) : "internal error", ctx);
         throw e;
       }
       return {
@@ -429,7 +429,7 @@ export async function handleMcp(
     // The request was charged once above; every further tools/call in a batch is charged
     // too, so a batch of 15 cannot do 15 times the work of one request.
     const charged = async (m: RpcMessage, first: boolean) => {
-      if (m?.method !== "tools/call" || first) return handle(m);
+      if (!DATA_METHODS.has(m?.method ?? "") || first) return handle(m);
       if (await allow(env.MCP_LIMITER, `user:${principal.actorId}`)) return handle(m);
       return m.id === undefined ? null : { jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Too many requests, slow down" } };
     };
@@ -446,7 +446,7 @@ export async function handleMcp(
       while (idx < body.length) {
         const i = idx++;
         const m = body[i] as RpcMessage;
-        const isFirst = firstCall && m?.method === "tools/call";
+        const isFirst = firstCall && DATA_METHODS.has(m?.method ?? "");
         if (isFirst) firstCall = false;
         out[i] = await charged(m, isFirst);
       }

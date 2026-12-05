@@ -5,6 +5,7 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
+import { cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { boardInScope } from "../lib/scope.ts";
 import type { Identity } from "../auth.ts";
 
@@ -58,7 +59,8 @@ async function closeFocusEntry(env: Env, userId: string, taskId: string, at: str
     .first<{ id: string; started_at: string }>();
   if (!r) return;
   const startMs = Date.parse(r.started_at);
-  const endMs = Math.max(Date.parse(at), startMs);
+  // Capped like every stop (auto-stop limit, and never more than 7 days).
+  const endMs = Math.max(Date.parse(cappedEnd(r.started_at, at, await getAutoStopHours(env, userId))), startMs);
   await env.DB.prepare(
     "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
   )

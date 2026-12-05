@@ -446,14 +446,11 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     return errorPage("redirect_uri does not match a registered URI.");
   }
 
-  const issuer = originOf(req);
   const state = p.get("state") ?? undefined;
   // A malformed request is shown here, not redirected: registration is open, so a
   // redirect before any consent would make this URL an open redirect to an attacker's
   // site (RFC 9700 4.11.2). Real clients never send these.
   const fail = (_error: string, desc: string) => errorPage(`This app sent an invalid request: ${desc}.`);
-  void issuer;
-  void state;
 
   if (p.get("response_type") !== "code") return fail("unsupported_response_type", "Only response_type=code is supported");
   const challenge = p.get("code_challenge") ?? "";
@@ -537,8 +534,11 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
           await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash }),
         ),
       };
-    } catch {
-      return rerender("Invalid email or password.");
+    } catch (e) {
+      // Only the "password changed meanwhile" refusal reads as a wrong password; an outage
+      // stays an error.
+      if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
+      throw e;
     }
   }
 
