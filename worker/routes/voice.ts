@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { visibleBoards } from "../permissions.ts";
-import { hasFeature } from "../plan.ts";
+import { hasFeature, isTaskLimitViolation, requireTaskSlots, taskLimitError, VOICE_NOTE_LIMIT } from "../plan.ts";
 import type { ApplyLinkInput, ApplyNewTaskInput, VoiceNote } from "../../shared/types.ts";
 import { buildInsertTaskStmt, getProjectSnapshot, loadTask } from "./tasks.ts";
 import { structureTranscript } from "../lib/structuring.ts";
@@ -41,11 +41,21 @@ export async function createVoiceNote(
   }
 
   const id = newId();
-  await env.DB.prepare(
-    "INSERT INTO voice_notes (id, user_id, audio_url, transcript, status, author_id) VALUES (?, ?, ?, ?, 'pending', ?)",
+  // A cap per account, checked inside the insert (see VOICE_NOTE_LIMIT).
+  const limit = VOICE_NOTE_LIMIT[who.plan];
+  const stored = await env.DB.prepare(
+    `INSERT INTO voice_notes (id, user_id, audio_url, transcript, status, author_id)
+     SELECT ?, ?, ?, ?, 'pending', ? WHERE (SELECT COUNT(*) FROM voice_notes WHERE user_id = ?) < ?`,
   )
-    .bind(id, userId, audioUrl, transcript, who.actorId)
+    .bind(id, userId, audioUrl, transcript, who.actorId, userId, limit)
     .run();
+  if (!stored.meta.changes) {
+    throw new HttpError(
+      403,
+      `An account can keep at most ${limit.toLocaleString("en")} voice notes. Delete old ones first.`,
+      "voice_note_limit",
+    );
+  }
 
   const note = await env.DB.prepare(
     `SELECT id, user_id, audio_url, transcript, status, created_at, reviewed_at
@@ -323,6 +333,7 @@ export async function applyVoiceNote(
 
   const stmts: D1PreparedStatement[] = [];
   const createdTaskIds: string[] = [];
+  const quota = newTasks.length > 0 ? await requireTaskSlots(env, who, newTasks.length) : undefined;
 
   for (const t of newTasks) {
     const id = newId();
@@ -339,6 +350,7 @@ export async function applyVoiceNote(
         position,
         source: "ai_voice",
         originVoiceNoteId: noteId,
+        quota: createdTaskIds.length === 1 ? quota : undefined,
       }),
     );
 
@@ -373,6 +385,7 @@ export async function applyVoiceNote(
     )
       .bind(noteId, claimedAt)
       .run();
+    if (isTaskLimitViolation(e)) throw taskLimitError(who);
     throw e;
   }
 

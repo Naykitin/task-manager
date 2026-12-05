@@ -2,7 +2,7 @@ import type { Env } from "../env.ts";
 import { buildInsertTaskStmt } from "./tasks.ts";
 import type { Identity } from "../auth.ts";
 import { isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
-import { FREE_BOARD_LIMIT, hasFeature } from "../plan.ts";
+import { FREE_BOARD_LIMIT, hasFeature, isTaskLimitViolation, requireTaskSlots, taskLimitError } from "../plan.ts";
 import { cleanLine, HttpError, json, newId, readJson } from "../util.ts";
 import { csvCell, fromCsvCell } from "../lib/csv.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
@@ -323,6 +323,7 @@ export async function importTimeEntriesCsv(
 
   // ---- plan ----
   const stmts: D1PreparedStatement[] = [];
+  let firstTask: { index: number; params: Parameters<typeof buildInsertTaskStmt>[1] } | null = null;
   let createdBoards = 0;
   // Free keeps to FREE_BOARD_LIMIT boards: lines for a new board are skipped.
   const boardRoom = hasFeature(who, "boards")
@@ -385,17 +386,17 @@ export async function importTimeEntriesCsv(
         (e.column && cols.find((c) => norm(c.name) === norm(e.column!))) || cols[0];
       const pos = nextPos.get(target.id) ?? 0;
       nextPos.set(target.id, pos + 1);
-      stmts.push(
-        buildInsertTaskStmt(env, {
-          id: taskId,
-          columnId: target.id,
-          title: e.task,
-          description: null,
-          position: pos,
-          source: "manual",
-          originVoiceNoteId: null,
-        }),
-      );
+      const params = {
+        id: taskId,
+        columnId: target.id,
+        title: e.task,
+        description: null,
+        position: pos,
+        source: "manual" as const,
+        originVoiceNoteId: null,
+      };
+      if (!firstTask) firstTask = { index: stmts.length, params };
+      stmts.push(buildInsertTaskStmt(env, params));
     }
 
     const k = key(taskId, e.startedAt, e.endedAt);
@@ -426,11 +427,24 @@ export async function importTimeEntriesCsv(
     imported++;
   }
 
+  // The account's task cap (also on a dry run, so the preview says so). The first new
+  // task checks it again inside its insert; the chunks after it are not one transaction,
+  // so a parallel write can pass the cap by at most one import's worth.
+  if (firstTask) {
+    const quota = await requireTaskSlots(env, who, createdTasks);
+    stmts[firstTask.index] = buildInsertTaskStmt(env, { ...firstTask.params, quota });
+  }
+
   if (!dryRun) {
     // Statements are ordered parents-first (board, columns, task, entry), so
     // chunking is safe; a re-run after a failure skips what already landed.
-    for (let i = 0; i < stmts.length; i += CHUNK) {
-      await env.DB.batch(stmts.slice(i, i + CHUNK));
+    try {
+      for (let i = 0; i < stmts.length; i += CHUNK) {
+        await env.DB.batch(stmts.slice(i, i + CHUNK));
+      }
+    } catch (e) {
+      if (isTaskLimitViolation(e)) throw taskLimitError(who);
+      throw e;
     }
   }
 

@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { isTaskLimitViolation, requireTaskSlots, taskLimitError } from "../plan.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
@@ -659,6 +660,7 @@ export const TOOLS: Tool[] = [
       const now = new Date().toISOString();
       const stmts: D1PreparedStatement[] = [];
       const created: any[] = [];
+      const quota = await requireTaskSlots(ctx.env, ctx.who, (a.tasks as Args[]).length);
 
       for (const t of a.tasks as Args[]) {
         const title = requireString(t.title, "title", { max: 500 , line: true });
@@ -678,6 +680,7 @@ export const TOOLS: Tool[] = [
             position: pos,
             source: "manual",
             originVoiceNoteId: null,
+            quota: stmts.length === 0 ? quota : undefined,
           }),
         );
 
@@ -698,7 +701,12 @@ export const TOOLS: Tool[] = [
         });
       }
 
-      await ctx.env.DB.batch(stmts);
+      try {
+        await ctx.env.DB.batch(stmts);
+      } catch (e) {
+        if (isTaskLimitViolation(e)) throw taskLimitError(ctx.who);
+        throw e;
+      }
       return { created: created.length, tasks: created };
     },
   },
