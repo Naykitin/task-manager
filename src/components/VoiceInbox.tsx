@@ -4,6 +4,7 @@ import type {
   BoardDetail,
   StructuredLink,
   Task,
+  VoiceNote,
 } from "../../shared/types.ts";
 import { api } from "../api.ts";
 
@@ -144,7 +145,12 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
   const [applying, setApplying] = useState(false);
   const [appliedTasks, setAppliedTasks] = useState<Task[] | null>(null);
   const [discarding, setDiscarding] = useState(false);
-  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  // Notes made by "Structure" that were never applied or discarded (the dialog was
+  // closed). They can be reused or discarded from the list under the counter.
+  const [pending, setPending] = useState<VoiceNote[] | null>(null);
+  const pendingCount = pending?.length ?? null;
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const [pendingBusy, setPendingBusy] = useState<string | null>(null);
   // null = still checking; only gate the UI on an explicit `false` so a
   // slow/failed check doesn't flash a "disabled" message for a working server.
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -171,8 +177,24 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
   function refreshPendingCount() {
     api
       .listVoiceNotes("pending")
-      .then(({ notes }) => setPendingCount(notes.length))
+      .then(({ notes }) => setPending(notes))
       .catch(() => {});
+  }
+
+  /** "Use": the note's text goes back into the box; the old note is discarded, since
+   *  Structure makes a new one from the box. "Discard": just discards it. */
+  async function resolvePending(note: VoiceNote, use: boolean) {
+    setPendingBusy(note.id);
+    setError(null);
+    try {
+      await api.discardVoiceNote(note.id);
+      if (use) setTranscript((prev) => (prev.trim() ? `${prev.trim()}\n\n${note.transcript}` : note.transcript));
+      refreshPendingCount();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update the note");
+    } finally {
+      setPendingBusy(null);
+    }
   }
 
   useEffect(() => {
@@ -343,8 +365,34 @@ export function VoiceInbox({ boardId, onApplied }: Props) {
   return (
     <div className="voice-inbox">
       {pendingCount !== null && pendingCount > 0 && (
-        <div className="voice-pending-count">
-          {pendingCount} pending note{pendingCount === 1 ? "" : "s"} awaiting review
+        <div className="voice-pending">
+          <button
+            type="button"
+            className="voice-pending-count voice-pending-toggle"
+            aria-expanded={pendingOpen}
+            onClick={() => setPendingOpen((o) => !o)}
+          >
+            {pendingCount} unfinished note{pendingCount === 1 ? "" : "s"} · {pendingOpen ? "hide" : "show"}
+          </button>
+          {pendingOpen && (
+            <ul className="voice-pending-list">
+              {pending!.map((note) => (
+                <li key={note.id}>
+                  <span className="voice-pending-text" title={note.transcript}>
+                    {note.transcript.length > 140 ? `${note.transcript.slice(0, 140)}…` : note.transcript}
+                  </span>
+                  <span className="voice-pending-actions">
+                    <button type="button" className="btn ghost sm" disabled={pendingBusy !== null} onClick={() => void resolvePending(note, true)}>
+                      Use
+                    </button>
+                    <button type="button" className="btn ghost sm" disabled={pendingBusy !== null} onClick={() => void resolvePending(note, false)}>
+                      Discard
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       <textarea
