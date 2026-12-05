@@ -126,7 +126,7 @@ export async function openEntry(
   // The caller's visibility was checked before this call; if the board turned private (or
   // left their client list) in between, take the entry back instead of leaving a timer
   // running on something they cannot see (and could not stop).
-  if (!(await taskInScope(env, userId, taskId))) {
+  if (!(await taskInScope(env, userId, taskId, { track: true }))) {
     await env.DB.prepare("DELETE FROM time_entries WHERE id = ?").bind(id).run();
     throw new HttpError(404, "Task not found");
   }

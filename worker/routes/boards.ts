@@ -145,22 +145,20 @@ export async function updateBoard(
     if (isNarrowed(who) && !body.client_id) {
       throw new HttpError(400, "A board must keep one of your clients");
     }
-    // The board's client decides whom its tracked hours are billed to (and at which rate,
-    // for entries without a snapshot): once there is time on it, only the owner moves it.
+    // The board's client decides whom its hours are billed to and which of that client's
+    // viewers (often the customer) read it: only the owner moves a board to another client.
     if (!can(who, "client:manage")) {
-      const row = await env.DB.prepare(
-        `SELECT b.client_id,
-                EXISTS (SELECT 1 FROM time_entries te JOIN tasks t ON t.id = te.task_id
-                          JOIN columns c ON c.id = t.column_id WHERE c.board_id = b.id) AS has_time
-           FROM boards b WHERE b.id = ?`,
-      )
+      const row = await env.DB.prepare("SELECT client_id FROM boards WHERE id = ?")
         .bind(boardId)
-        .first<{ client_id: string | null; has_time: number }>();
-      if (row && row.has_time && (row.client_id ?? null) !== (body.client_id || null)) {
-        throw new HttpError(403, "Time was tracked on this board: only the account owner can change its client");
+        .first<{ client_id: string | null }>();
+      if (row && (row.client_id ?? null) !== (body.client_id || null)) {
+        throw new HttpError(403, "Only the account owner can change a board's client");
       }
+      // Unchanged: nothing to write (a write here could undo the owner's change made
+      // at the same moment).
+    } else {
+      writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
     }
-    writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
   }
   if (body.pomodoro_enabled !== undefined) {
     if (typeof body.pomodoro_enabled !== "boolean") {
@@ -191,7 +189,11 @@ export async function updateBoard(
       base: baseFor("budget", parseBudget),
     });
   }
-  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
+  if (writes.length === 0) {
+    // A member re-sending the board's current client: nothing changes.
+    if (body.client_id !== undefined) return json({ board: withBudget(await readVisibleBoard(env, who, boardId), who) });
+    throw new HttpError(400, "Nothing to update");
+  }
   const r = await casUpdate(env, {
     table: "boards",
     id: boardId,
@@ -543,13 +545,19 @@ export async function deleteColumn(
   requireCan(who, "content:delete");
   await assertColumnVisible(env, who, columnId);
   // Same rule as deleteTask: a member cannot wipe other people's hours with a column.
+  // While colleagues' activity is hidden, the refusal does not say why.
   if (!can(who, "time:edit_any")) {
     const others = await env.DB.prepare(
       "SELECT 1 FROM time_entries WHERE task_id IN (SELECT id FROM tasks WHERE column_id = ?) AND user_id <> ? LIMIT 1",
     )
       .bind(columnId, who.actorId)
       .first();
-    if (others) throw new HttpError(403, "Other people tracked time in this column: only the account owner can delete it");
+    if (others) {
+      throw new HttpError(
+        403,
+        ownHoursOnly(who) ? "Only the account owner can delete this column" : "Other people tracked time in this column: only the account owner can delete it",
+      );
+    }
   }
   await env.DB.batch([
     env.DB.prepare(

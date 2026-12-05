@@ -66,9 +66,11 @@ describe("moving tracked hours to another client", () => {
     expect((await api(`/api/boards/${A.boardId}`, { method: "PATCH", as: member, body: { client_id: A.otherClientId } })).status).toBe(403);
     const otherCol = (await ok(`/api/boards/${A.otherBoardId}`, { as: A.owner })).board.columns[0].id;
     expect((await api(`/api/tasks/${A.taskId}/move`, { method: "PATCH", as: member, body: { column_id: otherCol } })).status).toBe(403);
-    // A board without time: the member may still pick its client.
+    // Since the third audit, a board without time too: its client's viewers would read it.
     const fresh = (await ok("/api/boards", { method: "POST", as: A.owner, body: { name: "No time yet", client_id: A.clientId } })).board.id;
-    expect((await api(`/api/boards/${fresh}`, { method: "PATCH", as: member, body: { client_id: A.otherClientId } })).status).toBe(200);
+    expect((await api(`/api/boards/${fresh}`, { method: "PATCH", as: member, body: { client_id: A.otherClientId } })).status).toBe(403);
+    // Keeping the same client is no change.
+    expect((await api(`/api/boards/${fresh}`, { method: "PATCH", as: member, body: { client_id: A.clientId, name: "Renamed" } })).status).toBe(200);
     // The owner may.
     expect((await api(`/api/boards/${A.boardId}`, { method: "PATCH", as: A.owner, body: { client_id: A.otherClientId } })).status).toBe(200);
   });
