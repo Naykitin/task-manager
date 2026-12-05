@@ -16,6 +16,18 @@ import { createInterface } from "node:readline";
 const url = process.env.TASK_MANAGER_MCP_URL || process.argv[2];
 const key = process.env.TASK_MANAGER_API_KEY;
 
+// The key travels in every request: only over https (or to this machine).
+try {
+  const u = url ? new URL(url) : null;
+  if (u && u.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) {
+    console.error("task-manager MCP bridge: refusing to send the API key to a non-https URL: " + u.origin);
+    process.exit(1);
+  }
+} catch {
+  console.error("task-manager MCP bridge: TASK_MANAGER_MCP_URL is not a valid URL.");
+  process.exit(1);
+}
+
 if (!url || !key) {
   console.error(
     "task-manager MCP bridge: set TASK_MANAGER_MCP_URL (or pass the URL as an argument) and TASK_MANAGER_API_KEY.",

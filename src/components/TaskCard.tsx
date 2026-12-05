@@ -7,7 +7,7 @@ import { IconChecklist, IconLink, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Avatar, usePeople } from "../people.tsx";
-import { stripMarkdown } from "../markdown.ts";
+import { DescriptionPreview, SafeContent } from "./Markdown.tsx";
 
 interface Props {
   task: Task;
@@ -150,7 +150,11 @@ export function TaskCardContent({
       </div>
 
       {task.description && (
-        <div className="card-desc">{stripMarkdown(task.description)}</div>
+        <div className="card-desc">
+          <SafeContent fallback={task.description.slice(0, 300)}>
+            <DescriptionPreview source={task.description} />
+          </SafeContent>
+        </div>
       )}
 
       {task.links.length > 0 && (

@@ -55,3 +55,23 @@ describe("blocks and inline", () => {
     expect(stripMarkdown("## Plan\n**Fix** the [login](https://x.example)\n- [ ] test")).toBe("Plan\nFix the login\n☐ test");
   });
 });
+
+describe("hostile descriptions stay cheap and never throw", () => {
+  it("deep quote nesting is text past a few levels, not recursion", () => {
+    const deep = ">".repeat(5000) + " x";
+    expect(() => parseMarkdown(deep)).not.toThrow();
+    expect(() => stripMarkdown(deep)).not.toThrow();
+  });
+
+  it("a long line of brackets parses quickly", () => {
+    for (const s of ["[".repeat(20000), "[a".repeat(10000), "*".repeat(20000), "`".repeat(20000)]) {
+      const t0 = performance.now();
+      const out = parseInline(s);
+      expect(performance.now() - t0).toBeLessThan(500);
+      // The tail past the markup limit is kept as plain text.
+      const flat = (ns: unknown[]): string =>
+        (ns as { v?: string; c?: unknown[] }[]).map((n) => n.v ?? (n.c ? flat(n.c) : "")).join("");
+      expect(flat(out).endsWith(s.slice(-1000))).toBe(true);
+    }
+  });
+});
