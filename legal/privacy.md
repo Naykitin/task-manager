@@ -29,8 +29,9 @@ controller of that data and we process it on your behalf as a processor. The
 |---|---|---|
 | **Account:** email, password (stored only as a salted PBKDF2 hash), account creation date, role in an account (owner, member, viewer) | Create and secure your account, sign you in | Contract (6.1.b) |
 | **Your content:** boards, columns, tasks, checklists, links, clients and rates, time entries, Pomodoro sessions, voice-note transcripts, settings | Provide the service you use | Contract (6.1.b) |
-| **Connections:** API keys and AI-client connections (OAuth) you create, stored as hashes; their names, permissions and last use; a log of actions taken through them (tool, time, success) | Let AI assistants and tools act on your boards, and let you see what they did | Contract (6.1.b) |
+| **Connections:** API keys and AI-client connections (OAuth) you create, stored as hashes; their names, permissions and last use; a log of actions taken through them (tool, time, success, and for a refused action an error code, never its content or arguments) | Let AI assistants and tools act on your boards, and let you see what they did | Contract (6.1.b) |
 | **Your Anthropic API key** (optional) | Structure voice notes using Claude with your own key | Contract (6.1.b); the key is stored encrypted (AES-256-GCM) |
+| **Signed-in devices:** for each browser session, when it started, when it was last active, and your browser's user agent (to show your devices and let you sign one out) | Keep your account secure; let you see and end sessions | Contract and legitimate interest in security (6.1.b, 6.1.f) |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
 | **Technical data:** IP address, browser user agent, request time and path | Keep the service secure: rate limiting, bot checks at sign-up and sign-in, abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
 | **Error reports:** error message, stack trace, page or API path (without query strings), browser and app version | Find and fix bugs | Legitimate interest (6.1.f). No user, email, IP, cookies, request bodies or content are included |
@@ -53,9 +54,10 @@ section 4).
 | Data | Kept |
 |---|---|
 | Account and content | Until you delete it or your account. Deletion is immediate in the live database. |
-| Backups | Encrypted daily backups in the EU, kept 30 days, then deleted. A deleted account disappears from all backups within 30 days. |
+| Backups | When enabled: daily backups in the EU, each encrypted with our own key (AES-256-GCM) before storage, kept 30 days, then deleted. A deleted account disappears from all backups within 30 days. VERIFY (backups are not enabled yet). |
 | Ids of deleted logins | 90 days, only to delete them again if a backup ever has to be restored. No email or content. |
-| Connection activity log | While the account exists. |
+| Connection activity log | 90 days, then deleted automatically. |
+| Signed-in devices (sessions) | Until you sign out (or sign out everywhere), at most 30 days. |
 | Operator log (ids of accounts looked up or deleted on request) | 2 years. |
 | Security logs (IP, path) at our hosting provider | A few days. VERIFY (Cloudflare Workers Logs retention on the plan used). |
 | Error reports | 90 days. VERIFY (Sentry plan retention). |

@@ -12,7 +12,7 @@ third-party cookies.
 
 | Name | Purpose | Duration | Type |
 |---|---|---|---|
-| `tm_session` | Keeps you signed in. HttpOnly, Secure, SameSite=Lax; not readable by scripts | 30 days, or until you sign out | First-party, strictly necessary |
+| `__Host-tm_session` | Keeps you signed in. HttpOnly, Secure, SameSite=Lax; not readable by scripts | 30 days, or until you sign out | First-party, strictly necessary |
 
 ## Storage in your browser (not cookies)
 
@@ -24,6 +24,9 @@ the way you left it. They never leave your device.
 | `tm_theme` | Light or dark theme |
 | `tm_last_board_id` | The board to open next time |
 | `tm_speech_lang` | Language for voice input |
+| `tm_skin`, `tm_time_tab`, `tm_only_mine`, `tm_team_mode` | Look of the app, the last Time tab, and board filters |
+| `tm_notify`, `tm_notify_fired` | Whether you turned on reminders, and which were already shown |
+| other `tm_…` keys | Hints you dismissed (for example the AI assistant tip) |
 
 The app can also work offline as an installed app (PWA); your browser keeps
 the app's own files for that.
