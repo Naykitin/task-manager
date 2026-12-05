@@ -266,7 +266,13 @@ export async function deleteTask(
     const others = await env.DB.prepare("SELECT 1 FROM time_entries WHERE task_id = ? AND user_id <> ? LIMIT 1")
       .bind(taskId, who.actorId)
       .first();
-    if (others) throw new HttpError(403, "Other people tracked time on this task: only the account owner can delete it");
+    // While colleagues' activity is hidden, the refusal does not say why.
+    if (others) {
+      throw new HttpError(
+        403,
+        ownHoursOnly(who) ? "Only the account owner can delete this task" : "Other people tracked time on this task: only the account owner can delete it",
+      );
+    }
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM task_links WHERE from_task_id = ? OR to_task_id = ?").bind(
@@ -312,17 +318,16 @@ export async function moveTask(
   const sourceBoardId = current.source_board_id;
   const targetBoardId = current.target_board_id;
 
-  // Moving a task with tracked time to a board of another client moves those hours to
-  // that client's invoice: only the owner (who manages clients) does that.
+  // Moving a task to a board of another client moves its hours to that client's invoice
+  // and shows it to that client's viewers: only the owner (who manages clients) does that.
   if (sourceBoardId !== targetBoardId && !can(who, "client:manage")) {
     const row = await env.DB.prepare(
-      `SELECT (SELECT client_id FROM boards WHERE id = ?) AS src, (SELECT client_id FROM boards WHERE id = ?) AS dst,
-              EXISTS (SELECT 1 FROM time_entries WHERE task_id = ?) AS has_time`,
+      "SELECT (SELECT client_id FROM boards WHERE id = ?) AS src, (SELECT client_id FROM boards WHERE id = ?) AS dst",
     )
-      .bind(sourceBoardId, targetBoardId, taskId)
-      .first<{ src: string | null; dst: string | null; has_time: number }>();
-    if (row && row.has_time && (row.src ?? null) !== (row.dst ?? null)) {
-      throw new HttpError(403, "Time was tracked on this task: only the account owner can move it to another client's board");
+      .bind(sourceBoardId, targetBoardId)
+      .first<{ src: string | null; dst: string | null }>();
+    if (row && (row.src ?? null) !== (row.dst ?? null)) {
+      throw new HttpError(403, "Only the account owner can move a task to another client's board");
     }
   }
 

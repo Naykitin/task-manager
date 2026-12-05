@@ -836,6 +836,12 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 header={
                   <div className="menu-note">
                     Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
+                    {!perms.canManageClients && currentClient && (
+                      <>
+                        <br />
+                        Client: <strong>{currentClient.name}</strong>
+                      </>
+                    )}
                   </div>
                 }
                 items={[
@@ -844,10 +850,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                     onSelect: onAddBoard,
                   },
                   { label: "Rename board", onSelect: onRenameBoard },
-                  {
-                    label: `Client: ${currentClient?.name ?? "none"}`,
-                    onSelect: () => setClientPicker(true),
-                  },
+                  // Only the owner moves a board to another client (its hours and its
+                  // client's viewers go with it).
+                  ...(perms.canManageClients
+                    ? [{ label: `Client: ${currentClient?.name ?? "none"}`, onSelect: () => setClientPicker(true) }]
+                    : []),
                   ...(isOwner
                     ? [
                         {

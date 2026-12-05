@@ -88,7 +88,7 @@ async function loadRow(env: Env, userId: string): Promise<LoadedRow | null> {
   }
   // The person was narrowed (or the board moved to another client) since the
   // session started: it must not show, or auto-start a timer on, a hidden task.
-  if (row.board_id && !(await boardInScope(env, userId, row.board_id))) {
+  if (row.board_id && !(await boardInScope(env, userId, row.board_id, { track: true }))) {
     await deleteRow(env, userId);
     return null;
   }
