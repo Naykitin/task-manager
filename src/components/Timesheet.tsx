@@ -62,7 +62,7 @@ export function Timesheet() {
   // Refresh the shown period (without a spinner) when another device logs time.
   const rangeRef = useRef({ start, end });
   rangeRef.current = { start, end };
-  useLive(() => void load(rangeRef.current.start, rangeRef.current.end, true));
+  useLive(() => void load(rangeRef.current.start, rangeRef.current.end, true), ["time", "board", "account"]);
 
   useEffect(() => {
     load(start, end);

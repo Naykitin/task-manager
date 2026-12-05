@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env.ts";
+import type { LiveKind } from "./lib/liveKinds.ts";
 
 /**
  * One UserHub per user (addressed by user id). Every open tab/device keeps a
@@ -33,12 +34,18 @@ export class UserHub extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Tell every connected client except `sourceClientId` that data changed. */
-  async notify(sourceClientId?: string): Promise<void> {
+  /**
+   * Tell every connected client except `sourceClientId` that data changed, and which kinds
+   * (lib/liveKinds.ts). The message is "changed:board,time": no ids, no data.
+   */
+  async notify(sourceClientId?: string, kinds: readonly string[] = ["board", "time", "account"]): Promise<void> {
+    // Everything changed: the bare word, which tabs still running an older app version
+    // understand too.
+    const message = kinds.length >= 3 ? "changed" : `changed:${kinds.join(",")}`;
     for (const ws of this.ctx.getWebSockets()) {
       if (sourceClientId && this.ctx.getTags(ws).includes(`cid:${sourceClientId}`)) continue;
       try {
-        ws.send("changed");
+        ws.send(message);
       } catch {
         // Socket already closing; the runtime cleans it up.
       }
@@ -78,10 +85,11 @@ export function notifyUser(
   ctx: ExecutionContext | undefined,
   userId: string,
   sourceClientId?: string | null,
+  kinds: readonly LiveKind[] = ["board", "time", "account"],
 ): void {
-  if (!env.USER_HUB) return;
+  if (!env.USER_HUB || kinds.length === 0) return;
   const p = env.USER_HUB.getByName(userId)
-    .notify(sourceClientId ?? undefined)
+    .notify(sourceClientId ?? undefined, kinds)
     .catch((e) => console.error("live notify failed:", e));
   ctx?.waitUntil(p);
 }

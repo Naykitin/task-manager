@@ -159,7 +159,7 @@ describe("live sync and client ids", () => {
       }),
     );
     const msg = await Promise.race([got, new Promise<string>((r) => setTimeout(() => r("none"), 3000))]);
-    expect(msg).toBe("changed");
+    expect(msg).toBe("changed:board");
     ws.close();
   });
 });

@@ -231,7 +231,11 @@ async function runTool(
   try {
     const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
-    if (tool.scope !== "read") notifyUser(env, ctx, p.accountId);
+    // Agents mostly change tasks, and timer/time-entry tools change time; client tools
+    // change names and rates everywhere (as the REST client routes do).
+    if (tool.scope !== "read") {
+      notifyUser(env, ctx, p.accountId, null, /client/.test(tool.name) ? ["board", "time", "account"] : ["board", "time"]);
+    }
     // Compact: the indented form was ~60% more bytes and model tokens for the same data.
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (e) {

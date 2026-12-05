@@ -57,7 +57,7 @@ export function PomodoroSettings() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-  useLive(() => void load());
+  useLive(() => void load(), ["board", "account"]);
 
   async function saveDurations(e: FormEvent) {
     e.preventDefault();

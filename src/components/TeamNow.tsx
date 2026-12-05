@@ -46,7 +46,8 @@ export function TeamNow() {
     }, 60_000);
     return () => clearInterval(t);
   }, [team, load]);
-  useLive(() => void (team && load()));
+  // Titles, client names and people shown next to the running timers change too.
+  useLive(() => void (team && load()), ["time", "board", "account"]);
 
   const any = running.length > 0;
   useEffect(() => {
