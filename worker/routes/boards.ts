@@ -305,7 +305,7 @@ export async function getBoard(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
             t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
-            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id) AS pomodoro_count
+            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id AND (? IS NULL OR pd.user_id = ?)) AS pomodoro_count
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        LEFT JOIN time_entries te
@@ -314,7 +314,8 @@ export async function getBoard(
       GROUP BY t.id
       ORDER BY t.position ASC, t.created_at ASC`,
   )
-    .bind(ownHoursOnly(who) ? who.actorId : null, ownHoursOnly(who) ? who.actorId : null, boardId)
+    // ownHoursOnly: Pomodoro counts (fixed focus length = hours) and totals are the member's own.
+    .bind(...Array(4).fill(ownHoursOnly(who) ? who.actorId : null), boardId)
     .all<Omit<Task, "running_entry">>();
 
   // The caller's own single running timer (if any) — attached to its task.

@@ -107,3 +107,35 @@ describe("sign-in attempts per email", () => {
     expect((await api("/api/auth/login", { method: "POST", body: { email: "limits-login-other@example.test", password: PASSWORD } })).status).toBe(200);
   });
 });
+
+describe("time entry bounds", () => {
+  it("refuse entries before 2000, far in the future or longer than 7 days (REST and import)", async () => {
+    const A = await seedAccount("limits-entry-bounds");
+    const post = (started_at: string, ended_at: string) =>
+      api(`/api/tasks/${A.taskId}/time-entries`, { method: "POST", as: A.owner, body: { started_at, ended_at } });
+    expect((await post("1990-01-01T09:00:00Z", "1990-01-01T10:00:00Z")).status).toBe(400);
+    expect((await post("2026-11-01T00:00:00Z", "2026-11-20T00:00:00Z")).status).toBe(400);
+    const future = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    expect((await post(new Date(Date.now() + 2 * 86_400_000).toISOString(), future)).status).toBe(400);
+    expect((await post("2026-11-03T09:00:00Z", "2026-11-03T11:00:00Z")).status).toBe(201);
+
+    const board = (await ok(`/api/boards/${A.boardId}`, { as: A.owner })).board;
+    const csv = `date,board,task,duration_seconds\n2026-11-20,${board.name},Huge,999999999999\n99999-01-01,${board.name},Far,3600\n`;
+    const r = await api("/api/time-entries/import", { method: "POST", as: A.owner, body: { csv, dry_run: true } });
+    expect(r.status).toBe(200);
+    expect(r.body.problems.length).toBe(2);
+  });
+});
+
+describe("CSV import size", () => {
+  it("refuses a file that would create more than 500 new tasks", async () => {
+    const A = await seedAccount("limits-import-tasks");
+    const board = (await ok(`/api/boards/${A.boardId}`, { as: A.owner })).board;
+    const lines = Array.from({ length: 501 }, (_, i) => `2026-11-20,${board.name},Imported ${i},60`);
+    const csv = `date,board,task,duration_seconds\n${lines.join("\n")}\n`;
+    const r = await api("/api/time-entries/import", { method: "POST", as: A.owner, body: { csv } });
+    expect(r.status).toBe(413);
+    const n = await env.DB.prepare("SELECT COUNT(*) n FROM tasks WHERE title LIKE 'Imported %'").first<{ n: number }>();
+    expect(n?.n).toBe(0);
+  });
+});

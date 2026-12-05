@@ -440,10 +440,12 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  // POST, not GET: the search text stays out of URLs and request logs.
   searchTasks: (q: string, limit = 8) =>
-    request<{ tasks: { id: string; title: string; board_name: string; column_name: string }[] }>(
-      `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${limit}`,
-    ),
+    request<{ tasks: { id: string; title: string; board_name: string; column_name: string }[] }>("/api/tasks/search", {
+      method: "POST",
+      body: JSON.stringify({ q, limit }),
+    }),
   addTaskLink: (taskId: string, body: { task_id: string; relation_type: RelationType; direction: "outgoing" | "incoming" }) =>
     request<{ ok: true }>(`/api/tasks/${taskId}/links`, { method: "POST", body: JSON.stringify(body) }),
   removeTaskLink: (taskId: string, otherId: string, relation: RelationType, direction: "outgoing" | "incoming") =>

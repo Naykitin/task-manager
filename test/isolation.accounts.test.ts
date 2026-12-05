@@ -152,6 +152,14 @@ describe("lists and searches never include another account's data", () => {
     expect(r.body.tasks).toEqual([]);
   });
 
+  it("POST search (the app's) by another account's marker or board finds nothing", async () => {
+    const byText = await api("/api/tasks/search", { method: "POST", as: B.owner, body: { q: A.marker } });
+    expect(byText.status).toBe(200);
+    expect(byText.body.tasks).toEqual([]);
+    const byBoard = await api("/api/tasks/search", { method: "POST", as: B.owner, body: { q: "Task", board_id: A.boardId } });
+    expect(JSON.stringify(byBoard.body)).not.toContain(A.marker);
+  });
+
   it("task search scoped to another account's board finds nothing", async () => {
     const r = await api(`/api/tasks/search?q=Task&board_id=${A.boardId}`, { as: B.owner });
     expect(r.text).not.toContain(A.marker);

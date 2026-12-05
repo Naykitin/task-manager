@@ -133,10 +133,13 @@ async function advance(env: Env, row: LoadedRow, cfg: PomodoroSettings): Promise
     let next: PomodoroPhase;
     if (row.phase === "focus") {
       await closeFocusEntry(env, row.user_id, row.task_id, row.phase_ends_at);
+      // Two reads at once both settle the same ended focus: count it once.
       await env.DB.prepare(
-        "INSERT INTO pomodoro_done (id, user_id, task_id, completed_at) VALUES (?, ?, ?, ?)",
+        `INSERT INTO pomodoro_done (id, user_id, task_id, completed_at)
+         SELECT ?, ?, ?, ? WHERE NOT EXISTS
+           (SELECT 1 FROM pomodoro_done WHERE user_id = ? AND task_id = ? AND completed_at = ?)`,
       )
-        .bind(newId(), row.user_id, row.task_id, row.phase_ends_at)
+        .bind(newId(), row.user_id, row.task_id, row.phase_ends_at, row.user_id, row.task_id, row.phase_ends_at)
         .run();
       row.cycle += 1;
       next = row.cycle % cfg.long_every === 0 ? "long_break" : "short_break";

@@ -158,10 +158,13 @@ async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null>
   if (raw.toLowerCase() === "me") return ctx.actorId;
   // Viewers see no people: they get no way to test names or emails either.
   if (ctx.who.role === "viewer") throw new HttpError(403, "You do not have permission to do this");
+  // Viewers are people only to the owner (as in list_people): to a member a viewer's
+  // email answers exactly like an unknown one.
   const { results } = await ctx.env.DB.prepare(
-    "SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1",
+    `SELECT id, email, display_name FROM users
+      WHERE (id = ?1 OR account_id = ?1) AND (?2 = 1 OR account_id IS NULL OR COALESCE(role, 'viewer') <> 'viewer')`,
   )
-    .bind(ctx.who.accountId)
+    .bind(ctx.who.accountId, ctx.who.role === "owner" ? 1 : 0)
     .all<{ id: string; email: string; display_name: string | null }>();
   // An email always wins; a name counts only when no email matches.
   const byEmail = results.find((u) => u.email.toLowerCase() === raw.toLowerCase());
