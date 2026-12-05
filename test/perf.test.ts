@@ -48,5 +48,10 @@ describe("timesheet and report read entries login by login (short ranges)", () =
     const secs = Object.fromEntries(ts.people.map((p: { user_id: string; duration_seconds: number }) => [p.user_id, p.duration_seconds]));
     expect(secs[A.owner.id]).toBe(3600);
     expect(secs[member.id]).toBe(7200);
+
+    // Removing the member hands their hours to the owner: still counted.
+    await ok(`/api/account/members/${member.id}`, { method: "DELETE", as: A.owner });
+    const after = await ok(`/api/timesheet?start=${day}&end=${day}`, { as: A.owner });
+    expect(after.total_seconds).toBe(3 * 3600);
   });
 });
