@@ -380,14 +380,14 @@ export async function handleMcp(
   // Pre-auth IP rate limiter: shields D1 database from volumetric unauthenticated scans
   const ip = clientIp(req);
   if (!(await allow(env.MCP_LIMITER, `mcp:ip:${ip}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 
   // Authenticate key/token
   const principal = await authenticateApiKey(req, env, ctx);
   if (!principal) {
-    await req.arrayBuffer().catch(() => undefined); // drain the unread body
+    await req.body?.cancel().catch(() => undefined); // discard the unread body (never buffer it)
     if (!(await allow(env.MCP_LIMITER, `fail:${ip}`))) {
       return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
     }
@@ -399,7 +399,7 @@ export async function handleMcp(
 
   // User-scoped rate limit
   if (!(await allow(env.MCP_LIMITER, `user:${principal.actorId}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 

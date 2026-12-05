@@ -6,7 +6,7 @@ import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
 import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 interface ClientRow {
@@ -259,9 +259,10 @@ export async function resolveClientRef(
     .first<{ id: string }>();
   if (byId) return byId.id;
   const { results } = await env.DB.prepare(
-    `SELECT c.id FROM clients c WHERE ${f.sql} AND lower(c.name) = lower(?)`,
+    // As typed, or cleaned like the names stored since the third audit.
+    `SELECT c.id FROM clients c WHERE ${f.sql} AND lower(c.name) IN (lower(?), lower(?))`,
   )
-    .bind(...f.binds, r)
+    .bind(...f.binds, r, cleanLine(r))
     .all<{ id: string }>();
   if (results.length === 1) return results[0].id;
   throw new HttpError(404, `Client "${r}" not found (use list_clients)`);

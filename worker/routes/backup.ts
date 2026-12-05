@@ -290,7 +290,8 @@ export async function importTimeEntriesCsv(
     .bind(...vis.binds, ownHoursOnly(who) ? who.actorId : null, ownHoursOnly(who) ? who.actorId : null)
     .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
 
-  const norm = (s: string) => s.trim().toLowerCase();
+  // Cleaned like the names in the file, so a name stored before cleaning still matches.
+  const norm = (s: string) => cleanLine(s).toLowerCase();
   const boardByName = new Map(boardRows.results.map((b) => [norm(b.name), b.id]));
   const columnsOfBoard = new Map<string, { id: string; name: string }[]>();
   for (const c of colRows.results) {

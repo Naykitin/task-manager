@@ -93,6 +93,31 @@ describe("names and titles", () => {
     expect(reg.body.client_name).toBe("Claudeevil");
   });
 
+  it("keep emoji sequences, Persian spelling and subdivision flags; line breaks become spaces", async () => {
+    const A = await seedAccount("limits3-keep");
+    const ZWJ = String.fromCharCode(0x200d);
+    const ZWNJ = String.fromCharCode(0x200c);
+    const coder = `Dev ${String.fromCodePoint(0x1f469)}${ZWJ}${String.fromCodePoint(0x1f4bb)}`;
+    const persian = `می${ZWNJ}روم`;
+    const england = String.fromCodePoint(0x1f3f4, 0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067, 0xe007f);
+    for (const title of [coder, persian, england]) {
+      const t = await ok("/api/tasks", { method: "POST", as: A.owner, body: { column_id: A.columnId, title } });
+      expect(t.task.title).toBe(title);
+    }
+    const t = await ok("/api/tasks", { method: "POST", as: A.owner, body: { column_id: A.columnId, title: "Fix bug\nin\tlogin" } });
+    expect(t.task.title).toBe("Fix bug in login");
+  });
+
+  it("an import still finds a board named before names were cleaned", async () => {
+    const A = await seedAccount("limits3-legacy");
+    await env.DB.prepare("UPDATE boards SET name = ? WHERE id = ?").bind(`Legacy${ZWSP} board`, A.boardId).run();
+    const before = (await env.DB.prepare("SELECT COUNT(*) n FROM boards WHERE user_id = ?").bind(A.owner.id).first<{ n: number }>())!.n;
+    const csv = `date,board,task,duration_seconds\n2026-11-21,Legacy${ZWSP} board,Legacy task,600\n`;
+    await ok("/api/time-entries/import", { method: "POST", as: A.owner, body: { csv } });
+    const after = (await env.DB.prepare("SELECT COUNT(*) n FROM boards WHERE user_id = ?").bind(A.owner.id).first<{ n: number }>())!.n;
+    expect(after).toBe(before);
+  });
+
   it("a title of only invisible characters is refused", async () => {
     const A = await seedAccount("limits3-empty");
     const res = await api("/api/tasks", { method: "POST", as: A.owner, body: { column_id: A.columnId, title: `${ZWSP}${RLO}` } });

@@ -482,7 +482,7 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   // CSRF defence in depth (session cookie is also SameSite=Lax).
   const origin = req.headers.get("Origin");
   if (origin !== originOf(req)) {
-    await req.arrayBuffer().catch(() => undefined); // drain the unread body
+    await req.body?.cancel().catch(() => undefined); // discard the unread body (never buffer it)
     return errorPage("Cross-origin submission blocked.");
   }
 
@@ -837,7 +837,7 @@ export async function handleOAuth(
     // The consent form also takes a password: it shares the app login's budget per IP.
     const key = path === "/oauth/authorize" ? `auth:${clientIp(req)}` : `oauth:${path}:${clientIp(req)}`;
     if (!(await allow(limiter, key))) {
-      await req.arrayBuffer().catch(() => undefined);
+      await req.body?.cancel().catch(() => undefined);
       return new Response(JSON.stringify({ error: "rate_limited", error_description: "Too many requests, slow down" }), {
         status: 429,
         headers: { "content-type": "application/json", "retry-after": "60", ...CORS },

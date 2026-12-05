@@ -86,15 +86,26 @@ export async function readJson<T = Record<string, unknown>>(
 }
 
 /**
- * Names and titles: NFC, no control or format characters (zero-width, bidi overrides
- * that make a title display as something else), line separators as spaces. For text
- * shown on one line (task, column, board, client and app names).
+ * Characters that make text display as something else and carry no meaning in a name:
+ * bidi embeddings, overrides, isolates and marks (U+202E turns "gnp.exe" around), zero-width
+ * space, word joiner and invisible operators, BOM, soft hyphen. Kept on purpose: ZWJ and
+ * ZWNJ (U+200D/U+200C: emoji sequences, Persian and Indic spelling) and the tag
+ * characters of subdivision flags (U+E0020-E007F).
+ */
+const INVISIBLE = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
+/**
+ * Names and titles, shown on one line (task, column, board, client, checklist and app
+ * names): NFC; line breaks and tabs become a space; other control characters and the
+ * INVISIBLE ones are dropped; runs of spaces collapse.
  */
 export function cleanLine(raw: string): string {
   return raw
     .normalize("NFC")
-    .replace(/[\u2028\u2029]/g, " ")
-    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, " ")
+    .replace(/\p{Cc}/gu, "")
+    .replace(INVISIBLE, "")
+    .replace(/ {2,}/g, " ")
     .trim();
 }
 
