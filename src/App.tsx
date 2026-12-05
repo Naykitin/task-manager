@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
+import { Component, lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
@@ -20,30 +20,45 @@ import { MobileDock, type View } from "./components/MobileDock.tsx";
  * Loads a part of the app on first use instead of with the first page (Settings, the
  * time pages and the welcome tour were ~90 KB of the 400 KB bundle). After a deploy an
  * open tab may ask for a chunk name that no longer exists: reload once to get the new
- * version (a flag in sessionStorage stops a reload loop if the chunk is truly broken).
+ * version. The time of that reload is kept in sessionStorage: a second failure within
+ * 30 s is not a stale tab but a broken chunk, so it shows an error instead of looping.
  */
 function lazyPart<P extends object>(load: () => Promise<ComponentType<P>>) {
   return lazy(async () => {
     try {
-      const Component = await load();
+      return { default: await load() };
+    } catch (e) {
+      let recent = true; // no storage: never risk a loop
       try {
-        sessionStorage.removeItem("chunk-reload");
+        recent = Date.now() - Number(sessionStorage.getItem("chunk-reload") ?? 0) < 30_000;
+        if (!recent) sessionStorage.setItem("chunk-reload", String(Date.now()));
       } catch {
         /* storage unavailable */
       }
-      return { default: Component };
-    } catch (e) {
-      let reloaded = false;
-      try {
-        reloaded = sessionStorage.getItem("chunk-reload") === "1";
-        if (!reloaded) sessionStorage.setItem("chunk-reload", "1");
-      } catch {
-        reloaded = true; // no storage: never risk a loop
-      }
-      if (!reloaded) location.reload();
+      if (!recent) location.reload();
       throw e;
     }
   });
+}
+
+/** A lazy part that failed to load shows this instead of blanking the whole app. */
+class PartBoundary extends Component<{ children: ReactNode; quiet?: boolean }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    if (this.props.quiet) return null; // an optional extra (the welcome tour): just skip it
+    return (
+      <div className="center-pad">
+        <p>This part of the app could not be loaded.</p>
+        <button type="button" onClick={() => location.reload()}>
+          Reload
+        </button>
+      </div>
+    );
+  }
 }
 
 const Settings = lazyPart(() => import("./components/Settings.tsx").then((m) => m.Settings));
@@ -155,17 +170,21 @@ export function App() {
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
-        <Suspense fallback={pageLoading}>
-          {view === "timesheet" && <TimeView />}
-          {view === "settings" && <Settings />}
-        </Suspense>
+        <PartBoundary key={view}>
+          <Suspense fallback={pageLoading}>
+            {view === "timesheet" && <TimeView />}
+            {view === "settings" && <Settings />}
+          </Suspense>
+        </PartBoundary>
       </main>
 
       {isPhone && <MobileDock view={view} onView={setView} onOpenBoard={openBoard} />}
       {user.onboarding_pending && (
-        <Suspense fallback={null}>
-          <Welcome />
-        </Suspense>
+        <PartBoundary quiet>
+          <Suspense fallback={null}>
+            <Welcome />
+          </Suspense>
+        </PartBoundary>
       )}
     </div>
       <Reminders />

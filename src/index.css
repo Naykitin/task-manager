@@ -855,6 +855,7 @@ select {
   box-shadow: 0 0 0 1px rgba(var(--live-rgb), 0.25);
 }
 .card.drag-overlay {
+  content-visibility: visible; /* always on screen: nothing to skip */
   box-shadow: var(--shadow);
   cursor: grabbing;
 }
