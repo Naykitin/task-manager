@@ -321,7 +321,10 @@ export async function deleteTask(
   return json({ ok: true });
 }
 
-/** PATCH /api/tasks/:id/move — { column_id, position } with full reindex. */
+/** Gap between task positions after a renumber (room for ~10 halvings between two tasks). */
+const POSITION_STEP = 1024;
+
+/** PATCH /api/tasks/:id/move — { column_id, position: index in the column }. */
 export async function moveTask(
   req: Request,
   taskId: string,
@@ -347,7 +350,6 @@ export async function moveTask(
     .bind(targetColumnId, taskId)
     .first<{ column_id: string; source_board_id: string; target_board_id: string }>();
   if (!current) throw new HttpError(404, "Task not found");
-  const sourceColumnId = current.column_id;
   const sourceBoardId = current.source_board_id;
   const targetBoardId = current.target_board_id;
 
@@ -364,42 +366,48 @@ export async function moveTask(
     }
   }
 
-  // Order of ids in the target column, excluding the moved task.
-  const targetRows = await env.DB.prepare(
-    "SELECT id FROM tasks WHERE column_id = ? AND id != ? ORDER BY position ASC, created_at ASC",
-  )
-    .bind(targetColumnId, taskId)
-    .all<{ id: string }>();
-  const order = targetRows.results.map((r) => r.id);
-  const clamped = Math.min(targetIndex, order.length);
-  order.splice(clamped, 0, taskId);
+  // Sparse positions: the task takes a position between its new neighbours, so a move
+  // writes one row instead of renumbering both columns (a drag used to rewrite every
+  // task of both columns: hundreds of writes on a big board). Only when two neighbours
+  // have no room left between them is this one column renumbered with gaps of
+  // POSITION_STEP. The client sends an index; order is position, then created_at.
+  const rows = (
+    await env.DB.prepare(
+      "SELECT id, position FROM tasks WHERE column_id = ? AND id != ? ORDER BY position ASC, created_at ASC, id ASC",
+    )
+      .bind(targetColumnId, taskId)
+      .all<{ id: string; position: number }>()
+  ).results;
+  const at = Math.min(targetIndex, rows.length);
+  const prev = rows[at - 1];
+  const next = rows[at];
+  let position: number | null;
+  if (!prev && !next) position = 0;
+  else if (!next) position = prev.position + POSITION_STEP;
+  else if (!prev) position = next.position - POSITION_STEP;
+  else if (next.position - prev.position >= 2) position = Math.floor((prev.position + next.position) / 2);
+  else position = null; // no room: renumber this column
 
-  const stmts = [
-    env.DB.prepare("UPDATE tasks SET column_id = ?, updated_at = ? WHERE id = ?").bind(
+  const stmts: D1PreparedStatement[] = [];
+  if (position === null) {
+    const order = rows.map((r) => r.id);
+    order.splice(at, 0, taskId);
+    order.forEach((id, i) => {
+      const want = i * POSITION_STEP;
+      if (id === taskId) position = want;
+      else if (rows[i < at ? i : i - 1].position !== want) {
+        stmts.push(env.DB.prepare("UPDATE tasks SET position = ? WHERE id = ? AND column_id = ?").bind(want, id, targetColumnId));
+      }
+    });
+  }
+  stmts.unshift(
+    env.DB.prepare("UPDATE tasks SET column_id = ?, position = ?, updated_at = ? WHERE id = ?").bind(
       targetColumnId,
+      position,
       nowIso(),
       taskId,
     ),
-  ];
-  order.forEach((id, i) => {
-    stmts.push(
-      env.DB.prepare("UPDATE tasks SET position = ? WHERE id = ?").bind(i, id),
-    );
-  });
-
-  // If moving between columns, compact the source column too.
-  if (sourceColumnId !== targetColumnId) {
-    const srcRows = await env.DB.prepare(
-      "SELECT id FROM tasks WHERE column_id = ? AND id != ? ORDER BY position ASC, created_at ASC",
-    )
-      .bind(sourceColumnId, taskId)
-      .all<{ id: string }>();
-    srcRows.results.forEach((r, i) => {
-      stmts.push(
-        env.DB.prepare("UPDATE tasks SET position = ? WHERE id = ?").bind(i, r.id),
-      );
-    });
-  }
+  );
 
   await env.DB.batch(stmts);
   // Moving to another board can take the task out of someone's client list.
@@ -441,7 +449,7 @@ export async function getProjectSnapshot(
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
       WHERE ${vb.sql}
-      ORDER BY t.position ASC, t.created_at ASC`,
+      ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
   )
     .bind(...vb.binds)
     .all<{

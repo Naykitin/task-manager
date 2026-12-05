@@ -268,12 +268,12 @@ export async function importTimeEntriesCsv(
     .bind(...vis.binds)
     .all<{ id: string; board_id: string; name: string }>();
   const taskRows = await env.DB.prepare(
-    `SELECT t.id, t.title, t.column_id, c.board_id
+    `SELECT t.id, t.title, t.column_id, t.position, c.board_id
        FROM tasks t JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
       WHERE ${vis.sql}`,
   )
     .bind(...vis.binds)
-    .all<{ id: string; title: string; column_id: string; board_id: string }>();
+    .all<{ id: string; title: string; column_id: string; position: number; board_id: string }>();
   // Duplicates are detected among the entries the importer can see (by entry_id
   // or by task + start + end). The file's entry_id is never stored: every
   // imported entry gets a new id, so dedupe by id holds only for a backup of
@@ -305,11 +305,11 @@ export async function importTimeEntriesCsv(
     const k = `${t.board_id}|${norm(t.title)}`;
     if (!taskByName.has(k)) taskByName.set(k, t.id);
   }
-  const taskCountByColumn = new Map<string, number>();
+  // New tasks go after the last card: positions are sparse (moves leave gaps), so the
+  // next one is the column's highest position + 1, not its card count.
   for (const t of taskRows.results) {
-    taskCountByColumn.set(t.column_id, (taskCountByColumn.get(t.column_id) ?? 0) + 1);
+    nextPos.set(t.column_id, Math.max(nextPos.get(t.column_id) ?? 0, t.position + 1));
   }
-  for (const [colId, n] of taskCountByColumn) nextPos.set(colId, n);
 
   const seen = new Set<string>();
   const seenIds = new Set(entryRows.results.map((e) => e.id));

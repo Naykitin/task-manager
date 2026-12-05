@@ -92,12 +92,15 @@ describe("moving cards at the same moment", () => {
     ).results;
     expect(rows).toHaveLength(6);
     expect(rows.filter((r) => r.column_id === col2)).toHaveLength(3);
-    // One more move repairs any tie in positions left by the race.
-    await ok(`/api/tasks/${ids[1]}/move`, { method: "PATCH", as: A.owner, body: { column_id: col2, position: 0 } });
-    const after = (
-      await env.DB.prepare("SELECT position FROM tasks WHERE column_id = ? ORDER BY position").bind(col2).all<{ position: number }>()
-    ).results.map((r) => r.position);
-    expect(after).toEqual([0, 1, 2]);
+    // Positions are sparse since the move rewrite: a race may leave two cards on the same
+    // position (order then falls back to created_at, and the next insert between them
+    // renumbers the column). What must hold: the board shows each card once, and a later
+    // move puts the card exactly where it was asked.
+    await ok(`/api/tasks/${ids[1]}/move`, { method: "PATCH", as: A.owner, body: { column_id: col2, position: 1 } });
+    const board = (await ok(`/api/boards/${A.boardId}`, { as: A.owner })).board;
+    const shown = board.columns.find((c: { id: string }) => c.id === col2).tasks.map((t: { id: string }) => t.id) as string[];
+    expect(new Set(shown).size).toBe(3);
+    expect(shown[1]).toBe(ids[1]);
   });
 });
 
