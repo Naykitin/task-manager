@@ -11,6 +11,7 @@ import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import { can, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import {
+  cleanLine,
   HttpError,
   json,
   newId,
@@ -126,7 +127,7 @@ function normDescription(v: unknown): string | null {
 /** Comparable form of a task field (base as the client sent it, stored or new). */
 function normTaskField(field: string, [v]: readonly unknown[]): unknown[] {
   if (field === "description") return [normDescription(v)];
-  if (field === "title") return [typeof v === "string" ? v.trim() : null];
+  if (field === "title") return [typeof v === "string" ? cleanLine(v) : null];
   return [typeof v === "string" && v ? v : null];
 }
 

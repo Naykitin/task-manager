@@ -19,7 +19,7 @@ import { assigneeColumn } from "../lib/assignee.ts";
 import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
 import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 /**
@@ -199,7 +199,10 @@ export async function updateBoard(
     id: boardId,
     writes,
     force: body.force === true,
-    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+    // Names compared cleaned (base, stored and new), so a name stored before names were
+    // cleaned does not count as changed.
+    normalize: (field, v) =>
+      field === "budget" ? normBudget(v) : field === "name" ? [typeof v[0] === "string" ? cleanLine(v[0]) : v[0]] : v,
   });
   if (!r.ok) {
     // Re-read through visibleBoards: the change that caused the conflict may have hidden it.

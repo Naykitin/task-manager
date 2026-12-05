@@ -214,7 +214,10 @@ export async function updateClient(
     id: clientId,
     writes,
     force: body.force === true,
-    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+    // Names compared cleaned (base, stored and new), so a name stored before names were
+    // cleaned does not count as changed.
+    normalize: (field, v) =>
+      field === "budget" ? normBudget(v) : field === "name" ? [typeof v[0] === "string" ? cleanLine(v[0]) : v[0]] : v,
   });
   if (!r.ok) {
     if (r.guard === "name") throw new HttpError(409, "A client with this name already exists");

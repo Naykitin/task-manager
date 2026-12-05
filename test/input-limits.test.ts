@@ -124,3 +124,20 @@ describe("names and titles", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("edit conflicts on names stored before cleaning", () => {
+  it("an unchanged legacy name still edits without a conflict (behaviour guard)", async () => {
+    const A = await seedAccount("limits3-cas");
+    const legacy = `Old${String.fromCharCode(0x200b)} task`;
+    await env.DB.prepare("UPDATE tasks SET title = ? WHERE id = ?").bind(legacy, A.taskId).run();
+    const stored = await env.DB.prepare("SELECT description FROM tasks WHERE id = ?").bind(A.taskId).first<{ description: string | null }>();
+    // The client sends back what it shows (the stored title) as both base and value,
+    // with a description change: no conflict.
+    const res = await api(`/api/tasks/${A.taskId}`, {
+      method: "PATCH",
+      as: A.owner,
+      body: { title: legacy, description: "New text", base: { title: legacy, description: stored!.description } },
+    });
+    expect(res.status).toBe(200);
+  });
+});
