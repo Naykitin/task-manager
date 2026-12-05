@@ -16,6 +16,7 @@ export default defineConfig({
           // Test-only secrets; never the values from .dev.vars or production.
           JWT_SECRET: "test-jwt-secret-not-used-anywhere-else-0123456789",
           SETTINGS_ENCRYPTION_KEY: "test-settings-key-not-used-anywhere-else",
+          BACKUP_ENCRYPTION_KEY: "test-backup-key-not-used-anywhere-else-0123",
           // Consent on, as in production once the legal texts are out (test/helpers.ts TERMS).
           TERMS_VERSION: "test-terms-1",
         },

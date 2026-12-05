@@ -403,6 +403,9 @@ npm run db:remote         # wrangler d1 execute task-manager-db-eu --remote --fi
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
 npx wrangler secret put SETTINGS_ENCRYPTION_KEY  # lets owners save their own Anthropic key (Voice Inbox)
+npx wrangler secret put BACKUP_ENCRYPTION_KEY    # encrypts the daily backups; e.g. `openssl rand -base64 48`,
+                                                 # a value of its own; keep a copy in a password manager
+                                                 # (lost key = unreadable backups; no key = no backups)
 
 # e) Build + deploy
 npm run deploy            # vite build && wrangler deploy
@@ -435,6 +438,7 @@ through Vite mode `staging` (`.env.staging`). Use test data only.
 # once: secrets of its own (never reuse the production values)
 npx wrangler secret put JWT_SECRET --env staging
 npx wrangler secret put SETTINGS_ENCRYPTION_KEY --env staging
+npx wrangler secret put BACKUP_ENCRYPTION_KEY --env staging
 
 # every time: schema first, then code
 npm run db:staging:migrate
@@ -577,12 +581,17 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
 1. **Before restoring**, save the list of deleted logins from the current
    database (the backup may be older than some deletions):
    `npx wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
-2. **Restore** into a new database, from R2:
+2. **Restore** into a new database, from R2. Backups are encrypted with the
+   `BACKUP_ENCRYPTION_KEY` secret (see the secrets step above). Type the key
+   without echo, so it stays out of the shell history:
    ```sh
-   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz --jurisdiction eu --remote --file=restore.sql.gz
+   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz.enc --jurisdiction eu --remote --file=restore.sql.gz.enc
+   read -rs BACKUP_ENCRYPTION_KEY && export BACKUP_ENCRYPTION_KEY      # PowerShell: $env:BACKUP_ENCRYPTION_KEY = Read-Host -MaskInput
+   npm run backup:decrypt -- restore.sql.gz.enc restore.sql.gz
    gzip -d restore.sql.gz
    npx wrangler d1 create task-manager-db-restore --jurisdiction=eu
    npx wrangler d1 execute task-manager-db-restore --remote --file=restore.sql
+   rm restore.sql restore.sql.gz.enc   # plain-text dump: do not keep it around
    ```
    or with Time Travel on the existing database.
 3. **Delete the deleted logins again**: for every id from step 1 that is back,
@@ -594,6 +603,7 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
    ```sql
    UPDATE users SET sessions_valid_after = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
    UPDATE oauth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
+   UPDATE sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
    DELETE FROM oauth_codes;
    ```
 5. **Point `wrangler.jsonc` at the restored database and deploy.**
