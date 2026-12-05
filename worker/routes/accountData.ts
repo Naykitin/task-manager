@@ -99,18 +99,20 @@ async function exportWholeAccount(env: Env, accountId: string) {
       "SELECT id, audio_url, transcript, status, created_at, reviewed_at FROM voice_notes WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
-    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    // Credentials and AI activity are the owner's own only: members' keys, apps and
+    // their use belong to each login (in its own export), and would otherwise give the
+    // owner a record of when each member worked with an assistant.
+    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id = ?1`, a),
     oauth_grants: await rows(
       env,
-      `SELECT t.id, t.user_id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+      `SELECT t.id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
          FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id
-        WHERE t.user_id IN (${ACCOUNT_USERS})`,
+        WHERE t.user_id = ?1`,
       a,
     ),
     mcp_activity: await rows(
       env,
-      `SELECT user_id, source, tool, ok, error, created_at FROM mcp_audit_log
-        WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      "SELECT source, tool, ok, error, created_at FROM mcp_audit_log WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
     // The owner's own devices only: members' sign-in times are theirs (their own export),

@@ -389,9 +389,13 @@ export async function importTimeEntriesCsv(
       Math.round((new Date(e.endedAt).getTime() - new Date(e.startedAt).getTime()) / 1000),
     );
     stmts.push(
+      // With the board client's current rate as the snapshot, like a tracked entry: a
+      // later client change must not reprice imported hours.
       env.DB.prepare(
-        "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(entryId, taskId, actorId, e.startedAt, e.endedAt, duration),
+        `INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency)
+         SELECT ?, ?, ?, ?, ?, ?, cl.rate_minor, CASE WHEN cl.rate_minor IS NOT NULL THEN cl.currency END
+           FROM (SELECT 1) LEFT JOIN boards b ON b.id = ? LEFT JOIN clients cl ON cl.id = b.client_id`,
+      ).bind(entryId, taskId, actorId, e.startedAt, e.endedAt, duration, boardId),
     );
     imported++;
   }

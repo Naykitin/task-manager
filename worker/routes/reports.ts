@@ -3,7 +3,7 @@ import type { BudgetStatus, ReportResponse, ReportRow } from "../../shared/types
 import type { Identity } from "../auth.ts";
 import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
-import { isNarrowed, redactMoney, visibleBoards } from "../permissions.ts";
+import { isNarrowed, ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
 import { Money, periodWindow } from "./timesheet.ts";
 
@@ -58,6 +58,10 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
   else if (clientFilter) {
     clientSql = "AND b.client_id = ?";
     binds.push(clientFilter);
+  }
+  if (ownHoursOnly(who)) {
+    clientSql += " AND te.user_id = ?";
+    binds.push(who.actorId);
   }
 
   const { results } = await env.DB.prepare(
@@ -147,9 +151,9 @@ async function peopleRows(
 ): Promise<ReportRow[]> {
   if (!who.seesActivity) return [];
   const { results: users } = await env.DB.prepare(
-    `SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1`,
+    `SELECT id, email, display_name FROM users WHERE (id = ?1 OR account_id = ?1) AND (?2 = 1 OR account_id IS NULL OR COALESCE(role, 'viewer') <> 'viewer')`,
   )
-    .bind(who.accountId)
+    .bind(who.accountId, who.role === "owner" ? 1 : 0)
     .all<{ id: string; email: string; display_name: string | null }>();
   if (users.length < 2) return [];
   return users

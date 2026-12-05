@@ -77,9 +77,12 @@ export async function listPeople(env: Env, who: Identity, boardId: string | null
   )
     .bind(who.accountId)
     .all<Person>();
-  if (!boardId) return results;
+  // Viewers (often the owner's clients) are listed to the owner only: they are never
+  // assignable, and a member has no business with their email addresses.
+  const people = who.role === "owner" ? results : results.filter((p) => p.role !== "viewer");
+  if (!boardId) return people;
   const out: Person[] = [];
-  for (const p of results) {
+  for (const p of people) {
     out.push({ ...p, assignable: p.role !== "viewer" && (await boardInScope(env, p.id, boardId)) });
   }
   return out;
