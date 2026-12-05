@@ -19,6 +19,16 @@ describe("moving work to another client", () => {
   });
 });
 
+describe("a member re-sending the board's current client", () => {
+  it("changes nothing and is not an error", async () => {
+    const A = await seedAccount("rules3-same-client");
+    const member = await addMember(A.owner, "rules3-same-client-member@example.test", "member");
+    const res = await api(`/api/boards/${A.boardId}`, { method: "PATCH", as: member, body: { client_id: A.clientId } });
+    expect(res.status).toBe(200);
+    expect(res.body.board.client_id).toBe(A.clientId);
+  });
+});
+
 describe("a refusal while colleagues' activity is hidden", () => {
   it("does not say that someone else tracked time there", async () => {
     const A = await seedAccount("rules3-message");

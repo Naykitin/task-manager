@@ -47,17 +47,22 @@ export async function addItems(
 
   let pos = (cur?.maxpos ?? -1) + 1;
   const created: ChecklistItem[] = [];
-  // The cap is checked again inside each insert, so parallel requests cannot pass it
-  // together. Row k needs at most MAX - n + k items before it: all rows of the batch (one
-  // transaction) go in, or none.
+  // The cap is checked again inside the insert, so parallel requests cannot pass it
+  // together: the first row goes in only if all n fit, and every later row only if the
+  // first went in. The batch is one transaction, so all rows are stored or none.
   const n = clean.length;
   const stmts = clean.map((text, k) => {
     const item: ChecklistItem = { id: newId(), task_id: taskId, text, done: false, position: pos++ };
     created.push(item);
-    return env.DB.prepare(
-      `INSERT INTO task_checklist_items (id, task_id, text, done, position)
-       SELECT ?, ?, ?, 0, ? WHERE (SELECT COUNT(*) FROM task_checklist_items WHERE task_id = ?) <= ?`,
-    ).bind(item.id, taskId, text, item.position, taskId, MAX_ITEMS_PER_TASK - n + k);
+    return k === 0
+      ? env.DB.prepare(
+          `INSERT INTO task_checklist_items (id, task_id, text, done, position)
+           SELECT ?, ?, ?, 0, ? WHERE (SELECT COUNT(*) FROM task_checklist_items WHERE task_id = ?) <= ?`,
+        ).bind(item.id, taskId, text, item.position, taskId, MAX_ITEMS_PER_TASK - n)
+      : env.DB.prepare(
+          `INSERT INTO task_checklist_items (id, task_id, text, done, position)
+           SELECT ?, ?, ?, 0, ? WHERE EXISTS (SELECT 1 FROM task_checklist_items WHERE id = ?)`,
+        ).bind(item.id, taskId, text, item.position, created[0].id);
   });
   const results = await env.DB.batch(stmts);
   if (!results[0].meta.changes) throw new HttpError(400, `A task can have at most ${MAX_ITEMS_PER_TASK} steps`);

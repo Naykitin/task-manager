@@ -154,8 +154,11 @@ export async function updateBoard(
       if (row && (row.client_id ?? null) !== (body.client_id || null)) {
         throw new HttpError(403, "Only the account owner can change a board's client");
       }
+      // Unchanged: nothing to write (a write here could undo the owner's change made
+      // at the same moment).
+    } else {
+      writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
     }
-    writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
   }
   if (body.pomodoro_enabled !== undefined) {
     if (typeof body.pomodoro_enabled !== "boolean") {
@@ -186,7 +189,11 @@ export async function updateBoard(
       base: baseFor("budget", parseBudget),
     });
   }
-  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
+  if (writes.length === 0) {
+    // A member re-sending the board's current client: nothing changes.
+    if (body.client_id !== undefined) return json({ board: withBudget(await readVisibleBoard(env, who, boardId), who) });
+    throw new HttpError(400, "Nothing to update");
+  }
   const r = await casUpdate(env, {
     table: "boards",
     id: boardId,
