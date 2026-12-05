@@ -3,7 +3,7 @@ import { buildInsertTaskStmt } from "./tasks.ts";
 import type { Identity } from "../auth.ts";
 import { isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { FREE_BOARD_LIMIT, hasFeature } from "../plan.ts";
-import { HttpError, json, newId, readJson } from "../util.ts";
+import { cleanLine, HttpError, json, newId, readJson } from "../util.ts";
 import { csvCell, fromCsvCell } from "../lib/csv.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
 
@@ -156,11 +156,12 @@ export async function importTimeEntriesCsv(
 ): Promise<Response> {
   requireCan(who, "time:track");
   const userId = who.accountId;
+  // MAX_CSV_BYTES characters of CSV inside JSON: up to ~4 bytes each once escaped.
   const body = await readJson<{
     csv?: unknown;
     dry_run?: unknown;
     tz_offset_minutes?: unknown;
-  }>(req);
+  }>(req, MAX_CSV_BYTES * 4 + 10_000);
   if (typeof body.csv !== "string" || !body.csv.trim()) {
     throw new HttpError(400, "csv is required");
   }
@@ -193,8 +194,9 @@ export async function importTimeEntriesCsv(
     const r = table[i];
     const line = i + 1;
     const get = (name: string) => (col(name) >= 0 ? fromCsvCell((r[col(name)] ?? "").trim()) : "");
-    const board = get("board");
-    const task = get("task");
+    // Names as the app stores them (no invisible or direction-changing characters).
+    const board = cleanLine(get("board"));
+    const task = cleanLine(get("task"));
     if (isTimesheet && /^(total|amount [a-z]{3})$/i.test(get("date"))) continue; // summary rows
     if (!board || !task) {
       problems.push({ line, reason: "board and task are required" });

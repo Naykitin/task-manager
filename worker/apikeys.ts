@@ -163,7 +163,7 @@ export async function createApiKey(
 ): Promise<Response> {
   const userId = who.actorId;
   const body = await readJson<{ name?: string; scopes?: unknown }>(req);
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   let scopes: Scope[] = ["read", "write"];
   if (body.scopes !== undefined) {
     if (

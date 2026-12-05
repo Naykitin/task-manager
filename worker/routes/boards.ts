@@ -55,7 +55,7 @@ export async function createBoard(
 ): Promise<Response> {
   requireCan(who, "content:write");
   const body = await readJson<{ name?: string; client_id?: string | null; private?: unknown }>(req);
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   const isPrivate = parsePrivate(body.private, who);
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
   if (clientId) await assertClientVisible(env, who, clientId);
@@ -132,7 +132,7 @@ export async function updateBoard(
     writes.push({
       field: "name",
       cols: ["name"],
-      values: [requireString(body.name, "name", { max: 100 })],
+      values: [requireString(body.name, "name", { max: 100 , line: true })],
       base: baseFor("name", (v) => [requireString(v, "name")]),
     });
   }
@@ -420,7 +420,7 @@ export async function createColumn(
   requireCan(who, "content:write");
   const body = await readJson<{ board_id?: string; name?: string }>(req);
   const boardId = requireString(body.board_id, "board_id");
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   await assertBoardVisible(env, who, boardId);
 
   const posRow = await env.DB.prepare(
@@ -457,7 +457,7 @@ export async function updateColumn(
   const binds: unknown[] = [];
   if (body.name !== undefined) {
     sets.push("name = ?");
-    binds.push(requireString(body.name, "name", { max: 100 }));
+    binds.push(requireString(body.name, "name", { max: 100 , line: true }));
   }
   if (body.position !== undefined) {
     if (typeof body.position !== "number") {

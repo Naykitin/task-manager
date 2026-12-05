@@ -9,7 +9,10 @@ import {
 } from "./apikeys.ts";
 import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
-import { HttpError, newId } from "./util.ts";
+import { cleanLine, HttpError, newId, readBodyText } from "./util.ts";
+
+/** OAuth requests are small forms and JSON documents. */
+const OAUTH_MAX_BODY_BYTES = 64_000;
 import { effectiveScopes } from "./permissions.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
@@ -175,8 +178,9 @@ function matchRedirectUri(registeredUris: string[], requestedUri: string): boole
 async function register(req: Request, env: Env): Promise<Response> {
   let body: any;
   try {
-    body = await req.json();
-  } catch {
+    body = JSON.parse(await readBodyText(req, OAUTH_MAX_BODY_BYTES));
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 413) return oauthError("invalid_client_metadata", "Body is too large", 413);
     return oauthError("invalid_client_metadata", "Body must be JSON");
   }
   const uris = body?.redirect_uris;
@@ -187,8 +191,8 @@ async function register(req: Request, env: Env): Promise<Response> {
     return oauthError("invalid_client_metadata", "Only token_endpoint_auth_method=none (public clients with PKCE) is supported");
   }
   const name =
-    typeof body.client_name === "string" && body.client_name.trim()
-      ? body.client_name.trim().slice(0, 100)
+    typeof body.client_name === "string" && cleanLine(body.client_name)
+      ? cleanLine(body.client_name).slice(0, 100)
       : "MCP client";
 
   const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_clients").first<{ n: number }>();
@@ -482,7 +486,13 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     return errorPage("Cross-origin submission blocked.");
   }
 
-  const form = await req.formData();
+  // The consent form is urlencoded (no files); read it with the same cap as the rest.
+  let form: URLSearchParams;
+  try {
+    form = new URLSearchParams(await readBodyText(req, OAUTH_MAX_BODY_BYTES));
+  } catch {
+    return errorPage("This request is too large.");
+  }
   const authz = await verifyRequest(env, String(form.get("req") ?? ""));
   if (!authz) return errorPage("This authorization request expired. Please start again from your app.");
 
@@ -668,13 +678,17 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
   let params: URLSearchParams;
   if (ct.includes("application/json")) {
     try {
-      const o = (await req.json()) as Record<string, unknown>;
+      const o = JSON.parse(await readBodyText(req, OAUTH_MAX_BODY_BYTES)) as Record<string, unknown>;
       params = new URLSearchParams(Object.entries(o).map(([k, v]): [string, string] => [k, String(v)]));
     } catch {
       return oauthError("invalid_request", "Malformed JSON");
     }
   } else {
-    params = new URLSearchParams(await req.text());
+    try {
+      params = new URLSearchParams(await readBodyText(req, OAUTH_MAX_BODY_BYTES));
+    } catch {
+      return oauthError("invalid_request", "Body is too large", 413);
+    }
   }
   const now = new Date().toISOString();
 

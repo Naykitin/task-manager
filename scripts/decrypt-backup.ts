@@ -1,6 +1,9 @@
 // Decrypts a backup downloaded from R2 (d1/<date>.sql.gz.enc) into a .sql.gz file:
-//   BACKUP_ENCRYPTION_KEY=... npm run backup:decrypt -- restore.sql.gz.enc restore.sql.gz
-// The key comes from the environment, never from the command line (shell history).
+//   read -rs BACKUP_ENCRYPTION_KEY && export BACKUP_ENCRYPTION_KEY
+//   npm run backup:decrypt -- restore.sql.gz.enc restore.sql.gz
+//   unset BACKUP_ENCRYPTION_KEY
+// The key comes from the environment, read without echo: never type it into a command
+// line, where it would stay in the shell history.
 import { readFileSync, writeFileSync } from "node:fs";
 import { decryptBackup } from "../worker/lib/backupCrypto.ts";
 

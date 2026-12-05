@@ -85,7 +85,7 @@ export async function createTask(
     assignee_id?: string | null;
   }>(req);
   const columnId = requireString(body.column_id, "column_id");
-  const title = requireString(body.title, "title", { max: 500 });
+  const title = requireString(body.title, "title", { max: 500 , line: true });
   const description =
     typeof body.description === "string" ? body.description.trim() : null;
 
@@ -156,7 +156,7 @@ export async function updateTask(
   const writes: FieldWrite[] = [];
   const add = (field: string, value: unknown) =>
     writes.push({ field, cols: [field], values: [value], base: base && field in base ? [base[field]] : undefined });
-  if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 }));
+  if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 , line: true }));
   if (body.description !== undefined) {
     const description = normDescription(body.description);
     checkDescription(description);

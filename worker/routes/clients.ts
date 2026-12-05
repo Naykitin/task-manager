@@ -94,7 +94,7 @@ export async function createClient(req: Request, who: Identity, env: Env): Promi
   await requireClientSlot(env, who);
   const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   const dup = await env.DB.prepare(
     "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?)",
   )
@@ -158,7 +158,7 @@ export async function updateClient(
   };
   const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
-    const name = requireString(body.name, "name", { max: 100 });
+    const name = requireString(body.name, "name", { max: 100 , line: true });
     const nameBase = baseFor("name", (v) => [requireString(v, "name")]);
     // An unchanged name (equal to the form's base) is not written: no duplicate check.
     if (nameBase?.[0] !== name) {

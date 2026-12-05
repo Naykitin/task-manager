@@ -1,7 +1,7 @@
 import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
 import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
-import { HttpError, json, readJson, requireString } from "../util.ts";
+import { HttpError, json, readBodyText, readJson, requireString } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
 
 /**
@@ -70,7 +70,7 @@ export async function changePassword(req: Request, userId: string, env: Env): Pr
 
 /** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */
 export async function signOutEverywhere(req: Request, userId: string, env: Env): Promise<Response> {
-  const text = await req.text();
+  const text = await readBodyText(req);
   let body: { revoke_api_keys?: unknown } = {};
   if (text.trim()) {
     try {

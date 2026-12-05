@@ -250,7 +250,7 @@ function validateApplyNewTask(input: unknown): ApplyNewTaskInput {
     throw new HttpError(400, "Each entry in new_tasks must be an object");
   }
   const t = input as Record<string, unknown>;
-  const title = requireString(t.title, "title", { max: 500 });
+  const title = requireString(t.title, "title", { max: 500 , line: true });
   const description =
     typeof t.description === "string" && t.description.trim() ? t.description.trim() : undefined;
   const columnId = requireString(t.column_id, "column_id");

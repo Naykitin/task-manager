@@ -660,7 +660,7 @@ export const TOOLS: Tool[] = [
       const created: any[] = [];
 
       for (const t of a.tasks as Args[]) {
-        const title = requireString(t.title, "title", { max: 500 });
+        const title = requireString(t.title, "title", { max: 500 , line: true });
         const description =
           typeof t.description === "string" && t.description.trim()
             ? t.description.trim()
