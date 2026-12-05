@@ -106,7 +106,7 @@ describe("report by person", () => {
 
   it("a member sees people without money; a narrowed one only the time on their clients", async () => {
     const m = await ok(`/api/reports?${NOV}`, { as: member });
-    expect(m.people).toHaveLength(4);
+    expect(m.people).toHaveLength(3); // owner, members; the viewer is listed to the owner only
     expect(JSON.stringify(m.people)).not.toMatch(/amount|currency|billable_seconds/);
     const n = await ok(`/api/reports?${NOV}`, { as: narrowed });
     const total = n.people.reduce((s: number, p: { seconds: number }) => s + p.seconds, 0);

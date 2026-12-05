@@ -34,12 +34,14 @@ export async function revokeGrant(
   userId: string,
   env: Env,
 ): Promise<Response> {
-  const res = await env.DB.prepare(
-    "UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND user_id = ? AND revoked_at IS NULL",
-  )
-    .bind(new Date().toISOString(), clientId, userId)
-    .run();
-  if (!res.meta.changes) throw new HttpError(404, "Connected app not found");
+  const [res, codes] = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND user_id = ? AND revoked_at IS NULL",
+    ).bind(new Date().toISOString(), clientId, userId),
+    // A code approved in the last minutes would still exchange for fresh tokens.
+    env.DB.prepare("DELETE FROM oauth_codes WHERE client_id = ? AND user_id = ?").bind(clientId, userId),
+  ]);
+  if (!res.meta.changes && !codes.meta.changes) throw new HttpError(404, "Connected app not found");
   return json({ ok: true });
 }
 

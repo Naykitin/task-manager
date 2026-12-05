@@ -11,7 +11,7 @@ import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { csvCell } from "../lib/csv.ts";
 import type { Identity } from "../auth.ts";
-import { redactMoney, visibleBoards } from "../permissions.ts";
+import { ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -104,7 +104,7 @@ async function computeTimesheet(
   // (b.user_id = accountId) already keeps it from reaching anyone else's data.
   const baseBinds = [...binds]; // all but the person filter, for the per-person totals
   // No person filter for viewers, or for members while the owner hides colleagues' activity.
-  const personFilter = who.seesActivity ? url.searchParams.get("user_id") : null;
+  const personFilter = ownHoursOnly(who) ? who.actorId : who.seesActivity ? url.searchParams.get("user_id") : null;
   let personSql = "";
   if (personFilter) {
     personSql = "AND te.user_id = ?";
@@ -225,10 +225,12 @@ async function computeTimesheet(
   // person filter, so the list stays complete). Empty when the account has one
   // person: the UI then shows no Person controls at all.
   const accountUsers = await env.DB.prepare(
-    `SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1
+    // Viewers (often the owner's clients) are listed to the owner only: they track no
+    // time, and a member has no business with their email addresses.
+    `SELECT id, email, display_name FROM users WHERE (id = ?1 OR account_id = ?1) AND (?2 = 1 OR account_id IS NULL OR COALESCE(role, 'viewer') <> 'viewer')
       ORDER BY (id = ?1) DESC, created_at ASC`,
   )
-    .bind(who.accountId)
+    .bind(who.accountId, who.role === "owner" ? 1 : 0)
     .all<{ id: string; email: string; display_name: string | null }>();
   let people: TimesheetPerson[] = [];
   if (who.seesActivity && accountUsers.results.length > 1) {

@@ -245,6 +245,11 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_cleanup
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client
   ON oauth_tokens(user_id, client_id, created_at DESC);
 
+-- Cleanup and eviction without full scans (migrations/0027_oauth_token_indexes.sql).
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expiry ON oauth_tokens(refresh_expires_at);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_revoked ON oauth_tokens(revoked_at) WHERE revoked_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_client_live ON oauth_tokens(client_id, revoked_at, refresh_expires_at);
+
 -- 2. Index for oauth_codes cleanup and foreign keys
 CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires
   ON oauth_codes(expires_at);

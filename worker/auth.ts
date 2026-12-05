@@ -79,7 +79,10 @@ export async function verifyPassword(
 // Session JWTs (HS256) stored in an HttpOnly cookie.
 // ---------------------------------------------------------------------------
 
-const COOKIE_NAME = "tm_session";
+// "__Host-": the browser accepts this cookie only with Secure, Path=/ and no Domain, so
+// no subdomain (once the app has its own domain) can set or overwrite the session.
+// Renamed together with the sessions table (0026), which signs everyone out once anyway.
+const COOKIE_NAME = "__Host-tm_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 function secretKey(env: Env): Uint8Array {
@@ -101,23 +104,36 @@ export async function createSessionToken(
     issuedAt?: number;
     /** The browser's User-Agent, to tell devices apart in Settings. */
     userAgent?: string | null;
+    /**
+     * Sign-in by password: the hash that was just verified. The session row is written
+     * only if the stored hash is still that one, so a login that checked the old password
+     * while it was being changed cannot outlive the change (401 instead).
+     */
+    passwordHash?: string;
   } = {},
 ): Promise<string> {
   const sid = newId();
   const expired = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
-  await env.DB.batch([
+  const results = await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND (created_at < ? OR revoked_at IS NOT NULL)").bind(userId, expired),
     // Housekeeping on every sign-in (there is no cron): the AI activity log of logins that
     // stopped using MCP is pruned here too, so the 90 days hold for everyone
     // (idx_mcp_audit_created covers it).
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE created_at < ?").bind(auditCutoff()),
-    env.DB.prepare("INSERT INTO sessions (id, user_id, user_agent, last_seen_at) VALUES (?, ?, ?, ?)").bind(
+    env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at)
+       SELECT ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
+    ).bind(
       sid,
       userId,
       opts.userAgent ? opts.userAgent.slice(0, 200) : null,
       new Date().toISOString(),
+      opts.passwordHash ?? null,
+      userId,
+      opts.passwordHash ?? null,
     ),
   ]);
+  if (!results[results.length - 1].meta.changes) throw new HttpError(401, "Invalid email or password");
   return new SignJWT({ sub: userId, sid })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt(opts.issuedAt)

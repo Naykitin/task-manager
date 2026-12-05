@@ -14,6 +14,7 @@ import { effectiveScopes } from "./permissions.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, allowLoginAttempt, clientIp } from "./ratelimit.ts";
+import { PLAN_SQL, parsePlan } from "./plan.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -29,9 +30,18 @@ const REFRESH_TTL_MS = 30 * 24 * 3600_000;
 // Dynamic registration is open (MCP clients register themselves), so the table is capped.
 // When it is full, only a client nobody uses (no live token, no pending code) may be
 // evicted; a connected app is never removed to make room (registration answers 503).
-const MAX_CLIENTS = 5000;
-/** Apps one login may have connected at once: keeps self-approved clients from filling the table. */
+const MAX_CLIENTS = 20_000;
+/**
+ * Apps one login may have connected at once: keeps self-approved clients from filling the
+ * table (Free: 5, so filling it takes thousands of accounts, each behind Turnstile).
+ */
 const MAX_GRANTS_PER_USER = 20;
+const MAX_GRANTS_FREE = 5;
+
+async function maxGrants(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare(`SELECT ${PLAN_SQL} AS plan FROM users u WHERE u.id = ?`).bind(userId).first<{ plan: string }>();
+  return parsePlan(row?.plan) === "free" ? MAX_GRANTS_FREE : MAX_GRANTS_PER_USER;
+}
 
 /**
  * Other apps this login has connected (a live token) or just approved (a code not yet
@@ -393,9 +403,13 @@ function consentPage(opts: {
   return html(
     200,
     "Authorize access",
-    `<h1>Authorize <em>${esc(client.client_name)}</em></h1>
-<p><strong>${esc(client.client_name)}</strong> wants to access your Naykit account.</p>
-<p class="muted">After you decide, you'll be sent to <code>${esc(host)}</code>. Only continue if you started this connection.</p>
+    // The name comes from the app's own (open) registration: say so, and make the
+    // destination host the thing to check, so a fake "Claude" is easy to spot.
+    `<h1>Connect an app to Naykit</h1>
+<p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
+<span class="muted">(The name is chosen by the app and not verified.)</span></p>
+<div class="box"><strong>It will be sent to: <code>${esc(host)}</code></strong><br>
+<span class="muted">Approve only if you started this connection and this is the address of the app you use.</span></div>
 ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="req" value="${esc(requestToken)}">
@@ -432,10 +446,11 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     return errorPage("redirect_uri does not match a registered URI.");
   }
 
-  const issuer = originOf(req);
   const state = p.get("state") ?? undefined;
-  const fail = (error: string, desc: string) =>
-    redirectTo(redirectUri!, { error, error_description: desc, state }, issuer);
+  // A malformed request is shown here, not redirected: registration is open, so a
+  // redirect before any consent would make this URL an open redirect to an attacker's
+  // site (RFC 9700 4.11.2). Real clients never send these.
+  const fail = (_error: string, desc: string) => errorPage(`This app sent an invalid request: ${desc}.`);
 
   if (p.get("response_type") !== "code") return fail("unsupported_response_type", "Only response_type=code is supported");
   const challenge = p.get("code_challenge") ?? "";
@@ -484,6 +499,9 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
   let cookie: Record<string, string> = {};
+  // Set when this request signed in with a password: the code is stored only if that
+  // password is still current (a change in between cuts it, like the session).
+  let verifiedHash: string | null = null;
   const existing = await sessionUser(req, env);
   if (existing) {
     if (authz.uid && authz.uid !== existing.id) {
@@ -509,7 +527,19 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
     const ok = await verifyPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH);
     if (!row || !ok) return rerender("Invalid email or password.");
     userId = row.id;
-    cookie = { "set-cookie": sessionCookie(await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent") })) };
+    verifiedHash = row.password_hash;
+    try {
+      cookie = {
+        "set-cookie": sessionCookie(
+          await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash }),
+        ),
+      };
+    } catch (e) {
+      // Only the "password changed meanwhile" refusal reads as a wrong password; an outage
+      // stays an error.
+      if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
+      throw e;
+    }
   }
 
   // No new MCP access before the login has accepted the current Terms.
@@ -519,8 +549,9 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
   // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already
   // connected is always fine.
-  if ((await connectedApps(env, userId, client.client_id)) >= MAX_GRANTS_PER_USER) {
-    return rerender(`You have ${MAX_GRANTS_PER_USER} apps connected. Disconnect one in Settings > Integrations, then try again.`);
+  const cap = await maxGrants(env, userId);
+  if ((await connectedApps(env, userId, client.client_id)) >= cap) {
+    return rerender(`You have ${cap} apps connected. Disconnect one in Settings > Integrations, then try again.`);
   }
 
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");
@@ -528,8 +559,9 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   if (granted.length === 0) return rerender("Select at least one permission, or press Deny.");
 
   const code = randomToken("tmc_");
-  await env.DB.prepare(
-    "INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  const stored = await env.DB.prepare(
+    `INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at)
+     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
   )
     .bind(
       await sha256Hex(code),
@@ -539,8 +571,12 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
       authz.cc,
       granted.join(" "),
       new Date(Date.now() + CODE_TTL_MS).toISOString(),
+      verifiedHash,
+      userId,
+      verifiedHash,
     )
     .run();
+  if (!stored.meta.changes) return rerender("Invalid email or password.");
   return redirectTo(authz.ru, { code, state: authz.st }, issuer, cookie);
 }
 
@@ -556,7 +592,16 @@ async function issueTokens(
 ): Promise<Response> {
   const access = randomToken("tmo_");
   const refresh = randomToken("tmr_");
-  await env.DB.prepare(
+  const now = new Date().toISOString();
+  const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+  await env.DB.batch([
+    // Housekeeping with every grant (indexed, no full scans): expired codes and tokens,
+    // and tokens rotated away more than a day ago (a day keeps refresh-reuse detection
+    // for a stolen token, while a refresh chain cannot pile up rows for 30 days).
+    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE refresh_expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE revoked_at IS NOT NULL AND revoked_at < ?").bind(dayAgo),
+    env.DB.prepare(
     `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
@@ -570,8 +615,8 @@ async function issueTokens(
       new Date(Date.now() + ACCESS_TTL_S * 1000).toISOString(),
       new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
       grantedAt,
-    )
-    .run();
+    ),
+  ]);
   return oauthJson({
     access_token: access,
     token_type: "Bearer",
@@ -602,12 +647,9 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
   }
   const now = new Date().toISOString();
 
-  // Non-blocking cleanup of expired codes and tokens
-  const cleanup = env.DB.batch([
-    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
-    env.DB.prepare("DELETE FROM oauth_tokens WHERE refresh_expires_at < ?").bind(now),
-  ]).catch(() => undefined);
-  if (ctx) ctx.waitUntil(cleanup);
+  // Cleanup runs after a successful grant only (see issueTokens), so junk POSTs cannot
+  // make the database do work.
+  void ctx;
 
   const grant = params.get("grant_type");
 
@@ -636,8 +678,9 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     // Again at the exchange (live tokens only: the other pending codes of a burst of
     // approvals would otherwise refuse each other): approvals made at the same moment
     // all passed the consent check.
-    if ((await connectedApps(env, row.user_id, row.client_id, false)) >= MAX_GRANTS_PER_USER) {
-      return oauthError("invalid_grant", `Too many connected apps (max ${MAX_GRANTS_PER_USER}); disconnect one first`);
+    const cap = await maxGrants(env, row.user_id);
+    if ((await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
+      return oauthError("invalid_grant", `Too many connected apps (max ${cap}); disconnect one first`);
     }
     return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
   }
@@ -673,6 +716,13 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     const clientId = params.get("client_id");
     if (!clientId || clientId !== row.client_id) {
       return oauthError("invalid_grant", "client_id is required and must match");
+    }
+    // Each refresh writes a token row: 10 a minute per login (a real app refreshes about
+    // once an hour), so a refresh loop cannot flood the shared database.
+    if (!(await allow(env.AUTH_LIMITER, `refresh:${row.user_id}`))) {
+      const r = oauthJson({ error: "temporarily_unavailable", error_description: "Too many refreshes, try again in a minute" }, 429);
+      r.headers.set("retry-after", "60");
+      return r;
     }
     const res = await env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
       .bind(now, row.id)

@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { MAX_ENTRY_SECONDS } from "./timeBounds.ts";
 
 // "Stop a forgotten timer after N hours" (Settings > Time tracking).
 // Enforced lazily, without a cron: whenever a timer is read, started or
@@ -11,10 +12,15 @@ export async function getAutoStopHours(env: Env, userId: string): Promise<number
   return row?.auto_stop_hours ?? 0;
 }
 
-/** The end time to record: `endedAt`, but never later than start + limit. */
+/**
+ * The end time to record: `endedAt`, but never later than start + the person's auto-stop
+ * limit, and never later than start + MAX_ENTRY_SECONDS (one entry is at most a week,
+ * whatever the settings: a forgotten or backdated timer cannot bill for months).
+ */
 export function cappedEnd(startedAt: string, endedAt: string, hours: number): string {
-  if (hours <= 0) return endedAt;
-  const limit = new Date(startedAt).getTime() + hours * 3_600_000;
+  const maxHours = MAX_ENTRY_SECONDS / 3600;
+  const h = hours > 0 ? Math.min(hours, maxHours) : maxHours;
+  const limit = new Date(startedAt).getTime() + h * 3_600_000;
   return new Date(Math.min(new Date(endedAt).getTime(), limit)).toISOString();
 }
 

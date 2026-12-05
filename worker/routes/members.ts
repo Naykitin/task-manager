@@ -279,16 +279,18 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     // Race guard: the member may have started a timer after the loop above.
     // Close anything still open INSIDE the batch, before the reassignment, so
     // the owner can never inherit an open entry (a second running timer).
-    // Ends at now, capped at start + the member's auto-stop limit if they set one.
+    // Ends at now, capped at start + the member's auto-stop limit if they set one, and
+    // never more than 7 days after the start (as lib/autostop.ts cappedEnd).
     env.DB.prepare(
       `UPDATE time_entries
-          SET ended_at = CASE
+          SET ended_at = MIN(CASE
                 WHEN COALESCE((SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1), 0) > 0
                  AND strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
                        '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours') < ?2
                 THEN strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
                        '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours')
-                ELSE ?2 END
+                ELSE ?2 END,
+              strftime('%Y-%m-%dT%H:%M:%fZ', started_at, '+168 hours'))
         WHERE user_id = ?1 AND ended_at IS NULL`,
     ).bind(memberId, now),
     env.DB.prepare(

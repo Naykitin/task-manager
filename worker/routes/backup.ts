@@ -1,10 +1,11 @@
 import type { Env } from "../env.ts";
 import { buildInsertTaskStmt } from "./tasks.ts";
 import type { Identity } from "../auth.ts";
-import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { FREE_BOARD_LIMIT, hasFeature } from "../plan.ts";
 import { HttpError, json, newId, readJson } from "../util.ts";
 import { csvCell, fromCsvCell } from "../lib/csv.ts";
+import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
 
 // ---------------------------------------------------------------------------
 // Time-entry backup: full CSV export and a safe, idempotent CSV import.
@@ -21,7 +22,10 @@ import { csvCell, fromCsvCell } from "../lib/csv.ts";
 // ---------------------------------------------------------------------------
 
 const MAX_CSV_BYTES = 2_000_000;
-const MAX_ROWS = 20_000;
+// One import is one request against the write limit, so it is bounded on its own: rows,
+// new tasks (each a row too), and imports per minute (worker/index.ts).
+const MAX_ROWS = 5_000;
+const MAX_NEW_TASKS = 500;
 const CHUNK = 50;
 
 /**
@@ -212,13 +216,27 @@ export async function importTimeEntriesCsv(
         problems.push({ line, reason: "needs a YYYY-MM-DD date and positive duration_seconds" });
         continue;
       }
+      if (secs > MAX_ENTRY_SECONDS) {
+        problems.push({ line, reason: "duration_seconds is more than 7 days" });
+        continue;
+      }
       // 09:00 on that day in the user's timezone, expressed in UTC.
       const startMs = Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 0, 0) - tz * 60_000;
+      const dateProblem = entryProblem(startMs, startMs + Math.round(secs) * 1000, Date.now(), true);
+      if (dateProblem) {
+        problems.push({ line, reason: dateProblem });
+        continue;
+      }
       startedAt = new Date(startMs).toISOString();
       endedAt = new Date(startMs + Math.round(secs) * 1000).toISOString();
     }
     if (!startedAt || !endedAt || new Date(endedAt) <= new Date(startedAt)) {
       problems.push({ line, reason: "invalid or non-increasing started_at/ended_at" });
+      continue;
+    }
+    const bounds = entryProblem(Date.parse(startedAt), Date.parse(endedAt), Date.now(), !isFull);
+    if (bounds) {
+      problems.push({ line, reason: bounds });
       continue;
     }
     entries.push({
@@ -263,9 +281,11 @@ export async function importTimeEntriesCsv(
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
-      WHERE ${vis.sql}`,
+      WHERE ${vis.sql} AND (? IS NULL OR te.user_id = ?)`,
   )
-    .bind(...vis.binds)
+    // A member who may not see colleagues' activity is compared with their own entries only
+    // (a dry run must not confirm a colleague's entry).
+    .bind(...vis.binds, ownHoursOnly(who) ? who.actorId : null, ownHoursOnly(who) ? who.actorId : null)
     .all<{ id: string; task_id: string; started_at: string; ended_at: string | null }>();
 
   const norm = (s: string) => s.trim().toLowerCase();
@@ -352,6 +372,9 @@ export async function importTimeEntriesCsv(
     const taskKey = `${boardId}|${norm(e.task)}`;
     let taskId = taskByName.get(taskKey);
     if (!taskId) {
+      if (createdTasks >= MAX_NEW_TASKS) {
+        throw new HttpError(413, `This file would create more than ${MAX_NEW_TASKS} new tasks; split it into smaller files`);
+      }
       taskId = newId();
       taskByName.set(taskKey, taskId);
       createdTasks++;
@@ -389,9 +412,13 @@ export async function importTimeEntriesCsv(
       Math.round((new Date(e.endedAt).getTime() - new Date(e.startedAt).getTime()) / 1000),
     );
     stmts.push(
+      // With the board client's current rate as the snapshot, like a tracked entry: a
+      // later client change must not reprice imported hours.
       env.DB.prepare(
-        "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(entryId, taskId, actorId, e.startedAt, e.endedAt, duration),
+        `INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency)
+         SELECT ?, ?, ?, ?, ?, ?, cl.rate_minor, CASE WHEN cl.rate_minor IS NOT NULL THEN cl.currency END
+           FROM (SELECT 1) LEFT JOIN boards b ON b.id = ? LEFT JOIN clients cl ON cl.id = b.client_id`,
+      ).bind(entryId, taskId, actorId, e.startedAt, e.endedAt, duration, boardId),
     );
     imported++;
   }

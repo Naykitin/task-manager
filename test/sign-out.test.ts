@@ -100,9 +100,9 @@ describe("a session issued in the same second as the cut", () => {
     const now = Date.now();
     const sameSecond = await createSessionToken(me.id, env as never, { issuedAt: Math.floor(now / 1000) });
     await env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(new Date(now).toISOString(), me.id).run();
-    expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${sameSecond}` } })).status).toBe(401);
+    expect((await api("/api/auth/me", { as: { ...me, cookie: `__Host-tm_session=${sameSecond}` } })).status).toBe(401);
     const after = await createSessionToken(me.id, env as never, { issuedAt: Math.floor(now / 1000) + 1 });
-    expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${after}` } })).status).toBe(200);
+    expect((await api("/api/auth/me", { as: { ...me, cookie: `__Host-tm_session=${after}` } })).status).toBe(200);
   });
 });
 
@@ -145,6 +145,6 @@ describe("sessions as rows", () => {
       .setIssuedAt()
       .setExpirationTime("1h")
       .sign(new TextEncoder().encode((env as unknown as { JWT_SECRET: string }).JWT_SECRET));
-    expect((await api("/api/auth/me", { as: { ...me, cookie: `tm_session=${legacy}` } })).status).toBe(401);
+    expect((await api("/api/auth/me", { as: { ...me, cookie: `__Host-tm_session=${legacy}` } })).status).toBe(401);
   });
 });

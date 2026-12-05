@@ -188,6 +188,11 @@ function visibleTools(p: ApiPrincipal): Tool[] {
 
 export { AUDIT_RETENTION_DAYS } from "../lib/retention.ts";
 
+/** What the activity log keeps of a refused call: a code or the HTTP status, no text. */
+function auditError(e: HttpError): string {
+  return e.code ?? `HTTP ${e.status}`;
+}
+
 /**
  * Records a tool call (name + outcome only; arguments are never stored) and drops this
  * login's entries older than AUDIT_RETENTION_DAYS (no cron needed; the user + time
@@ -227,7 +232,9 @@ async function runTool(
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
   } catch (e) {
     if (e instanceof HttpError) {
-      audit(env, p, tool.name, false, e.message, ctx);
+      // The log keeps a category, not the message: messages can echo what was sent
+      // (a column or person name), and arguments are never stored.
+      audit(env, p, tool.name, false, auditError(e), ctx);
       return { isError: true, content: [{ type: "text", text: `Error: ${e.message}` }] };
     }
     console.error("MCP tool failure:", tool.name, e);
@@ -291,7 +298,15 @@ async function dispatch(
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }
-      const data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
+      let data: unknown;
+      try {
+        data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
+        audit(env, p, tool.name, true, undefined, ctx);
+      } catch (e) {
+        // Reads through resources show in the activity log like tool calls.
+        audit(env, p, tool.name, false, e instanceof HttpError ? auditError(e) : "internal error", ctx);
+        throw e;
+      }
       return {
         contents: [
           { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data, null, 2) },
@@ -411,6 +426,14 @@ export async function handleMcp(
       : handleMessage(m, env, principal, ctx);
 
   if (Array.isArray(body)) {
+    // The request was charged once above; every further tools/call in a batch is charged
+    // too, so a batch of 15 cannot do 15 times the work of one request.
+    const charged = async (m: RpcMessage, first: boolean) => {
+      if (!DATA_METHODS.has(m?.method ?? "") || first) return handle(m);
+      if (await allow(env.MCP_LIMITER, `user:${principal.actorId}`)) return handle(m);
+      return m.id === undefined ? null : { jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Too many requests, slow down" } };
+    };
+    let firstCall = true;
     // Clamped batch size to prevent CPU/memory exhaustion
     if (body.length === 0 || body.length > 15) {
       return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid batch (max 15 items)" } }, cors);
@@ -422,7 +445,10 @@ export async function handleMcp(
     const workers = Array.from({ length: Math.min(concurrency, body.length) }, async () => {
       while (idx < body.length) {
         const i = idx++;
-        out[i] = await handle(body[i] as RpcMessage);
+        const m = body[i] as RpcMessage;
+        const isFirst = firstCall && DATA_METHODS.has(m?.method ?? "");
+        if (isFirst) firstCall = false;
+        out[i] = await charged(m, isFirst);
       }
     });
     await Promise.all(workers);

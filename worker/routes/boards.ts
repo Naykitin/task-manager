@@ -14,7 +14,7 @@ import type {
 import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "../db.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
-import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { can, isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { assigneeColumn } from "../lib/assignee.ts";
 import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
@@ -144,6 +144,21 @@ export async function updateBoard(
     // Same reason as in createBoard: detaching would hide the board from them.
     if (isNarrowed(who) && !body.client_id) {
       throw new HttpError(400, "A board must keep one of your clients");
+    }
+    // The board's client decides whom its tracked hours are billed to (and at which rate,
+    // for entries without a snapshot): once there is time on it, only the owner moves it.
+    if (!can(who, "client:manage")) {
+      const row = await env.DB.prepare(
+        `SELECT b.client_id,
+                EXISTS (SELECT 1 FROM time_entries te JOIN tasks t ON t.id = te.task_id
+                          JOIN columns c ON c.id = t.column_id WHERE c.board_id = b.id) AS has_time
+           FROM boards b WHERE b.id = ?`,
+      )
+        .bind(boardId)
+        .first<{ client_id: string | null; has_time: number }>();
+      if (row && row.has_time && (row.client_id ?? null) !== (body.client_id || null)) {
+        throw new HttpError(403, "Time was tracked on this board: only the account owner can change its client");
+      }
     }
     writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
   }
@@ -290,16 +305,17 @@ export async function getBoard(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
             t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
-            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id) AS pomodoro_count
+            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id AND (? IS NULL OR pd.user_id = ?)) AS pomodoro_count
        FROM tasks t
        JOIN columns c ON c.id = t.column_id
        LEFT JOIN time_entries te
-              ON te.task_id = t.id AND te.ended_at IS NOT NULL
+              ON te.task_id = t.id AND te.ended_at IS NOT NULL AND (? IS NULL OR te.user_id = ?)
       WHERE c.board_id = ?
       GROUP BY t.id
       ORDER BY t.position ASC, t.created_at ASC`,
   )
-    .bind(boardId)
+    // ownHoursOnly: Pomodoro counts (fixed focus length = hours) and totals are the member's own.
+    .bind(...Array(4).fill(ownHoursOnly(who) ? who.actorId : null), boardId)
     .all<Omit<Task, "running_entry">>();
 
   // The caller's own single running timer (if any) — attached to its task.
@@ -526,6 +542,15 @@ export async function deleteColumn(
 ): Promise<Response> {
   requireCan(who, "content:delete");
   await assertColumnVisible(env, who, columnId);
+  // Same rule as deleteTask: a member cannot wipe other people's hours with a column.
+  if (!can(who, "time:edit_any")) {
+    const others = await env.DB.prepare(
+      "SELECT 1 FROM time_entries WHERE task_id IN (SELECT id FROM tasks WHERE column_id = ?) AND user_id <> ? LIMIT 1",
+    )
+      .bind(columnId, who.actorId)
+      .first();
+    if (others) throw new HttpError(403, "Other people tracked time in this column: only the account owner can delete it");
+  }
   await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM task_links WHERE from_task_id IN (SELECT id FROM tasks WHERE column_id = ?)

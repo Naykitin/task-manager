@@ -8,7 +8,7 @@ import type {
   TaskLinkView,
 } from "../../shared/types.ts";
 import { assertColumnVisible, assertTaskVisible } from "../db.ts";
-import { requireCan, visibleBoards } from "../permissions.ts";
+import { can, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import {
   HttpError,
@@ -213,7 +213,7 @@ export async function searchTasks(
   if (q.length > 200) throw new HttpError(400, "q is too long (max 200)");
   const boardId = url.searchParams.get("board_id");
   const limit = Math.min(
-    Math.max(Number(url.searchParams.get("limit") ?? "25") || 25, 1),
+    Math.max(Math.trunc(Number(url.searchParams.get("limit") ?? "25")) || 25, 1),
     100,
   );
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -260,6 +260,14 @@ export async function deleteTask(
 ): Promise<Response> {
   requireCan(who, "content:delete");
   await assertTaskVisible(env, who, taskId);
+  // Deleting a task deletes its time. Only someone who may edit anyone's time (the owner)
+  // deletes other people's hours with it; a member gets 403 instead of wiping them.
+  if (!can(who, "time:edit_any")) {
+    const others = await env.DB.prepare("SELECT 1 FROM time_entries WHERE task_id = ? AND user_id <> ? LIMIT 1")
+      .bind(taskId, who.actorId)
+      .first();
+    if (others) throw new HttpError(403, "Other people tracked time on this task: only the account owner can delete it");
+  }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM task_links WHERE from_task_id = ? OR to_task_id = ?").bind(
       taskId,
@@ -303,6 +311,20 @@ export async function moveTask(
   const sourceColumnId = current.column_id;
   const sourceBoardId = current.source_board_id;
   const targetBoardId = current.target_board_id;
+
+  // Moving a task with tracked time to a board of another client moves those hours to
+  // that client's invoice: only the owner (who manages clients) does that.
+  if (sourceBoardId !== targetBoardId && !can(who, "client:manage")) {
+    const row = await env.DB.prepare(
+      `SELECT (SELECT client_id FROM boards WHERE id = ?) AS src, (SELECT client_id FROM boards WHERE id = ?) AS dst,
+              EXISTS (SELECT 1 FROM time_entries WHERE task_id = ?) AS has_time`,
+    )
+      .bind(sourceBoardId, targetBoardId, taskId)
+      .first<{ src: string | null; dst: string | null; has_time: number }>();
+    if (row && row.has_time && (row.src ?? null) !== (row.dst ?? null)) {
+      throw new HttpError(403, "Time was tracked on this task: only the account owner can move it to another client's board");
+    }
+  }
 
   // Order of ids in the target column, excluding the moved task.
   const targetRows = await env.DB.prepare(
@@ -482,11 +504,11 @@ export async function loadTask(
             COALESCE(SUM(te.duration_seconds), 0) AS total_seconds
        FROM tasks t
        LEFT JOIN time_entries te
-              ON te.task_id = t.id AND te.ended_at IS NOT NULL
+              ON te.task_id = t.id AND te.ended_at IS NOT NULL AND (? IS NULL OR te.user_id = ?)
       WHERE t.id = ?
       GROUP BY t.id`,
   )
-    .bind(taskId)
+    .bind(ownHoursOnly(who) ? who.actorId : null, ownHoursOnly(who) ? who.actorId : null, taskId)
     .first<Omit<Task, "running_entry" | "links" | "checklist">>();
   if (!row) throw new HttpError(404, "Task not found");
 

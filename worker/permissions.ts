@@ -53,6 +53,16 @@ export function can(who: Identity, action: Action): boolean {
   return ALLOWED[who.role].has(action);
 }
 
+/**
+ * A member while the owner hides colleagues' activity: hour figures (timesheet, report,
+ * task totals) count only their own time, so totals minus their own hours cannot reveal
+ * a colleague's. Viewers keep the account's figures (that is what they are shown);
+ * budgets stay account-wide (spending against a budget is the team's).
+ */
+export function ownHoursOnly(who: Identity): boolean {
+  return who.role === "member" && !who.seesActivity;
+}
+
 /** Throws 403 unless the caller may perform `action`. */
 export function requireCan(who: Identity, action: Action): void {
   if (!can(who, action)) throw new HttpError(403, "You do not have permission to do this");

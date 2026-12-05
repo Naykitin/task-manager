@@ -6,7 +6,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { api, BASE, register } from "./helpers.ts";
 
-const CAP = 5000;
+const CAP = 20_000;
 const future = new Date(Date.now() + 30 * 86_400_000).toISOString();
 
 async function fill(prefix: string, n: number, userId: string, live: boolean): Promise<void> {
@@ -191,5 +191,32 @@ describe("the consent page CSP", () => {
     // Exactly the hashed text between the tags: the browser hashes the whole element content.
     expect(page.text).toContain(`<style>${CONSENT_STYLE}</style>`);
     expect(page.headers.get("permissions-policy")).toContain("camera=()");
+  });
+});
+
+describe("connected apps on Free", () => {
+  it("a Free login can connect 5 apps", async () => {
+    const me = await register("oauth-cap-free@example.test", { plan: "free" });
+    await fill("free-", 5, me.id, true);
+    const reg = await registerClient();
+    const q = new URLSearchParams({
+      client_id: reg.body.client_id as string,
+      redirect_uri: "https://agent.example/cb",
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+      state: "s",
+    });
+    const page = await api(`/oauth/authorize?${q}`, { as: me });
+    const reqToken = /name="req" value="([^"]+)"/.exec(page.text)![1];
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/oauth/authorize`, {
+        method: "POST",
+        headers: { Origin: BASE, "content-type": "application/x-www-form-urlencoded", cookie: me.cookie, "cf-connecting-ip": "10.81.0.9" },
+        body: new URLSearchParams({ req: reqToken, decision: "approve", scope: "read" }),
+        redirect: "manual",
+      }),
+    );
+    expect(await res.text()).toContain("5 apps connected");
   });
 });

@@ -1,7 +1,7 @@
 import type { Env } from "./env.ts";
 import { requireAuth, type Identity } from "./auth.ts";
 import { can, requireCan } from "./permissions.ts";
-import { error, HttpError, json } from "./util.ts";
+import { error, HttpError, json, readJson } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
 import * as clients from "./routes/clients.ts";
@@ -159,9 +159,13 @@ async function route(
 
   // Writes per login: 120 a minute (the MCP limiter's budget, under its own key), so
   // one account cannot flood the shared database through the REST API.
-  if (method !== "GET" && method !== "HEAD" && !(await allow(env.MCP_LIMITER, `write:${who.actorId}`))) {
+  // (POST /api/tasks/search is a read sent as POST to keep the text out of URLs and logs.)
+  const isSearch = a === "tasks" && b === "search" && !c;
+  if (method !== "GET" && method !== "HEAD" && !isSearch && !(await allow(env.MCP_LIMITER, `write:${who.actorId}`))) {
     return tooManyRequests();
   }
+  // Searches have their own budget (each is a scan of the account's tasks).
+  if (isSearch && !(await allow(env.MCP_LIMITER, `search:${who.actorId}`))) return tooManyRequests();
 
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
@@ -178,8 +182,9 @@ async function route(
   }
 
   const res = await authedRoute(req, env, url, who, [a, b, c, d]);
-  // Any successful change tells the user's other devices to refresh.
-  if (method !== "GET" && method !== "HEAD" && res.ok) {
+  // Any successful change tells the user's other devices to refresh (search is a read
+  // sent as POST: it changes nothing, and it runs on every keystroke).
+  if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
     notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"));
   }
   return res;
@@ -267,6 +272,11 @@ async function authedRoute(
   // ---- Tasks ----
   if (a === "tasks" && b === "search" && !c && method === "GET") {
     return tasks.searchTasks(url, who, env);
+  }
+  // The app sends the search text in the body: a URL query string ends up in request
+  // logs (Workers Logs), and the Privacy Policy promises the path only.
+  if (a === "tasks" && b === "search" && !c && method === "POST") {
+    return tasks.searchTasks(await searchUrl(req), who, env);
   }
   if (a === "tasks" && !b && method === "POST") {
     return tasks.createTask(req, who, env, actorId);
@@ -395,6 +405,8 @@ async function authedRoute(
     return backup.exportTimeEntriesCsv(who, env);
   }
   if (a === "time-entries" && b === "import" && !c && method === "POST") {
+    // Up to 5,000 rows each: 10 imports a minute per login.
+    if (!(await allow(env.AUTH_LIMITER, `import:${actorId}`))) return tooManyRequests();
     return backup.importTimeEntriesCsv(req, who, env, actorId);
   }
 
@@ -416,4 +428,16 @@ async function authedRoute(
   }
 
   return json({ error: "Not found" }, { status: 404 });
+}
+
+/** POST /api/tasks/search body { q?, assignee?, board_id?, limit? } as the GET query it replaces. */
+async function searchUrl(req: Request): Promise<URL> {
+  const body = await readJson<unknown>(req);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
+  const u = new URL("https://internal.invalid/api/tasks/search");
+  for (const k of ["q", "assignee", "board_id", "limit"]) {
+    const v = (body as Record<string, unknown>)[k];
+    if (typeof v === "string" || typeof v === "number") u.searchParams.set(k, String(v));
+  }
+  return u;
 }

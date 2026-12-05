@@ -220,7 +220,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
     throw new HttpError(401, "Invalid email or password");
   }
 
-  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent") });
+  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash });
   const user = await toUser(env, row);
   return json(
     { user },
