@@ -34,26 +34,91 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-/** Parse and validate a JSON body, throwing HttpError(400) on malformed input. */
+/**
+ * Request bodies are read with a size cap, so a huge body (Workers accept ~100 MB) is
+ * refused with 413 before it is buffered and parsed in the isolate's 128 MB. The default
+ * fits any normal JSON write (a 20,000-character description even fully \u-escaped);
+ * the CSV import and MCP pass their own.
+ */
+export const MAX_BODY_BYTES = 1_000_000;
+
+/** The body as text, or 413 once it passes `max` bytes (declared or actually sent). */
+export async function readBodyText(req: Request, max = MAX_BODY_BYTES): Promise<string> {
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > max) {
+    await req.body?.cancel().catch(() => undefined);
+    throw new HttpError(413, "Request body is too large");
+  }
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new HttpError(413, "Request body is too large");
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+/** Parse and validate a JSON body, throwing HttpError(400) on malformed input (413 if too large). */
 export async function readJson<T = Record<string, unknown>>(
   req: Request,
+  max = MAX_BODY_BYTES,
 ): Promise<T> {
+  const text = await readBodyText(req, max);
   try {
-    return (await req.json()) as T;
+    return JSON.parse(text) as T;
   } catch {
     throw new HttpError(400, "Invalid JSON body");
   }
 }
 
+/**
+ * Characters that make text display as something else and carry no meaning in a name:
+ * bidi embeddings, overrides, isolates and marks (U+202E turns "gnp.exe" around), zero-width
+ * space, word joiner and invisible operators, BOM, soft hyphen. Kept on purpose: ZWJ and
+ * ZWNJ (U+200D/U+200C: emoji sequences, Persian and Indic spelling) and the tag
+ * characters of subdivision flags (U+E0020-E007F).
+ */
+const INVISIBLE = /[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+
+/**
+ * Names and titles, shown on one line (task, column, board, client, checklist and app
+ * names): NFC; line breaks and tabs become a space; other control characters and the
+ * INVISIBLE ones are dropped; runs of spaces collapse.
+ */
+export function cleanLine(raw: string): string {
+  return raw
+    .normalize("NFC")
+    .replace(/[\t\n\v\f\r\u0085\u2028\u2029]+/g, " ")
+    .replace(/\p{Cc}/gu, "")
+    .replace(INVISIBLE, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
 export function requireString(
   value: unknown,
   field: string,
-  { max = 10_000, min = 1 }: { max?: number; min?: number } = {},
+  { max = 10_000, min = 1, line = false }: { max?: number; min?: number; line?: boolean } = {},
 ): string {
   if (typeof value !== "string") {
     throw new HttpError(400, `${field} is required`);
   }
-  const trimmed = value.trim();
+  // `line`: a name or title, cleaned of invisible and direction-changing characters.
+  const trimmed = line ? cleanLine(value) : value.trim();
   if (trimmed.length < min) {
     throw new HttpError(400, `${field} must not be empty`);
   }

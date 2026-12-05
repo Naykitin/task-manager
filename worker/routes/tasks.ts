@@ -11,6 +11,7 @@ import { assertColumnVisible, assertTaskVisible } from "../db.ts";
 import { can, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import {
+  cleanLine,
   HttpError,
   json,
   newId,
@@ -85,7 +86,7 @@ export async function createTask(
     assignee_id?: string | null;
   }>(req);
   const columnId = requireString(body.column_id, "column_id");
-  const title = requireString(body.title, "title", { max: 500 });
+  const title = requireString(body.title, "title", { max: 500 , line: true });
   const description =
     typeof body.description === "string" ? body.description.trim() : null;
 
@@ -126,7 +127,7 @@ function normDescription(v: unknown): string | null {
 /** Comparable form of a task field (base as the client sent it, stored or new). */
 function normTaskField(field: string, [v]: readonly unknown[]): unknown[] {
   if (field === "description") return [normDescription(v)];
-  if (field === "title") return [typeof v === "string" ? v.trim() : null];
+  if (field === "title") return [typeof v === "string" ? cleanLine(v) : null];
   return [typeof v === "string" && v ? v : null];
 }
 
@@ -156,7 +157,7 @@ export async function updateTask(
   const writes: FieldWrite[] = [];
   const add = (field: string, value: unknown) =>
     writes.push({ field, cols: [field], values: [value], base: base && field in base ? [base[field]] : undefined });
-  if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 }));
+  if (body.title !== undefined) add("title", requireString(body.title, "title", { max: 500 , line: true }));
   if (body.description !== undefined) {
     const description = normDescription(body.description);
     checkDescription(description);

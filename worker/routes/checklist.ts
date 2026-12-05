@@ -34,7 +34,7 @@ export async function addItems(
   requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   if (texts.length === 0) throw new HttpError(400, "Provide at least one item");
-  const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT }));
+  const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT , line: true }));
 
   const cur = await env.DB.prepare(
     "SELECT COUNT(*) AS n, COALESCE(MAX(position), -1) AS maxpos FROM task_checklist_items WHERE task_id = ?",
@@ -100,7 +100,7 @@ export async function updateItem(
     writes.push({
       field: "text",
       cols: ["text"],
-      values: [requireString(body.text, "text", { max: MAX_TEXT })],
+      values: [requireString(body.text, "text", { max: MAX_TEXT , line: true })],
       base: base && typeof base.text === "string" ? [base.text.trim()] : undefined,
     });
   }

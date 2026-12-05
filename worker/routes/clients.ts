@@ -6,7 +6,7 @@ import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { parseBudget, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
 import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 interface ClientRow {
@@ -94,7 +94,7 @@ export async function createClient(req: Request, who: Identity, env: Env): Promi
   await requireClientSlot(env, who);
   const userId = who.accountId;
   const body = await readJson<Record<string, unknown>>(req);
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   const dup = await env.DB.prepare(
     "SELECT 1 FROM clients WHERE user_id = ? AND lower(name) = lower(?)",
   )
@@ -158,7 +158,7 @@ export async function updateClient(
   };
   const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
-    const name = requireString(body.name, "name", { max: 100 });
+    const name = requireString(body.name, "name", { max: 100 , line: true });
     const nameBase = baseFor("name", (v) => [requireString(v, "name")]);
     // An unchanged name (equal to the form's base) is not written: no duplicate check.
     if (nameBase?.[0] !== name) {
@@ -214,7 +214,10 @@ export async function updateClient(
     id: clientId,
     writes,
     force: body.force === true,
-    normalize: (field, v) => (field === "budget" ? normBudget(v) : v),
+    // Names compared cleaned (base, stored and new), so a name stored before names were
+    // cleaned does not count as changed.
+    normalize: (field, v) =>
+      field === "budget" ? normBudget(v) : field === "name" ? [typeof v[0] === "string" ? cleanLine(v[0]) : v[0]] : v,
   });
   if (!r.ok) {
     if (r.guard === "name") throw new HttpError(409, "A client with this name already exists");
@@ -259,9 +262,10 @@ export async function resolveClientRef(
     .first<{ id: string }>();
   if (byId) return byId.id;
   const { results } = await env.DB.prepare(
-    `SELECT c.id FROM clients c WHERE ${f.sql} AND lower(c.name) = lower(?)`,
+    // As typed, or cleaned like the names stored since the third audit.
+    `SELECT c.id FROM clients c WHERE ${f.sql} AND lower(c.name) IN (lower(?), lower(?))`,
   )
-    .bind(...f.binds, r)
+    .bind(...f.binds, r, cleanLine(r))
     .all<{ id: string }>();
   if (results.length === 1) return results[0].id;
   throw new HttpError(404, `Client "${r}" not found (use list_clients)`);

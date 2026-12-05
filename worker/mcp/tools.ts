@@ -4,7 +4,7 @@ import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../d
 import type { Identity } from "../auth.ts";
 import type { Action } from "../permissions.ts";
 import { visibleBoards } from "../permissions.ts";
-import { HttpError, newId, requireString } from "../util.ts";
+import { cleanLine, HttpError, newId, requireString } from "../util.ts";
 import * as boards from "../routes/boards.ts";
 import * as checklist from "../routes/checklist.ts";
 import * as clients from "../routes/clients.ts";
@@ -90,10 +90,11 @@ async function resolveColumn(
     if (boardId) {
       const byName = await env.DB.prepare(
         `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) = lower(?)
+          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) IN (lower(?), lower(?))
           LIMIT 1`,
       )
-        .bind(boardId, ...vis.binds, ref)
+        // As typed, or cleaned like the names stored since the third audit.
+        .bind(boardId, ...vis.binds, ref, cleanLine(ref))
         .first<{ id: string }>();
       if (byName) return byName.id;
     }
@@ -660,7 +661,7 @@ export const TOOLS: Tool[] = [
       const created: any[] = [];
 
       for (const t of a.tasks as Args[]) {
-        const title = requireString(t.title, "title", { max: 500 });
+        const title = requireString(t.title, "title", { max: 500 , line: true });
         const description =
           typeof t.description === "string" && t.description.trim()
             ? t.description.trim()

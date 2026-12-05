@@ -1,7 +1,10 @@
 import { reportError } from "../lib/monitoring.ts";
 import type { Env } from "../env.ts";
 import { authenticateApiKey, type ApiPrincipal } from "../apikeys.ts";
-import { HttpError, newId } from "../util.ts";
+import { HttpError, newId, readBodyText } from "../util.ts";
+
+/** MCP request bodies: room for bulk_create_tasks (50 x 20,000 characters), escaped. */
+const MCP_MAX_BODY_BYTES = 8_000_000;
 import { mcpChallenge } from "../oauth.ts";
 import { allow, clientIp } from "../ratelimit.ts";
 import { TOOLS, type Tool } from "./tools.ts";
@@ -377,14 +380,14 @@ export async function handleMcp(
   // Pre-auth IP rate limiter: shields D1 database from volumetric unauthenticated scans
   const ip = clientIp(req);
   if (!(await allow(env.MCP_LIMITER, `mcp:ip:${ip}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 
   // Authenticate key/token
   const principal = await authenticateApiKey(req, env, ctx);
   if (!principal) {
-    await req.arrayBuffer().catch(() => undefined); // drain the unread body
+    await req.body?.cancel().catch(() => undefined); // discard the unread body (never buffer it)
     if (!(await allow(env.MCP_LIMITER, `fail:${ip}`))) {
       return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
     }
@@ -396,14 +399,17 @@ export async function handleMcp(
 
   // User-scoped rate limit
   if (!(await allow(env.MCP_LIMITER, `user:${principal.actorId}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
+    body = JSON.parse(await readBodyText(req, MCP_MAX_BODY_BYTES));
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 413) {
+      return plain(413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request is too large" } }, cors);
+    }
     return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, cors);
   }
 
