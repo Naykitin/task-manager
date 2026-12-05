@@ -136,6 +136,7 @@ export async function createSessionToken(
   if (!results[results.length - 1].meta.changes) throw new HttpError(401, "Invalid email or password");
   return new SignJWT({ sub: userId, sid })
     .setProtectedHeader({ alg: "HS256" })
+    .setAudience(SESSION_AUD)
     .setIssuedAt(opts.issuedAt)
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(secretKey(env));
@@ -226,9 +227,16 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   };
 }
 
+/**
+ * Session tokens name their purpose and algorithm, so a token signed with the same
+ * JWT_SECRET for something else (the OAuth consent request) can never pass as a session.
+ */
+const SESSION_AUD = "tm-session";
+const SESSION_VERIFY = { audience: SESSION_AUD, algorithms: ["HS256"] };
+
 export async function resolveSession(token: string, env: Env): Promise<Identity | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey(env));
+    const { payload } = await jwtVerify(token, secretKey(env), SESSION_VERIFY);
     if (typeof payload.sub !== "string") return null;
     // Every session is a row now: a token without one (issued before sessions existed)
     // or whose row was revoked (sign out, sign out everywhere, password change) is refused.
@@ -284,7 +292,7 @@ export function sessionCookie(token: string): string {
 /** Returns the login whose session was revoked, or null. */
 export async function revokeSessionToken(token: string, env: Env): Promise<string | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey(env));
+    const { payload } = await jwtVerify(token, secretKey(env), SESSION_VERIFY);
     if (typeof payload.sid !== "string" || typeof payload.sub !== "string") return null;
     const res = await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
       .bind(new Date().toISOString(), payload.sid, payload.sub)

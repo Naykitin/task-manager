@@ -140,8 +140,10 @@ describe("sessions as rows", () => {
   it("a token from before sessions were rows (no sid) is refused", async () => {
     const me = await register("sessions-legacy@example.test");
     const { SignJWT } = await import("jose");
+    // A current audience, so it is the missing sid (not the audience) that refuses it.
     const legacy = await new SignJWT({ sub: me.id })
       .setProtectedHeader({ alg: "HS256" })
+      .setAudience("tm-session")
       .setIssuedAt()
       .setExpirationTime("1h")
       .sign(new TextEncoder().encode((env as unknown as { JWT_SECRET: string }).JWT_SECRET));

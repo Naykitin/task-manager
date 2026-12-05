@@ -317,7 +317,7 @@ async function authedRoute(
     if (method === "DELETE") return settings.deleteAnthropicKey(who, env);
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
-    if (!(await allow(env.AUTH_LIMITER, `pw:${actorId}`))) return tooManyRequests();
+    if (!(await allow(env.AUTH_LIMITER, `pwcheck:${actorId}`))) return tooManyRequests(); // shared with account delete: one budget of password guesses
     return account.changePassword(req, actorId, env);
   }
   if (a === "account" && b === "members" && !c) {
