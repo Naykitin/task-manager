@@ -317,7 +317,7 @@ export async function getBoard(
               ON te.task_id = t.id AND te.ended_at IS NOT NULL AND (? IS NULL OR te.user_id = ?)
       WHERE c.board_id = ?
       GROUP BY t.id
-      ORDER BY t.position ASC, t.created_at ASC`,
+      ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
   )
     // ownHoursOnly: Pomodoro counts (fixed focus length = hours) and totals are the member's own.
     .bind(...Array(4).fill(ownHoursOnly(who) ? who.actorId : null), boardId)

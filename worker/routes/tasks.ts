@@ -373,7 +373,7 @@ export async function moveTask(
   // POSITION_STEP. The client sends an index; order is position, then created_at.
   const rows = (
     await env.DB.prepare(
-      "SELECT id, position FROM tasks WHERE column_id = ? AND id != ? ORDER BY position ASC, created_at ASC",
+      "SELECT id, position FROM tasks WHERE column_id = ? AND id != ? ORDER BY position ASC, created_at ASC, id ASC",
     )
       .bind(targetColumnId, taskId)
       .all<{ id: string; position: number }>()
@@ -395,7 +395,7 @@ export async function moveTask(
     order.forEach((id, i) => {
       const want = i * POSITION_STEP;
       if (id === taskId) position = want;
-      else if (rows.find((r) => r.id === id)?.position !== want) {
+      else if (rows[i < at ? i : i - 1].position !== want) {
         stmts.push(env.DB.prepare("UPDATE tasks SET position = ? WHERE id = ? AND column_id = ?").bind(want, id, targetColumnId));
       }
     });
@@ -449,7 +449,7 @@ export async function getProjectSnapshot(
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
       WHERE ${vb.sql}
-      ORDER BY t.position ASC, t.created_at ASC`,
+      ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
   )
     .bind(...vb.binds)
     .all<{

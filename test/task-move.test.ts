@@ -75,4 +75,18 @@ describe("moving a task", () => {
     }
     expect(await order(me, boardId, cols)).toEqual(model);
   });
+
+  it("a CSV import after moves puts new cards after the last one", async () => {
+    const { me, boardId, cols, model } = await setup("import", 6);
+    // A move into the middle renumbers the first column (positions 0, 1024, 2048…).
+    await ok(`/api/tasks/${model[cols[1]][0]}/move`, { method: "PATCH", as: me, body: { column_id: cols[0], position: 3 } });
+    const board = (await ok(`/api/boards/${boardId}`, { as: me })).board;
+    const csv = `date,board,task,duration_seconds
+2026-11-20,${board.name},Imported last,600
+`;
+    await ok("/api/time-entries/import", { method: "POST", as: me, body: { csv } });
+    const after = (await ok(`/api/boards/${boardId}`, { as: me })).board;
+    const first = after.columns.find((c: { id: string }) => c.id === cols[0]).tasks as { title: string }[];
+    expect(first[first.length - 1].title).toBe("Imported last");
+  });
 });
