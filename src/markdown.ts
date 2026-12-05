@@ -31,7 +31,16 @@ const BULLET = /^\s*[-*+]\s+(.*)$/;
 const NUMBER = /^\s*\d{1,3}[.)]\s+(.*)$/;
 const CHECK = /^\[( |x|X)\]\s+(.*)$/;
 
-export function parseMarkdown(src: string): Block[] {
+/**
+ * Limits that keep any description cheap to render (it may come from another member, an
+ * agent or an import): quotes nest at most MAX_QUOTE_DEPTH levels (deeper `>` stay text,
+ * no recursion), and only the first MAX_INLINE_CHARS of a line get inline markup (the
+ * rest is plain text), so the inline scan cannot go quadratic on a 20,000-character line.
+ */
+const MAX_QUOTE_DEPTH = 8;
+const MAX_INLINE_CHARS = 2000;
+
+export function parseMarkdown(src: string, depth = 0): Block[] {
   const lines = src.replace(/\r\n?/g, "\n").split("\n");
   const out: Block[] = [];
   let i = 0;
@@ -61,10 +70,10 @@ export function parseMarkdown(src: string): Block[] {
       i++;
       continue;
     }
-    if (/^\s*>/.test(line)) {
+    if (/^\s*>/.test(line) && depth < MAX_QUOTE_DEPTH) {
       const body: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) body.push(lines[i++].replace(/^\s*>\s?/, ""));
-      out.push({ t: "quote", c: parseMarkdown(body.join("\n")) });
+      out.push({ t: "quote", c: parseMarkdown(body.join("\n"), depth + 1) });
       continue;
     }
     const kind = BULLET.test(line) ? "ul" : NUMBER.test(line) ? "ol" : null;
@@ -87,7 +96,7 @@ export function parseMarkdown(src: string): Block[] {
       lines[i].trim() &&
       !/^\s*```/.test(lines[i]) &&
       !/^#{1,3}\s/.test(lines[i]) &&
-      !/^\s*>/.test(lines[i]) &&
+      !(/^\s*>/.test(lines[i]) && depth < MAX_QUOTE_DEPTH) &&
       !BULLET.test(lines[i]) &&
       !NUMBER.test(lines[i]) &&
       !/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i])
@@ -101,7 +110,9 @@ export function parseMarkdown(src: string): Block[] {
 }
 
 /** Inline markup. Unmatched markers stay as text, so nothing is ever lost. */
-export function parseInline(s: string): Inline[] {
+export function parseInline(full: string): Inline[] {
+  // Markup only in the first MAX_INLINE_CHARS; the rest stays plain text (appended below).
+  const s = full.slice(0, MAX_INLINE_CHARS);
   const out: Inline[] = [];
   let text = "";
   const flush = () => {
@@ -147,6 +158,7 @@ export function parseInline(s: string): Inline[] {
       i++;
     }
   }
+  text += full.slice(MAX_INLINE_CHARS);
   flush();
   return out;
 }

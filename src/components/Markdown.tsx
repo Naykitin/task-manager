@@ -1,5 +1,25 @@
-import { Fragment, useMemo, type ReactNode } from "react";
-import { parseMarkdown, type Block, type Inline } from "../markdown.ts";
+import { Component, Fragment, useMemo, type ReactNode } from "react";
+import { parseMarkdown, stripMarkdown, type Block, type Inline } from "../markdown.ts";
+
+/**
+ * Shows `fallback` (the raw text) if rendering user content throws: a description
+ * written by someone else must never blank the whole board.
+ */
+export class SafeContent extends Component<{ fallback: string; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <span className="md-raw">{this.props.fallback}</span> : this.props.children;
+  }
+}
+
+/** A task card's one-line preview: plain text of the first part of a description. */
+export function DescriptionPreview({ source }: { source: string }) {
+  const text = useMemo(() => stripMarkdown(source.slice(0, 1000)), [source]);
+  return <>{text}</>;
+}
 
 function inline(nodes: Inline[]): ReactNode[] {
   return nodes.map((n, i) => {
@@ -71,6 +91,14 @@ function block(b: Block, i: number): ReactNode {
 
 /** A task description in Markdown, as React elements (no HTML strings). */
 export function Markdown({ source, className }: { source: string; className?: string }) {
+  return (
+    <SafeContent fallback={source}>
+      <MarkdownBody source={source} className={className} />
+    </SafeContent>
+  );
+}
+
+function MarkdownBody({ source, className }: { source: string; className?: string }) {
   const blocks = useMemo(() => parseMarkdown(source), [source]);
   return <div className={`md${className ? ` ${className}` : ""}`}>{blocks.map(block)}</div>;
 }
