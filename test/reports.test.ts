@@ -193,7 +193,7 @@ describe("MCP get_report", () => {
     const ownerKey = await createApiKey(A.owner);
     const r = await callTool(ownerKey, "get_report", { start: "2026-11-01", end: "2026-11-30" });
     expect(r.isError, r.text).toBe(false);
-    expect(r.text).toContain('"billable_seconds": 9000');
+    expect(r.text).toContain('"billable_seconds":9000');
     const memberKey = await createApiKey(member);
     const m = await callTool(memberKey, "get_report", { start: "2026-11-01", end: "2026-11-30" });
     expect(m.isError, m.text).toBe(false);
@@ -218,6 +218,6 @@ describe("MCP get_report", () => {
     const ownerKey = await createApiKey(A.owner);
     const r = await callTool(ownerKey, "update_client", { client: A.clientId, budget: { kind: "hours", hours: 3, period: "month" } });
     expect(r.isError, r.text).toBe(false);
-    expect(r.text).toContain('"hours": 3');
+    expect(r.text).toContain('"hours":3');
   });
 });

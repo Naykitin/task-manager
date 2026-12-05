@@ -43,6 +43,8 @@ export function startLive(): () => void {
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let pingTimer: ReturnType<typeof setInterval> | undefined;
   let debounce: ReturnType<typeof setTimeout> | undefined;
+  /** When the tab was last hidden (0: not hidden since load). */
+  let hiddenAt = 0;
 
   const scheduleEmit = () => {
     clearTimeout(debounce);
@@ -73,17 +75,26 @@ export function startLive(): () => void {
       clearInterval(pingTimer);
       if (ws === socket) ws = null;
       if (stopped) return;
-      const delay = Math.min(30_000, 1000 * 2 ** retry++);
+      // Jitter: after a deploy every tab loses its socket at once; spread the reconnects
+      // (and the refetch each one triggers) instead of all arriving together.
+      const delay = Math.min(30_000, 1000 * 2 ** retry++) * (0.5 + Math.random());
       reconnectTimer = setTimeout(connect, delay);
     };
     socket.onerror = () => socket.close();
   }
 
-  // Phones suspend background tabs: catch up as soon as we are visible again.
+  // Phones suspend background tabs: catch up as soon as we are visible again. A socket
+  // that stayed open delivered every change meanwhile, so a quick tab switch refetches
+  // nothing; a closed socket refetches when it reconnects (onopen); after a long
+  // absence we refetch anyway, in case a suspended tab missed messages.
   const onVisible = () => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      hiddenAt = Date.now();
+      return;
+    }
+    const wasOpen = ws?.readyState === WebSocket.OPEN;
     connect();
-    scheduleEmit();
+    if (wasOpen && hiddenAt && Date.now() - hiddenAt > 60_000) scheduleEmit();
   };
   const onOnline = () => {
     connect();
