@@ -10,3 +10,6 @@ JWT_SECRET=replace-with-a-long-random-string
 # `wrangler secret put SETTINGS_ENCRYPTION_KEY`). Generate with:
 #   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 SETTINGS_ENCRYPTION_KEY=replace-with-a-long-random-string
+# Encrypts database backups (only used when the BACKUPS R2 binding and the cron are on;
+# 32+ characters, a value of its own). In production: `wrangler secret put BACKUP_ENCRYPTION_KEY`.
+BACKUP_ENCRYPTION_KEY=replace-with-another-long-random-string-of-32-plus

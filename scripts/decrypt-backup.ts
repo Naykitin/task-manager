@@ -16,7 +16,8 @@ if (!secret) {
 }
 try {
   const plain = await decryptBackup(secret, new Uint8Array(readFileSync(input)));
-  writeFileSync(output, new Uint8Array(plain));
+  // Owner-only, and never over an existing file: it is a plain-text dump of the database.
+  writeFileSync(output, new Uint8Array(plain), { mode: 0o600, flag: "wx" });
   console.log(`Decrypted to ${output}; next: gzip -d ${output}`);
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);

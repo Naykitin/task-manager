@@ -93,10 +93,11 @@ describe("retention", () => {
       put(`${BACKUP_PREFIX}2026-10-01.sql.gz`),
       put(`${BACKUP_PREFIX}2026-11-02.sql.gz`),
       put(`${BACKUP_PREFIX}2026-11-20.sql.gz`),
+      put(`${BACKUP_PREFIX}2026-10-05.sql.gz.enc`),
       put("elsewhere/2020-01-01.sql.gz"),
     ]);
     const r = await runBackup(env, new Date("2026-12-03T03:17:00.000Z"));
-    expect(r.deleted.sort()).toEqual([`${BACKUP_PREFIX}2026-10-01.sql.gz`, `${BACKUP_PREFIX}2026-11-02.sql.gz`]);
+    expect(r.deleted.sort()).toEqual([`${BACKUP_PREFIX}2026-10-01.sql.gz`, `${BACKUP_PREFIX}2026-10-05.sql.gz.enc`, `${BACKUP_PREFIX}2026-11-02.sql.gz`]);
     const keys = (await env.BACKUPS!.list()).objects.map((o) => o.key).sort();
     expect(keys).toEqual([
       `${BACKUP_PREFIX}2026-11-20.sql.gz`,
@@ -112,6 +113,18 @@ describe("encryption", () => {
       /BACKUP_ENCRYPTION_KEY/,
     );
     expect(await env.BACKUPS!.get(`${BACKUP_PREFIX}2026-12-05.sql.gz.enc`)).toBeNull();
+  });
+
+  it("refuses a key shorter than 32 characters before reading the database", async () => {
+    await expect(runBackup({ ...env, BACKUP_ENCRYPTION_KEY: "short" }, new Date("2026-12-07T03:17:00.000Z"))).rejects.toThrow(/32/);
+  });
+
+  it("a changed header fails like a changed body", async () => {
+    const r = await runBackup(env, new Date("2026-12-08T03:17:00.000Z"));
+    const file = new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer());
+    const tampered = file.slice();
+    tampered[10] ^= 1; // inside the IV, part of the authenticated header
+    await expect(decryptBackup(env.BACKUP_ENCRYPTION_KEY!, tampered)).rejects.toThrow(/damaged/);
   });
 
   it("a backup opens only with its own key, and not after a change", async () => {

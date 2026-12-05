@@ -12,7 +12,7 @@
 // BACKUP_RETENTION_DAYS (also stated in the privacy policy). deleted_accounts is in every dump, so accounts deleted after
 // a backup can be deleted again after a restore (README, "Restoring a backup").
 import type { Env } from "../env.ts";
-import { encryptBackup } from "./backupCrypto.ts";
+import { encryptBackup, MIN_BACKUP_KEY_LENGTH } from "./backupCrypto.ts";
 
 export const BACKUP_PREFIX = "d1/";
 export const BACKUP_RETENTION_DAYS = 30;
@@ -175,8 +175,11 @@ async function gzip(text: string): Promise<ArrayBuffer> {
 /** Writes today's dump to R2 and removes dumps older than the retention window. */
 export async function runBackup(env: Env, now = new Date()): Promise<{ key: string; deleted: string[] } & DumpStats> {
   if (!env.BACKUPS) throw new Error("BACKUPS (R2) binding is not configured");
-  if (!env.BACKUP_ENCRYPTION_KEY) {
-    throw new Error("BACKUP_ENCRYPTION_KEY is not set: refusing to write an unencrypted backup");
+  if (!env.BACKUP_ENCRYPTION_KEY || env.BACKUP_ENCRYPTION_KEY.length < MIN_BACKUP_KEY_LENGTH) {
+    // Checked before reading the database: no dump work for a backup that cannot be written.
+    throw new Error(
+      `BACKUP_ENCRYPTION_KEY is not set or shorter than ${MIN_BACKUP_KEY_LENGTH} characters: refusing to write an unencrypted backup`,
+    );
   }
   const iso = now.toISOString();
   const { sql, stats } = await dumpDatabase(env.DB, iso);
