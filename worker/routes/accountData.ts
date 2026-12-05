@@ -261,7 +261,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
  * login; the hours they tracked stay in the account under the owner.
  */
 export async function deleteAccount(req: Request, who: Identity, env: Env): Promise<Response> {
-  if (!(await allow(env.AUTH_LIMITER, `delete:${who.actorId}`))) return tooManyRequests();
+  if (!(await allow(env.AUTH_LIMITER, `pwcheck:${who.actorId}`))) return tooManyRequests(); // the same budget as the password change
   const body = await readJson<{ password?: unknown; confirm?: unknown }>(req);
   const password = requireString(body.password, "password", { max: 200 });
   if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');

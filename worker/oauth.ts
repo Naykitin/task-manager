@@ -328,7 +328,7 @@ async function signRequest(env: Env, r: AuthzRequest): Promise<string> {
 
 async function verifyRequest(env: Env, token: string): Promise<AuthzRequest | null> {
   try {
-    const { payload } = await jwtVerify(token, jwtKey(env), { audience: REQUEST_AUD });
+    const { payload } = await jwtVerify(token, jwtKey(env), { audience: REQUEST_AUD, algorithms: ["HS256"] });
     return payload as unknown as AuthzRequest;
   } catch {
     return null;
@@ -338,7 +338,7 @@ async function verifyRequest(env: Env, token: string): Promise<AuthzRequest | nu
 async function sessionUser(
   req: Request,
   env: Env,
-): Promise<{ id: string; email: string; readOnly: boolean } | null> {
+): Promise<{ id: string; email: string; readOnly: boolean; sessionId?: string } | null> {
   const token = readSessionCookie(req);
   if (!token) return null;
   const who = await resolveSession(token, env);
@@ -346,7 +346,9 @@ async function sessionUser(
   const row = await env.DB.prepare("SELECT id, email FROM users WHERE id = ?")
     .bind(who.actorId)
     .first<{ id: string; email: string }>();
-  return row ? { ...row, readOnly: !effectiveScopes(who, new Set<Scope>(["read", "write"])).has("write") } : null;
+  return row
+    ? { ...row, readOnly: !effectiveScopes(who, new Set<Scope>(["read", "write"])).has("write"), sessionId: who.sessionId }
+    : null;
 }
 
 /**
@@ -498,19 +500,23 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
 
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
-  let cookie: Record<string, string> = {};
   // Set when this request signed in with a password: the code is stored only if that
   // password is still current (a change in between cuts it, like the session).
   let verifiedHash: string | null = null;
+  // Set when this request came with a session: the code is stored only if that session
+  // is still live (sign out everywhere or a password change in between cuts it).
+  let sessionId: string | null = null;
   const existing = await sessionUser(req, env);
   if (existing) {
     if (authz.uid && authz.uid !== existing.id) {
       return rerender("Account mismatch with initial request. Please re-authorize.");
     }
     userId = existing.id;
+    sessionId = existing.sessionId ?? null;
   } else {
     const email = String(form.get("email") ?? "").trim().toLowerCase().slice(0, 254);
-    const password = String(form.get("password") ?? "").slice(0, 200);
+    // The same rules as the app's sign-in (requireString): trimmed, at most 200.
+    const password = String(form.get("password") ?? "").trim();
     try {
       await requireTurnstile(env, req, form.get("cf-turnstile-response"), "login");
     } catch (e) {
@@ -524,22 +530,12 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
           .bind(email)
           .first<{ id: string; password_hash: string }>()
       : null;
-    const ok = await verifyPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH);
+    const ok = password.length <= 200 && (await verifyPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH));
     if (!row || !ok) return rerender("Invalid email or password.");
     userId = row.id;
     verifiedHash = row.password_hash;
-    try {
-      cookie = {
-        "set-cookie": sessionCookie(
-          await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash }),
-        ),
-      };
-    } catch (e) {
-      // Only the "password changed meanwhile" refusal reads as a wrong password; an outage
-      // stays an error.
-      if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
-      throw e;
-    }
+    // The session itself is made only once the code is stored (below), so a refusal on
+    // the way leaves no signed-in device behind.
   }
 
   // No new MCP access before the login has accepted the current Terms.
@@ -559,12 +555,15 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
   if (granted.length === 0) return rerender("Select at least one permission, or press Deny.");
 
   const code = randomToken("tmc_");
+  const codeHash = await sha256Hex(code);
   const stored = await env.DB.prepare(
     `INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, expires_at)
-     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
+     SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE (? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?)
+        AND (? IS NULL OR EXISTS (SELECT 1 FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL))`,
   )
     .bind(
-      await sha256Hex(code),
+      codeHash,
       client.client_id,
       userId,
       authz.ru,
@@ -574,38 +573,61 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
       verifiedHash,
       userId,
       verifiedHash,
+      sessionId,
+      sessionId,
+      userId,
     )
     .run();
-  if (!stored.meta.changes) return rerender("Invalid email or password.");
+  if (!stored.meta.changes) {
+    return rerender(sessionId ? "Your session has ended. Sign in again." : "Invalid email or password.");
+  }
+  let cookie: Record<string, string> = {};
+  if (verifiedHash) {
+    try {
+      cookie = {
+        "set-cookie": sessionCookie(
+          await createSessionToken(userId, env, { userAgent: req.headers.get("user-agent"), passwordHash: verifiedHash }),
+        ),
+      };
+    } catch (e) {
+      // No session, no code: the password changed meanwhile (401) or the write failed.
+      await env.DB.prepare("DELETE FROM oauth_codes WHERE code_hash = ?").bind(codeHash).run();
+      // Only the "password changed meanwhile" refusal reads as a wrong password; an outage
+      // stays an error.
+      if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
+      throw e;
+    }
+  }
   return redirectTo(authz.ru, { code, state: authz.st }, issuer, cookie);
 }
 
 // ---- Token endpoint --------------------------------------------------------
 
-/** `grantedAt`: when the person signed in for this grant (kept across refreshes). */
+/**
+ * `grantedAt`: when the person signed in for this grant (kept across refreshes).
+ * `source` names what the grant spends (the code, or the refresh token's row): the new
+ * token is written only while that is still there, in one transaction with `consume`, so a
+ * disconnect, sign-out everywhere or password change can never land between spending the
+ * old credential and writing the new one. Null when the source was already gone.
+ */
 async function issueTokens(
   env: Env,
   userId: string,
   clientId: string,
   scopes: string,
   grantedAt: string,
-): Promise<Response> {
+  source: { exists: string; binds: unknown[] },
+  consume: D1PreparedStatement,
+): Promise<Response | null> {
   const access = randomToken("tmo_");
   const refresh = randomToken("tmr_");
   const now = new Date().toISOString();
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
-  await env.DB.batch([
-    // Housekeeping with every grant (indexed, no full scans): expired codes and tokens,
-    // and tokens rotated away more than a day ago (a day keeps refresh-reuse detection
-    // for a stolen token, while a refresh chain cannot pile up rows for 30 days).
-    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
-    env.DB.prepare("DELETE FROM oauth_tokens WHERE refresh_expires_at < ?").bind(now),
-    env.DB.prepare("DELETE FROM oauth_tokens WHERE revoked_at IS NOT NULL AND revoked_at < ?").bind(dayAgo),
+  const results = await env.DB.batch([
     env.DB.prepare(
-    `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
+      `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (${source.exists})`,
+    ).bind(
       newId(),
       await sha256Hex(access),
       await sha256Hex(refresh),
@@ -615,8 +637,17 @@ async function issueTokens(
       new Date(Date.now() + ACCESS_TTL_S * 1000).toISOString(),
       new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
       grantedAt,
+      ...source.binds,
     ),
+    consume,
+    // Housekeeping with every grant (indexed, no full scans): expired codes and tokens,
+    // and tokens rotated away more than a day ago (a day keeps refresh-reuse detection
+    // for a stolen token, while a refresh chain cannot pile up rows for 30 days).
+    env.DB.prepare("DELETE FROM oauth_codes WHERE expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE refresh_expires_at < ?").bind(now),
+    env.DB.prepare("DELETE FROM oauth_tokens WHERE revoked_at IS NOT NULL AND revoked_at < ?").bind(dayAgo),
   ]);
+  if (!results[0].meta.changes) return null;
   return oauthJson({
     access_token: access,
     token_type: "Bearer",
@@ -659,30 +690,46 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     if (!code || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
       return oauthError("invalid_request", "code and a valid code_verifier are required");
     }
-    // Single use: atomically consume the code.
+    // Single use: the code is spent in the same transaction that writes the token (see
+    // issueTokens); a failed check below spends it too.
+    const codeHash = await sha256Hex(code);
     const row = await env.DB.prepare(
-      `DELETE FROM oauth_codes WHERE code_hash = ?
-       RETURNING client_id, user_id, redirect_uri, code_challenge, scopes, expires_at`,
+      `SELECT client_id, user_id, redirect_uri, code_challenge, scopes, expires_at FROM oauth_codes WHERE code_hash = ?`,
     )
-      .bind(await sha256Hex(code))
+      .bind(codeHash)
       .first<{ client_id: string; user_id: string; redirect_uri: string; code_challenge: string; scopes: string; expires_at: string }>();
-    if (!row || row.expires_at < now) return oauthError("invalid_grant", "Invalid or expired code");
+    if (!row) return oauthError("invalid_grant", "Invalid or expired code");
+    const spend = env.DB.prepare("DELETE FROM oauth_codes WHERE code_hash = ?").bind(codeHash);
+    const refuse = async (description: string) => {
+      await spend.run();
+      return oauthError("invalid_grant", description);
+    };
+    if (row.expires_at < now) return refuse("Invalid or expired code");
     const clientId = params.get("client_id");
-    if (clientId !== row.client_id) return oauthError("invalid_grant", "client_id mismatch");
-    const redirectUri = params.get("redirect_uri");
-    if (!redirectUri || !matchRedirectUri([row.redirect_uri], redirectUri)) {
-      return oauthError("invalid_grant", "redirect_uri is required and must match");
-    }
+    if (clientId !== row.client_id) return refuse("client_id mismatch");
+    // Exactly the redirect_uri of the authorization request (RFC 6749 4.1.3), with no
+    // loopback-port leeway here.
+    if (params.get("redirect_uri") !== row.redirect_uri) return refuse("redirect_uri is required and must match");
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-    if (challenge !== row.code_challenge) return oauthError("invalid_grant", "PKCE verification failed");
+    if (challenge !== row.code_challenge) return refuse("PKCE verification failed");
     // Again at the exchange (live tokens only: the other pending codes of a burst of
     // approvals would otherwise refuse each other): approvals made at the same moment
     // all passed the consent check.
     const cap = await maxGrants(env, row.user_id);
     if ((await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
-      return oauthError("invalid_grant", `Too many connected apps (max ${cap}); disconnect one first`);
+      return refuse(`Too many connected apps (max ${cap}); disconnect one first`);
     }
-    return issueTokens(env, row.user_id, row.client_id, row.scopes, new Date().toISOString());
+    return (
+      (await issueTokens(
+        env,
+        row.user_id,
+        row.client_id,
+        row.scopes,
+        new Date().toISOString(),
+        { exists: "SELECT 1 FROM oauth_codes WHERE code_hash = ?", binds: [codeHash] },
+        spend,
+      )) ?? oauthError("invalid_grant", "Invalid or expired code")
+    );
   }
 
   if (grant === "refresh_token") {
@@ -724,11 +771,19 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
       r.headers.set("retry-after", "60");
       return r;
     }
-    const res = await env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-      .bind(now, row.id)
-      .run();
-    if (!res.meta.changes) return oauthError("invalid_grant", "Refresh token was already used");
-    return issueTokens(env, row.user_id, row.client_id, row.scopes, row.granted_at);
+    // Rotation: the new pair is written only while this token is still live, in one
+    // transaction with revoking it.
+    return (
+      (await issueTokens(
+        env,
+        row.user_id,
+        row.client_id,
+        row.scopes,
+        row.granted_at,
+        { exists: "SELECT 1 FROM oauth_tokens WHERE id = ? AND revoked_at IS NULL", binds: [row.id] },
+        env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now, row.id),
+      )) ?? oauthError("invalid_grant", "Refresh token was already used")
+    );
   }
 
   return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");
