@@ -22,9 +22,15 @@ export function liveKinds(method: string, [a, b, c]: (string | undefined)[]): Li
     case "mcp":
       return [];
     case "account":
-      // Only this login's own credentials, sessions or consent.
-      if (b === "sessions" || b === "sign-out-everywhere" || b === "password" || b === "terms") return [];
-      return ["account"]; // members, profile, onboarding, account deletion
+      // This login's own credentials and sessions: its sockets are closed anyway
+      // (closeActorSockets), so its tabs reconnect and refetch everything.
+      if (b === "sessions" || b === "sign-out-everywhere" || b === "password") return [];
+      // Accepting the Terms: the same login's other tabs leave the Terms screen.
+      if (b === "terms" || b === "onboarding") return ["account"];
+      // Members (a role or scope change stops timers, a removal hands time and Pomodoros
+      // to the owner and unassigns cards), the profile (names on cards, timers, the
+      // timesheet) and account deletion: rare writes that touch every view.
+      return ALL;
     case "settings":
       // Voice, Pomodoro, money and activity visibility change what the views show.
       return ALL;
@@ -38,6 +44,8 @@ export function liveKinds(method: string, [a, b, c]: (string | undefined)[]): Li
       return ["time", "board"];
     case "tasks":
       if (c === "timer" || c === "time-entries") return ["time", "board"];
+      // A move to another board can move its hours to another board's budget.
+      if (c === "move") return ["board", "time"];
       // Deleting a task deletes its time.
       return method === "DELETE" ? ["board", "time"] : ["board"];
     case "boards":

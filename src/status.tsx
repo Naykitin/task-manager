@@ -160,7 +160,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   useLive(() => {
     void loadPomodoro();
     void loadTimer();
-  }, ["time"]);
+  }, ["time", "board"]); // "board": the timer shows the task's title
 
   // One ticker for both: only while something is counting.
   const runningId = active?.entry_id;

@@ -27,7 +27,8 @@ describe("live sync kinds", () => {
     const cases: [string, () => Promise<unknown>, string][] = [
       ["task edit", () => ok(`/api/tasks/${A.taskId}`, { method: "PATCH", as: A.owner, body: { title: "Edited" } }), "changed:board"],
       ["timer start", () => ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: A.owner }), "changed:time,board"],
-      ["settings", () => ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_activity: true } }), "changed:board,time,account"],
+      // Everything: the bare word, which older app versions understand too.
+      ["settings", () => ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_activity: true } }), "changed"],
     ];
     for (const [label, action, expected] of cases) {
       expect(await messagesDuring(member, action), label).toEqual([expected]);
@@ -48,7 +49,10 @@ describe("live sync kinds", () => {
     expect(liveKinds("DELETE", ["tasks", "x"])).toEqual(["board", "time"]);
     expect(liveKinds("POST", ["tasks", "x", "time-entries"])).toEqual(["time", "board"]);
     expect(liveKinds("POST", ["account", "password"])).toEqual([]);
-    expect(liveKinds("POST", ["account", "members"])).toEqual(["account"]);
+    expect(liveKinds("DELETE", ["account", "members", "x"])).toEqual(["board", "time", "account"]);
+    expect(liveKinds("PATCH", ["account", "members", "x"])).toEqual(["board", "time", "account"]);
+    expect(liveKinds("POST", ["account", "terms"])).toEqual(["account"]);
+    expect(liveKinds("PATCH", ["tasks", "x", "move"])).toEqual(["board", "time"]);
     expect(liveKinds("PATCH", ["boards", "x"])).toEqual(["board", "time"]);
     expect(liveKinds("POST", ["checklist", "x"])).toEqual(["board"]);
   });

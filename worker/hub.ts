@@ -39,7 +39,9 @@ export class UserHub extends DurableObject<Env> {
    * (lib/liveKinds.ts). The message is "changed:board,time": no ids, no data.
    */
   async notify(sourceClientId?: string, kinds: readonly string[] = ["board", "time", "account"]): Promise<void> {
-    const message = `changed:${kinds.join(",")}`;
+    // Everything changed: the bare word, which tabs still running an older app version
+    // understand too.
+    const message = kinds.length >= 3 ? "changed" : `changed:${kinds.join(",")}`;
     for (const ws of this.ctx.getWebSockets()) {
       if (sourceClientId && this.ctx.getTags(ws).includes(`cid:${sourceClientId}`)) continue;
       try {
