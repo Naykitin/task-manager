@@ -97,7 +97,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!signedIn) return;
     window.addEventListener(PERMISSIONS_EVENT, refresh);
-    const off = subscribeLive(() => void refresh());
+    // The signed-in user (role, plan, team size, onboarding): account changes only.
+    const off = subscribeLive(() => void refresh(), ["account"]);
     return () => {
       window.removeEventListener(PERMISSIONS_EVENT, refresh);
       off();

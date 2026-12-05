@@ -1,21 +1,42 @@
 import { useEffect, useRef } from "react";
 
-// Live sync: one WebSocket per tab to /api/live. The server only says
-// "something changed" (never with data); subscribers then refetch normally.
+// Live sync: one WebSocket per tab to /api/live. The server only says what kind of
+// thing changed ("changed:board,time", never ids or data; worker/lib/liveKinds.ts);
+// subscribers of those kinds then refetch normally.
 
 /** Identifies this tab so the server does not echo our own changes back. */
 export const clientId = crypto.randomUUID();
 
 type Listener = () => void;
 
+/** What changed: the board view, time figures, or the account (people, settings). */
+export type LiveKind = "board" | "time" | "account";
+const ALL: readonly LiveKind[] = ["board", "time", "account"];
+
+/** "changed" (no kinds: an older server) means everything. Unknown kinds are ignored. */
+function parseKinds(message: string): LiveKind[] | null {
+  if (message === "changed") return [...ALL];
+  if (!message.startsWith("changed:")) return null;
+  return message
+    .slice("changed:".length)
+    .split(",")
+    .filter((k): k is LiveKind => (ALL as readonly string[]).includes(k));
+}
+
 /** How long a "ping" may wait for its "pong" before the socket counts as dead. */
 const PONG_WAIT_MS = 10_000;
-const listeners = new Set<Listener>();
+interface Subscriber {
+  fn: Listener;
+  kinds: readonly LiveKind[];
+}
+const listeners = new Set<Subscriber>();
 
-function emit() {
-  for (const fn of listeners) {
+function emit(kinds: Iterable<LiveKind> = ALL) {
+  const changed = new Set(kinds);
+  for (const sub of listeners) {
+    if (!sub.kinds.some((k) => changed.has(k))) continue;
     try {
-      fn();
+      sub.fn();
     } catch {
       // a broken subscriber must not stop the others
     }
@@ -23,18 +44,23 @@ function emit() {
 }
 
 /** Tell this tab's own subscribers that data changed here (the server only echoes to other tabs). */
-export const notifyLocal = emit;
-
-export function subscribeLive(fn: Listener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
+export function notifyLocal(kinds: readonly LiveKind[] = ALL): void {
+  emit(kinds);
 }
 
-/** Re-runs `fn` whenever another device changed something (or we reconnected). */
-export function useLive(fn: Listener) {
+/** Calls `fn` when one of `kinds` changed elsewhere (default: any), or after a reconnect. */
+export function subscribeLive(fn: Listener, kinds: readonly LiveKind[] = ALL): () => void {
+  const sub = { fn, kinds };
+  listeners.add(sub);
+  return () => listeners.delete(sub);
+}
+
+/** Re-runs `fn` whenever another device changed one of `kinds` (or we reconnected). */
+export function useLive(fn: Listener, kinds: readonly LiveKind[] = ALL) {
   const ref = useRef(fn);
   ref.current = fn;
-  useEffect(() => subscribeLive(() => ref.current()), []);
+  const key = kinds.join(",");
+  useEffect(() => subscribeLive(() => ref.current(), key.split(",") as LiveKind[]), [key]);
 }
 
 /** Opens and maintains the connection. Returns a stop function. */
@@ -50,9 +76,16 @@ export function startLive(): () => void {
   /** When the tab was last hidden (0: not hidden since load). */
   let hiddenAt = 0;
 
-  const scheduleEmit = () => {
+  // Kinds that changed since the last emit; a burst of messages becomes one refetch per view.
+  const pending = new Set<LiveKind>();
+  const scheduleEmit = (kinds: Iterable<LiveKind> = ALL) => {
+    for (const k of kinds) pending.add(k);
     clearTimeout(debounce);
-    debounce = setTimeout(emit, 250);
+    debounce = setTimeout(() => {
+      const now = [...pending];
+      pending.clear();
+      if (!stopped) emit(now);
+    }, 250);
   };
 
   function connect() {
@@ -90,7 +123,10 @@ export function startLive(): () => void {
     };
     socket.onmessage = (e) => {
       if (e.data === "pong") clearTimeout(pongWait);
-      else if (e.data === "changed") scheduleEmit();
+      else if (typeof e.data === "string") {
+        const kinds = parseKinds(e.data);
+        if (kinds && kinds.length > 0) scheduleEmit(kinds);
+      }
     };
     socket.onclose = () => {
       clearInterval(pingTimer);

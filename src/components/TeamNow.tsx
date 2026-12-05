@@ -46,7 +46,7 @@ export function TeamNow() {
     }, 60_000);
     return () => clearInterval(t);
   }, [team, load]);
-  useLive(() => void (team && load()));
+  useLive(() => void (team && load()), ["time"]);
 
   const any = running.length > 0;
   useEffect(() => {

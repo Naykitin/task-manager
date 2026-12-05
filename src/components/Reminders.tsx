@@ -81,7 +81,8 @@ export function Reminders() {
     }, BUDGET_EVERY_MS);
     return () => window.clearInterval(t);
   }, [checkBudgets]);
-  useLive(() => void checkBudgets());
+  // Budgets move with tracked time (and with a board's budget or client: sent as "time" too).
+  useLive(() => void checkBudgets(), ["time"]);
 
   // Nothing tracked today, at the chosen time.
   useEffect(() => {

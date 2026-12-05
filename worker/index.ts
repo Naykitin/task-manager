@@ -23,6 +23,7 @@ import { allow, clientIp, tooManyRequests } from "./ratelimit.ts";
 import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
+import { liveKinds } from "./lib/liveKinds.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
@@ -185,7 +186,7 @@ async function route(
   // Any successful change tells the user's other devices to refresh (search is a read
   // sent as POST: it changes nothing, and it runs on every keystroke).
   if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
-    notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"));
+    notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"), liveKinds(method, [a, b, c]));
   }
   return res;
 }

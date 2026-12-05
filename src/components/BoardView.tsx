@@ -236,7 +236,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
       // transient network error: the next change or focus will retry
     }
   }, [loadBoard, setColumns]);
-  useLive(syncFromServer);
+  useLive(syncFromServer, ["board", "time"]); // cards, running timers, totals
 
   // People of the account, for assignees: only while team features are on.
   const loadPeople = useCallback(async () => {
@@ -253,7 +253,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   useEffect(() => {
     void loadPeople();
   }, [loadPeople, user?.team_size]);
-  useLive(loadPeople);
+  useLive(loadPeople, ["account"]);
 
   const peopleValue: PeopleValue = useMemo(
     () => ({

@@ -156,10 +156,11 @@ export function StatusProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(TIMER_EVENT, loadTimer);
   }, [loadTimer]);
 
+  // Settings can switch Pomodoro off (sent as every kind, so "time" covers it).
   useLive(() => {
     void loadPomodoro();
     void loadTimer();
-  });
+  }, ["time"]);
 
   // One ticker for both: only while something is counting.
   const runningId = active?.entry_id;

@@ -214,7 +214,7 @@ export function Clients() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-  useLive(() => void load());
+  useLive(() => void load(), ["account"]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);

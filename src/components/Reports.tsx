@@ -44,7 +44,7 @@ export function Reports() {
     }
   }, []);
 
-  useLive(() => void load(true));
+  useLive(() => void load(true), ["time", "board"]);
   useEffect(() => {
     void load();
     api.listClients().then((r) => setClients(r.clients)).catch(() => {});
