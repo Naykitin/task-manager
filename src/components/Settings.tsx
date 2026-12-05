@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type DeletionSummary, type MemberInput, type SignOutResult } from "../api.ts";
-import { formatDateTime } from "../format.ts";
+import { api, type AppSettings, type DeletionSummary, type DeviceSession, type MemberInput, type SignOutResult } from "../api.ts";
+import { formatDate, formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
@@ -260,6 +260,7 @@ function AccountSection() {
 
       <div className="settings-form">
         <h4>Devices</h4>
+        <DeviceList />
         <p className="muted">
           Ends your session on every other phone and computer, and disconnects AI apps connected with your login.
           This device stays signed in.
@@ -1275,5 +1276,73 @@ export function Settings() {
         </p>
       </div>
     </div>
+  );
+}
+
+/** "Chrome on Windows" from a User-Agent; the raw string is only a fallback. */
+function deviceLabel(ua: string | null): string {
+  if (!ua) return "Unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : null;
+  const os = /Windows/.test(ua) ? "Windows" : /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android"
+    : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : null;
+  return browser && os ? `${browser} on ${os}` : browser ?? os ?? ua.slice(0, 40);
+}
+
+/** Signed-in devices of this login (browser sessions), each can be signed out. */
+function DeviceList() {
+  const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.listSessions().then((r) => setSessions(r.sessions)).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+  }, []);
+  useEffect(load, [load]);
+
+  async function signOut(id: string) {
+    setError(null);
+    try {
+      await api.revokeSession(id);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  if (!sessions) return error ? <div className="auth-error">{error}</div> : null;
+  return (
+    <>
+      {error && <div className="auth-error">{error}</div>}
+      <div className="table-scroll">
+        <table className="ts-table">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Signed in</th>
+              <th>Last active</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {sessions.map((s) => (
+              <tr key={s.id}>
+                <td title={s.user_agent ?? undefined}>
+                  {deviceLabel(s.user_agent)}
+                  {s.current && <span className="muted"> · this device</span>}
+                </td>
+                <td>{formatDate(s.created_at)}</td>
+                <td>{s.last_seen_at ? formatDateTime(s.last_seen_at) : "—"}</td>
+                <td>
+                  {!s.current && (
+                    <button type="button" className="btn ghost sm" onClick={() => void signOut(s.id)}>
+                      Sign out
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

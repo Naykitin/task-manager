@@ -133,6 +133,15 @@ export function editConflictOf(e: unknown): EditConflict | null {
   return d?.code === "edit_conflict" ? ({ fields: [], updated_by: null, ...d } as EditConflict) : null;
 }
 
+export interface DeviceSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string | null;
+  user_agent: string | null;
+  /** The session making this request. */
+  current: boolean;
+}
+
 export interface SignOutResult {
   ok: true;
   revoked: { oauth_tokens: number; api_keys: number };
@@ -412,6 +421,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
+  listSessions: () => request<{ sessions: DeviceSession[] }>("/api/account/sessions"),
+  revokeSession: (id: string) => request<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   signOutEverywhere: (revoke_api_keys: boolean) =>
     request<SignOutResult>("/api/account/sign-out-everywhere", {
       method: "POST",

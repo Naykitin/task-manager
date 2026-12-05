@@ -1,12 +1,14 @@
 // Account isolation over the REST API: a signed-in user of account B must not
 // read, change or even detect any data of account A. Every route that takes an
 // id answers 404 for another account's resource, and nothing in A changes.
+import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type AccountData, seedAccount, seedAnthropicKey, snapshot } from "./helpers.ts";
 
 let A: AccountData;
 let B: AccountData;
 let before: Record<string, unknown>;
+let aSessionId: string;
 
 beforeAll(async () => {
   A = await seedAccount("a");
@@ -14,6 +16,7 @@ beforeAll(async () => {
   // B gets a (fake) key so the voice routes get past the "no key" check and
   // reach the ownership check. Any outbound call would mean a missed check.
   await seedAnthropicKey(B.owner.id);
+  aSessionId = (await env.DB.prepare("SELECT id FROM sessions WHERE user_id = ? LIMIT 1").bind(A.owner.id).first<{ id: string }>())!.id;
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     throw new Error("outbound fetch is not allowed in isolation tests");
   });
@@ -70,6 +73,7 @@ const probes: Probe[] = [
   ["unlink A's task", "DELETE", () => `/api/tasks/${A.taskId}/links?task_id=${B.taskId}`],
   ["unlink own task from A's", "DELETE", () => `/api/tasks/${B.taskId}/links?task_id=${A.taskId}`],
   ["discard voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/discard`],
+  ["sign out A's session", "DELETE", () => `/api/account/sessions/${aSessionId}`],
   ["structure voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/structure`, () => ({ board_id: B.boardId })],
   [
     "apply voice note",

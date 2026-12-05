@@ -113,6 +113,13 @@ async function exportWholeAccount(env: Env, accountId: string) {
         WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
+    // The owner's own devices only: members' sign-in times are theirs (their own export),
+    // not account data (an owner must not get a record of when each member was active).
+    sessions: await rows(
+      env,
+      "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at",
+      a,
+    ),
   };
 }
 
@@ -162,6 +169,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
       "SELECT id, transcript, status, created_at, reviewed_at FROM voice_notes WHERE author_id = ?1 ORDER BY created_at",
       me,
     ),
+    sessions: await rows(env, "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at", me),
   });
 }
 
@@ -230,6 +238,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM oauth_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM sessions WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),

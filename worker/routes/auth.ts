@@ -6,6 +6,8 @@ import {
   createSessionToken,
   hashPassword,
   identityFromRow,
+  readSessionCookie,
+  revokeSessionToken,
   sessionCookie,
   verifyPassword,
   type IdentityRow,
@@ -14,6 +16,7 @@ import { HttpError, isUniqueViolation, json, newId, readJson, requireString } fr
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
+import { closeActorSockets } from "../lib/live.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -182,7 +185,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
 
   const user: User = { ...(await loadUser(env, id)) };
 
-  const token = await createSessionToken(id, env);
+  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent") });
   return json(
     { user },
     { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
@@ -217,7 +220,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
     throw new HttpError(401, "Invalid email or password");
   }
 
-  const token = await createSessionToken(row.id, env);
+  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent") });
   const user = await toUser(env, row);
   return json(
     { user },
@@ -225,7 +228,15 @@ export async function login(req: Request, env: Env): Promise<Response> {
   );
 }
 
-export function logout(): Response {
+/** POST /api/auth/logout - ends this session for real (its row is revoked), not only the cookie. */
+export async function logout(req: Request, env: Env): Promise<Response> {
+  const token = readSessionCookie(req);
+  const userId = token ? await revokeSessionToken(token, env) : null;
+  if (userId) {
+    // Its live socket stops hearing changes too (the login's other tabs reconnect).
+    const row = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?").bind(userId).first<{ account: string }>();
+    if (row) await closeActorSockets(env, row.account, userId);
+  }
   return json(
     { ok: true },
     { headers: { "Set-Cookie": clearSessionCookie() } },
