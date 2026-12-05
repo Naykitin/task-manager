@@ -708,8 +708,17 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     const clientId = params.get("client_id");
     if (clientId !== row.client_id) return refuse("client_id mismatch");
     // Exactly the redirect_uri of the authorization request (RFC 6749 4.1.3), with no
-    // loopback-port leeway here.
-    if (params.get("redirect_uri") !== row.redirect_uri) return refuse("redirect_uri is required and must match");
+    // loopback-port leeway here. A client with a single registered URI may leave it out at
+    // authorize (authorizeGet fills it in), and then at this step too.
+    const sentUri = params.get("redirect_uri");
+    if (sentUri === null) {
+      const client = await loadClient(env, row.client_id);
+      if (!client || client.redirect_uris.length !== 1 || client.redirect_uris[0] !== row.redirect_uri) {
+        return refuse("redirect_uri is required and must match");
+      }
+    } else if (sentUri !== row.redirect_uri) {
+      return refuse("redirect_uri is required and must match");
+    }
     const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     if (challenge !== row.code_challenge) return refuse("PKCE verification failed");
     // Again at the exchange (live tokens only: the other pending codes of a burst of

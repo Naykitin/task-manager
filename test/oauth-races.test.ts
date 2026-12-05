@@ -105,6 +105,23 @@ describe("the token endpoint", () => {
   });
 });
 
+describe("a client with one registered redirect URI", () => {
+  it("may leave redirect_uri out at authorize and then at the token step", async () => {
+    const me = await register("oauth-race-no-uri@example.test");
+    const reg = await api("/oauth/register", { method: "POST", body: { client_name: "One URI", redirect_uris: ["https://agent.example/one"] } });
+    const clientId = reg.body.client_id as string;
+    const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const q = new URLSearchParams({ client_id: clientId, response_type: "code", code_challenge: challenge, code_challenge_method: "S256" });
+    const page = await exports.default.fetch(new Request(`${BASE}/oauth/authorize?${q}`, { headers: { cookie: me.cookie } }));
+    const reqToken = /name="req" value="([^"]+)"/.exec(await page.text())![1];
+    const res = await form("/oauth/authorize", { req: reqToken, decision: "approve", scope: "read" }, me.cookie);
+    const code = new URL(res.headers.get("location")!).searchParams.get("code")!;
+    const tok = await form("/oauth/token", { grant_type: "authorization_code", code, client_id: clientId, code_verifier: verifier });
+    expect(tok.status).toBe(200);
+  });
+});
+
 describe("signing in on the consent page", () => {
   it("accepts the password with spaces around it, as the app's sign-in does", async () => {
     const me = await register("oauth-race-trim@example.test");
