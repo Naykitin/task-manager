@@ -143,6 +143,10 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   (the test fails until it is). Deleted login ids go to `deleted_accounts`.
   The operator CLI (`scripts/admin`) records and reuses these same functions,
   so it needs no change; keep them free of reads that decide what to delete.
+- `tasks.tracked_seconds` and `tasks.pomodoro_total` are kept by triggers on
+  `time_entries` and `pomodoro_done` (migration `0029`). Never write them by hand;
+  a dump must create triggers after the rows (`lib/backup.ts` does), or a restore
+  counts time twice. `test/task-totals.test.ts` checks them against a live sum.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 

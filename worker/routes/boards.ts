@@ -305,22 +305,32 @@ export async function getBoard(
     .bind(boardId)
     .all<Column>();
 
-  // Tasks for the whole board, each with summed completed time.
+  // Tasks for the whole board with their totals. Everyone's totals are stored on the task
+  // (triggers, migrations/0029_task_totals.sql): summing them here read every time entry
+  // of the board. ownHoursOnly: a member's own time and Pomodoros (fixed focus length =
+  // hours), summed live.
+  const own = ownHoursOnly(who);
   const tasks = await env.DB.prepare(
-    `SELECT t.id, t.column_id, t.title, t.description, t.position,
-            t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
-            COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
-            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id AND (? IS NULL OR pd.user_id = ?)) AS pomodoro_count
-       FROM tasks t
-       JOIN columns c ON c.id = t.column_id
-       LEFT JOIN time_entries te
-              ON te.task_id = t.id AND te.ended_at IS NOT NULL AND (? IS NULL OR te.user_id = ?)
-      WHERE c.board_id = ?
-      GROUP BY t.id
-      ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
+    own
+      ? `SELECT t.id, t.column_id, t.title, t.description, t.position,
+                t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
+                COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
+                (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id AND pd.user_id = ?1) AS pomodoro_count
+           FROM tasks t
+           JOIN columns c ON c.id = t.column_id
+           LEFT JOIN time_entries te ON te.task_id = t.id AND te.ended_at IS NOT NULL AND te.user_id = ?1
+          WHERE c.board_id = ?2
+          GROUP BY t.id
+          ORDER BY t.position ASC, t.created_at ASC, t.id ASC`
+      : `SELECT t.id, t.column_id, t.title, t.description, t.position,
+                t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
+                t.tracked_seconds AS total_seconds, t.pomodoro_total AS pomodoro_count
+           FROM tasks t
+           JOIN columns c ON c.id = t.column_id
+          WHERE c.board_id = ?2
+          ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
   )
-    // ownHoursOnly: Pomodoro counts (fixed focus length = hours) and totals are the member's own.
-    .bind(...Array(4).fill(ownHoursOnly(who) ? who.actorId : null), boardId)
+    .bind(own ? who.actorId : null, boardId)
     .all<Omit<Task, "running_entry">>();
 
   // The caller's own single running timer (if any) — attached to its task.

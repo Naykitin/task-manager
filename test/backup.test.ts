@@ -26,7 +26,9 @@ async function dumpRows(): Promise<Record<string, string[]>> {
 
 async function indexes(): Promise<string[]> {
   const { results } = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+    // Triggers too: the task totals (migrations/0029) must come back, after the rows, so
+    // the restored totals are not counted twice (dumpRows compares them).
+    "SELECT type || ':' || name AS name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name",
   ).all<{ name: string }>();
   return results.map((r) => r.name);
 }
@@ -52,6 +54,12 @@ function splitSql(sql: string): string[] {
     }
     if (ch === "'" || ch === '"') quote = ch;
     if (ch === ";") {
+      // A trigger body holds statements of its own: it ends at "END;" (as in sqlite3_complete,
+      // which `wrangler d1 execute` follows).
+      if (/^\s*CREATE\s+(TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(cur) && !/\bEND\s*$/i.test(cur)) {
+        cur += ch;
+        continue;
+      }
       if (cur.trim()) out.push(cur.trim());
       cur = "";
       continue;
