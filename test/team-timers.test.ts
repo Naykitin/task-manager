@@ -156,6 +156,9 @@ describe("switched off (TEAM_ACTIVITY unset, as in production until its legal re
   it("hides who is tracking and People in the report, and says so to the app", async () => {
     const { toolNames } = await import("./helpers.ts");
     const key = await createApiKey(A.owner, ["read"]);
+    // The owner's own timer (left by an earlier test) would count as in progress for them.
+    const mine = (await ok("/api/timer/active", { as: A.owner })).active;
+    if (mine) await ok(`/api/tasks/${mine.task_id}/timer/stop`, { method: "POST", as: A.owner });
     await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: member });
     const saved = env.TEAM_ACTIVITY;
     (env as { TEAM_ACTIVITY?: string }).TEAM_ACTIVITY = undefined;
@@ -168,11 +171,29 @@ describe("switched off (TEAM_ACTIVITY unset, as in production until its legal re
       const report = await ok("/api/reports?start=2026-01-01&end=2026-12-31", { as: A.owner });
       expect(report.people).toEqual([]);
       expect((await ok("/api/auth/me", { as: A.owner })).user.team_activity).toBeUndefined();
+      // The task's time log and MCP get_task show no colleague's running entry...
+      const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: A.owner });
+      expect(log.entries.some((e: { ended_at: string | null; user_id: string }) => e.ended_at === null && e.user_id !== A.owner.id)).toBe(false);
+      const viaMcp = await callTool(key, "get_task", { task_id: A.taskId });
+      expect(viaMcp.text).not.toContain(member.id);
+      // ...and the timesheet does not count it as in progress.
+      const ts = await ok("/api/timesheet?start=2026-01-01&end=2026-12-31", { as: A.owner });
+      expect(ts.in_progress_seconds ?? 0).toBe(0);
+      // The member still sees their own running entry.
+      const own = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: member });
+      expect(own.entries.some((e: { ended_at: string | null; user_id: string }) => e.ended_at === null && e.user_id === member.id)).toBe(true);
     } finally {
       (env as { TEAM_ACTIVITY?: string }).TEAM_ACTIVITY = saved;
       await ok(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: member });
     }
     expect((await ok("/api/timer/team", { as: A.owner })).running).toEqual([]);
     expect((await ok("/api/auth/me", { as: A.owner })).user.team_activity).toBe(true);
+  });
+
+  it("with the switch on, the owner sees a colleague's running entry in the task's time log", async () => {
+    await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: member });
+    const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: A.owner });
+    expect(log.entries.some((e: { ended_at: string | null; user_id: string }) => e.ended_at === null && e.user_id === member.id)).toBe(true);
+    await ok(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: member });
   });
 });
