@@ -24,8 +24,9 @@ import { sha256Hex } from "../apikeys.ts";
 import { assertClientVisible } from "../db.ts";
 import { requireCan } from "../permissions.ts";
 import { parsePlan, PLAN_SQL, hasFeature, requirePlan } from "../plan.ts";
-import { decryptSecret, encryptionAvailable, encryptSecret } from "../lib/secretbox.ts";
+import { encryptionAvailable, encryptSecret, openSecret } from "../lib/secretbox.ts";
 import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../util.ts";
+import { allow, tooManyRequests } from "../ratelimit.ts";
 import { Money } from "./timesheet.ts";
 import { monthStart } from "./reports.ts";
 
@@ -74,7 +75,18 @@ async function loadLink(env: Env, accountId: string, clientId: string): Promise<
 async function toClientLink(env: Env, origin: string, who: Identity, clientId: string, row: LinkRow, fresh?: string): Promise<ClientLink> {
   let token: string | null = null;
   if (fresh && (await sha256Hex(fresh)) === row.token_hash) token = fresh;
-  else if (row.token_enc) token = await decryptSecret(env, aadFor(who.accountId, clientId), row.token_enc);
+  else if (row.token_enc) {
+    const aad = aadFor(who.accountId, clientId);
+    const opened = await openSecret(env, aad, row.token_enc);
+    token = opened?.plain ?? null;
+    // Made with the previous key during a rotation: store it again with the current one,
+    // so the link can still be copied once the previous key is removed.
+    if (opened?.needsReencrypt && encryptionAvailable(env)) {
+      await env.DB.prepare("UPDATE client_links SET token_enc = ? WHERE id = ? AND token_hash = ?")
+        .bind(await encryptSecret(env, aad, opened.plain), row.id, row.token_hash)
+        .run();
+    }
+  }
   return {
     url: token ? linkUrl(origin, token) : null,
     show_money: row.show_money === 1,
@@ -147,7 +159,9 @@ export async function putClientLink(req: Request, url: URL, clientId: string, wh
         who.accountId,
       )
       .run();
-    const row = (await loadLink(env, who.accountId, clientId))!;
+    const row = await loadLink(env, who.accountId, clientId);
+    // Revoked at the same moment: there is no link any more.
+    if (!row) throw new HttpError(404, "This client has no link");
     return json({ link: await toClientLink(env, url.origin, who, clientId, row) });
   }
 
@@ -178,7 +192,8 @@ export async function rotateClientLink(url: URL, clientId: string, who: Identity
     .bind(await sha256Hex(token), enc, nowIso(), who.accountId, clientId)
     .run();
   if (!res.meta.changes) throw new HttpError(404, "This client has no link");
-  const row = (await loadLink(env, who.accountId, clientId))!;
+  const row = await loadLink(env, who.accountId, clientId);
+  if (!row) throw new HttpError(404, "This client has no link");
   return json({ link: await toClientLink(env, url.origin, who, clientId, row, token) });
 }
 
@@ -223,22 +238,27 @@ interface ViewRow {
 interface TimeRow {
   currency: string | null;
   secs: number;
-  month_secs: number;
   rate_secs: number;
-  month_rate_secs: number;
 }
+
+/** The rate rule of Reports and the Timesheet: the entry's snapshot, else the client's rate. */
+const RATE_COLUMNS = `COALESCE(te.rate_minor, cl.rate_minor) AS rate,
+       CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency`;
 
 /** POST /api/share - { token, tzOffset? }. No sign-in; reads nothing but the link's client. */
 export async function viewShare(req: Request, env: Env): Promise<Response> {
   if (!clientLinksEnabled(env)) return gone();
-  let body: Record<string, unknown>;
+  let body: Record<string, unknown> | null;
   try {
-    body = await readJson<Record<string, unknown>>(req);
+    body = await readJson<Record<string, unknown> | null>(req);
   } catch {
     return gone();
   }
+  // `null`, a number or an array is valid JSON but not a request (it threw a 500 once).
+  if (!body || typeof body !== "object" || Array.isArray(body)) return gone();
   const token = body.token;
   if (typeof token !== "string" || !TOKEN_RE.test(token)) return gone();
+  const tokenHash = await sha256Hex(token);
 
   const link = await env.DB.prepare(
     `SELECT l.account_id, l.client_id, l.show_money, l.show_people, l.show_descriptions, l.expires_at,
@@ -249,9 +269,12 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
        JOIN users u ON u.id = l.account_id AND u.account_id IS NULL
       WHERE l.token_hash = ?`,
   )
-    .bind(await sha256Hex(token))
+    .bind(tokenHash)
     .first<ViewRow>();
   if (!link) return gone();
+  // A second budget per link (the first is per IP, see index.ts): one link opened from
+  // many addresses cannot run the client's queries more than 120 times a minute.
+  if (!(await allow(env.MCP_LIMITER, `share-link:${tokenHash}`))) return tooManyRequests();
   if (link.expires_at && Date.parse(link.expires_at) <= Date.now()) return gone();
   // Losing Pro turns the page off; the link stays and works again with Pro.
   if (!hasFeature({ plan: parsePlan(link.plan) }, "client_links")) return gone();
@@ -265,10 +288,11 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   const BOARDS = "SELECT id FROM boards WHERE user_id = ? AND client_id = ? AND private = 0";
 
   // The tasks the page lists, in board order: at most MAX_TASKS + 1 (binds: acc, cid).
-  const LISTED = `(SELECT t.*, c.position AS col_pos FROM tasks t JOIN columns c ON c.id = t.column_id
+  const LISTED = `(SELECT t.id, t.column_id, t.title, t.description, t.assignee_id, t.tracked_seconds, t.position,
+             c.position AS col_pos FROM tasks t JOIN columns c ON c.id = t.column_id
       WHERE c.board_id IN (${BOARDS}) ORDER BY c.position, t.position, t.id LIMIT ${MAX_TASKS + 1})`;
 
-  const [boards, columns, tasks, steps, time] = await env.DB.batch([
+  const [boards, columns, tasks, steps, allTime, monthTime] = await env.DB.batch([
     env.DB.prepare("SELECT id, name FROM boards WHERE user_id = ? AND client_id = ? AND private = 0 ORDER BY created_at, id").bind(acc, cid),
     env.DB.prepare(`SELECT id, board_id, name FROM columns WHERE board_id IN (${BOARDS}) ORDER BY position, id`).bind(acc, cid),
     env.DB.prepare(
@@ -281,26 +305,46 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
       `SELECT i.task_id, COUNT(*) AS total, SUM(i.done) AS done
          FROM task_checklist_items i WHERE i.task_id IN (SELECT id FROM ${LISTED} lt) GROUP BY i.task_id`,
     ).bind(acc, cid),
-    // Totals over every task (one row per currency). Finished time only: a running
-    // timer counts once it stops. Billable rule as in Reports: a rate above 0, on a
-    // client that is not a personal project.
+    // All-time hours: the totals stored on the tasks (migrations/0029), not every entry.
     env.DB.prepare(
-      `SELECT rate_currency AS currency,
-              SUM(secs) AS secs,
-              SUM(CASE WHEN started_at >= ? THEN secs ELSE 0 END) AS month_secs,
-              SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs,
-              SUM(CASE WHEN rate > 0 AND started_at >= ? THEN secs * rate ELSE 0 END) AS month_rate_secs
-         FROM (SELECT te.duration_seconds AS secs, te.started_at,
-                      COALESCE(te.rate_minor, cl.rate_minor) AS rate,
-                      CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency
-                 FROM time_entries te
+      `SELECT COALESCE(SUM(t.tracked_seconds), 0) AS secs
+         FROM tasks t JOIN columns c ON c.id = t.column_id WHERE c.board_id IN (${BOARDS})`,
+    ).bind(acc, cid),
+    // This month: entries read login by login from the month's start (index on
+    // user_id, started_at), so a view reads this month's entries, not all of them.
+    // Finished time only. Billable rule as in Reports: a rate above 0, on a client
+    // that is not a personal project.
+    env.DB.prepare(
+      `SELECT rate_currency AS currency, SUM(secs) AS secs,
+              SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs
+         FROM (SELECT te.duration_seconds AS secs, ${RATE_COLUMNS}
+                 FROM users u CROSS JOIN time_entries te
+                   ON te.user_id = u.id AND te.started_at >= ? AND te.ended_at IS NOT NULL
                  JOIN tasks t ON t.id = te.task_id
                  JOIN columns c ON c.id = t.column_id
                  JOIN clients cl ON cl.id = ?
-                WHERE c.board_id IN (${BOARDS}) AND te.ended_at IS NOT NULL)
+                WHERE (u.id = ? OR u.account_id = ?) AND c.board_id IN (${BOARDS}))
         GROUP BY rate_currency`,
-    ).bind(since, since, cid, acc, cid),
+    ).bind(since, cid, acc, acc, acc, cid),
   ]);
+
+  // All-time money reads every entry of the client: only when the owner shows money.
+  const allMoneyRows = showMoney
+    ? (
+        await env.DB.prepare(
+          `SELECT rate_currency AS currency, SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs
+             FROM (SELECT te.duration_seconds AS secs, ${RATE_COLUMNS}
+                     FROM time_entries te
+                     JOIN tasks t ON t.id = te.task_id
+                     JOIN columns c ON c.id = t.column_id
+                     JOIN clients cl ON cl.id = ?
+                    WHERE c.board_id IN (${BOARDS}) AND te.ended_at IS NOT NULL)
+            GROUP BY rate_currency`,
+        )
+          .bind(cid, acc, cid)
+          .all<{ currency: string | null; rate_secs: number }>()
+      ).results
+    : [];
 
   const names = new Map<string, string>();
   if (link.show_people) {
@@ -314,24 +358,21 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   }
 
   const billable = link.is_personal !== 1;
-  let all = 0;
+  const all = (allTime.results[0] as { secs: number } | undefined)?.secs ?? 0;
   let month = 0;
   const money = new Money();
   const monthMoney = new Money();
   let budgetRateSecs = 0;
   let budgetMonthRateSecs = 0;
-  for (const r of time.results as TimeRow[]) {
-    all += r.secs;
-    month += r.month_secs;
-    if (billable && r.currency) {
-      // Money adds secs x rate; feed it the products as "1 second at rate_secs".
-      money.add(1, r.rate_secs, r.currency);
-      monthMoney.add(1, r.month_rate_secs, r.currency);
-    }
-    if (r.currency === link.currency) {
-      budgetRateSecs += r.rate_secs;
-      budgetMonthRateSecs += r.month_rate_secs;
-    }
+  // Money adds secs x rate; feed it the products as "1 second at rate_secs".
+  for (const r of monthTime.results as TimeRow[]) {
+    month += r.secs;
+    if (billable && r.currency) monthMoney.add(1, r.rate_secs, r.currency);
+    if (r.currency === link.currency) budgetMonthRateSecs += r.rate_secs;
+  }
+  for (const r of allMoneyRows) {
+    if (billable && r.currency) money.add(1, r.rate_secs, r.currency);
+    if (r.currency === link.currency) budgetRateSecs += r.rate_secs;
   }
 
   const stepsBy = new Map<string, { total: number; done: number }>();

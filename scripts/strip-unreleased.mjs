@@ -14,3 +14,7 @@ for (const dir of ["landing", "legal"]) {
   rmSync(join(out, dir), { recursive: true, force: true });
   console.log(`strip-unreleased: removed dist/client/${dir}`);
 }
+// The client link page, while CLIENT_LINKS is off in production (legal register item 12):
+// remove this line when the flag goes on there.
+rmSync(join(out, "share.html"), { force: true });
+console.log("strip-unreleased: removed dist/client/share.html");

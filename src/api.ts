@@ -78,14 +78,15 @@ export interface ActiveTimer {
 
 /** A colleague's running timer (GET /api/timer/team). */
 export interface TeamTimer {
-  entry_id: string;
+  /** entry_id, started_at and elapsed_seconds: owner only (members get who and which task). */
+  entry_id?: string;
   user_id: string;
   email: string;
   name: string | null;
   avatar: string | null;
   avatar_tone: string | null;
-  started_at: string;
-  elapsed_seconds: number;
+  started_at?: string;
+  elapsed_seconds?: number;
   task_id: string;
   task_title: string;
   board_id: string;

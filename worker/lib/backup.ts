@@ -133,6 +133,9 @@ export interface DumpStats {
   rows: number;
 }
 
+/** Task totals (migrations/0029_task_totals.sql) recomputed from time entries and Pomodoros. */
+export const TASK_TOTALS_RECOMPUTE = `UPDATE tasks SET tracked_seconds = COALESCE((SELECT SUM(te.duration_seconds) FROM time_entries te WHERE te.task_id = tasks.id AND te.ended_at IS NOT NULL), 0), pomodoro_total = (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = tasks.id);`;
+
 /** The whole database as SQL text that restores into an empty D1. */
 export async function dumpDatabase(db: D1Database, now: string): Promise<{ sql: string; stats: DumpStats }> {
   const tables = dependencyOrder(await tableInfo(db));
@@ -155,6 +158,10 @@ export async function dumpDatabase(db: D1Database, now: string): Promise<{ sql: 
   for (const s of seq.results) {
     parts.push(`INSERT INTO sqlite_sequence (name, seq) VALUES (${lit(s.name)}, ${Number(s.seq)});`);
   }
+  // The dump is not one snapshot (rows are read table by table while the app runs), so
+  // task totals read before a late time entry or Pomodoro can be off: recompute them
+  // from the restored rows, before the triggers that keep them right exist.
+  parts.push(TASK_TOTALS_RECOMPUTE);
   const { results: post } = await db
     .prepare(
       `SELECT sql FROM sqlite_master
