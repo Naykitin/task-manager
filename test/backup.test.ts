@@ -189,6 +189,26 @@ describe("restore", () => {
   });
 });
 
+describe("task totals in a dump that is not one snapshot", () => {
+  it("are recomputed from the restored rows", async () => {
+    // A total read before a late entry: simulate it by making the stored totals wrong.
+    await env.DB.prepare("UPDATE tasks SET tracked_seconds = tracked_seconds + 777, pomodoro_total = pomodoro_total + 3").run();
+    const r = await runBackup(env, new Date("2026-12-04T05:00:00.000Z"));
+    const sql = await gunzip(await decryptBackup(env.BACKUP_ENCRYPTION_KEY!, new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer())));
+    for (let pass = 0; pass < 5 && (await tables()).length; pass++) {
+      for (const t of await tables()) await env.DB.prepare(`DROP TABLE "${t}"`).run().catch(() => undefined);
+    }
+    for (const stmt of splitSql(sql)) await env.DB.prepare(stmt).run();
+    const drift = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM tasks t
+        WHERE t.tracked_seconds <> COALESCE((SELECT SUM(duration_seconds) FROM time_entries te WHERE te.task_id = t.id AND te.ended_at IS NOT NULL), 0)
+           OR t.pomodoro_total <> (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id)`,
+    ).first<{ n: number }>();
+    expect(drift!.n).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks").first<{ n: number }>()).toMatchObject({ n: expect.any(Number) });
+  });
+});
+
 describe("a dump taken while the app is being written to", () => {
   it("still restores, skipping rows whose parent was written after its table was read", async () => {
     // Simulate it: drop the boards rows from a real dump, so columns and tasks

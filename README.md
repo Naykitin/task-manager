@@ -625,10 +625,21 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
    UPDATE oauth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
    UPDATE sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
    DELETE FROM oauth_codes;
+   -- A client link revoked or replaced after the backup would work again: drop
+   -- them all; owners make new ones (Settings -> Clients -> Client link).
+   DELETE FROM client_links;
+   -- Task totals (migration 0029) as of the rows actually restored: the dump is
+   -- not one snapshot, so a total read before a late entry can be off. Dumps from
+   -- lib/backup.ts already end with this; run it after Time Travel or a hand-made dump.
+   UPDATE tasks SET
+     tracked_seconds = COALESCE((SELECT SUM(te.duration_seconds) FROM time_entries te
+                                  WHERE te.task_id = tasks.id AND te.ended_at IS NOT NULL), 0),
+     pomodoro_total  = (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = tasks.id);
    ```
 5. **Point `wrangler.jsonc` at the restored database and deploy.**
 6. **Tell the owners** the restore time and ask them to check API keys, members
-   and roles, and to change any password they changed since that time.
+   and roles, to change any password they changed since that time, and to make
+   new client links (step 4 removed them).
 7. **Delete `restore.sql`** and `restore.sql.gz` from your computer: they hold
    personal data (both are gitignored).
 
