@@ -7,7 +7,6 @@ import { TermsGate } from "./components/TermsGate.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
 import { PomodoroChip } from "./components/PomodoroChip.tsx";
-import { TeamNow } from "./components/TeamNow.tsx";
 import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
@@ -117,7 +116,6 @@ export function App() {
             <span className="sr-only">Naykit</span>
           </div>
           <div className="topbar-right">
-            <TeamNow />
             <AccountMenu />
           </div>
         </header>
@@ -138,7 +136,6 @@ export function App() {
               onChange={setView}
             />
             <PomodoroChip />
-            <TeamNow />
             <div className="topbar-right">
               <button
                 className={view === "settings" ? "icon-btn gear active" : "icon-btn gear"}

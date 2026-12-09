@@ -8,6 +8,7 @@ import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Avatar, usePeople } from "../people.tsx";
 import { DescriptionPreview, SafeContent } from "./Markdown.tsx";
+import { useWorkingOn, WorkingFaces } from "../presence.tsx";
 
 interface Props {
   task: Task;
@@ -127,6 +128,8 @@ export function TaskCardContent({
   // Team features off: byId is empty, so no initials and no assign items.
   const assignee = task.assignee_id ? byId.get(task.assignee_id) : undefined;
   const me = meId ? byId.get(meId) : undefined;
+  // Colleagues tracking time on it now (team features on and allowed by the owner).
+  const working = useWorkingOn(task.id);
   const running = task.running_entry != null;
   const nowMs = useNow(running);
   const liveExtra = running
@@ -231,9 +234,14 @@ export function TaskCardContent({
             🍅 {task.pomodoro_count}
           </span>
         )}
-        {assignee && (
-          <span className="card-assignee">
-            <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
+        {(working.length > 0 || assignee) && (
+          <span className="card-people">
+            <WorkingFaces workers={working} />
+            {assignee && (
+              <span className="card-assignee">
+                <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
+              </span>
+            )}
           </span>
         )}
       </div>
