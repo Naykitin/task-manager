@@ -191,13 +191,14 @@ describe("Free account", () => {
     }
   });
 
-  it("is refused a client link with plan_required, changing nothing", async () => {
+  it("is refused a client link with plan_required, changing nothing; may still see and revoke one", async () => {
     const clients = (await ok("/api/clients", { as: free })).clients;
     if (clients.length === 0) await ok("/api/clients", { method: "POST", as: free, body: { name: "First" } });
     const clientId = (await ok("/api/clients", { as: free })).clients[0].id;
+    expect((await ok(`/api/clients/${clientId}/link`, { as: free })).link).toBeNull();
+    expect((await api(`/api/clients/${clientId}/link`, { method: "DELETE", as: free })).status).toBe(200);
     for (const [method, path] of [
       ["PUT", `/api/clients/${clientId}/link`],
-      ["GET", `/api/clients/${clientId}/link`],
       ["POST", `/api/clients/${clientId}/link/rotate`],
     ]) {
       const before = await snapshot(free.id);

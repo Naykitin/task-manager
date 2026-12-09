@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Client, ClientLink } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { Modal } from "./Modal.tsx";
+import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
 
 type Options = Pick<ClientLink, "show_money" | "show_people" | "show_descriptions">;
 
@@ -19,7 +20,7 @@ const inDays = (days: number | null) => (days === null ? null : new Date(Date.no
  * copy it, change what it shows, replace it or revoke it. The page itself is
  * share.html; the server keeps money, names and descriptions off unless ticked here.
  */
-export function ClientLinkModal({ client, onClose }: { client: Client; onClose: () => void }) {
+export function ClientLinkModal({ client, hasPro, onClose }: { client: Client; hasPro: boolean; onClose: () => void }) {
   const [link, setLink] = useState<ClientLink | null | undefined>(undefined);
   const [draft, setDraft] = useState<Options>({ show_money: false, show_people: false, show_descriptions: false });
   const [expiryDays, setExpiryDays] = useState<number | null>(null);
@@ -76,6 +77,13 @@ export function ClientLinkModal({ client, onClose }: { client: Client; onClose: 
           without signing in. You decide what it shows and can revoke it at any time. Share it only with the client.
         </p>
 
+        {!hasPro && (
+          <p className="muted small">
+            Client links are <ProBadge />. {link ? "The link below is off; you can still revoke it." : PRO_NOTE}
+          </p>
+        )}
+        {client.archived_at && <p className="muted small">This client is archived: its link is off until you restore it.</p>}
+
         {error && <div className="auth-error">{error}</div>}
 
         {link === undefined ? (
@@ -97,7 +105,8 @@ export function ClientLinkModal({ client, onClose }: { client: Client; onClose: 
                 <p className="muted small">This link can no longer be shown. Make a new link to copy it.</p>
               ))}
 
-            <fieldset className="client-link-options" disabled={busy}>
+            {(hasPro || link) && (
+            <fieldset className="client-link-options" disabled={busy || !hasPro}>
               <legend>Also show</legend>
               {checks.map((c) => (
                 <label key={c.key} className="switch-row">
@@ -137,6 +146,7 @@ export function ClientLinkModal({ client, onClose }: { client: Client; onClose: 
                 )}
               </label>
             </fieldset>
+            )}
 
             {confirm && (
               <div className="edit-conflict" role="alert">
@@ -173,9 +183,11 @@ export function ClientLinkModal({ client, onClose }: { client: Client; onClose: 
                   <button type="button" className="btn danger" disabled={busy} onClick={() => setConfirm("revoke")}>
                     Revoke
                   </button>
-                  <button type="button" className="btn ghost" disabled={busy} onClick={() => setConfirm("rotate")}>
-                    New link
-                  </button>
+                  {hasPro && (
+                    <button type="button" className="btn ghost" disabled={busy} onClick={() => setConfirm("rotate")}>
+                      New link
+                    </button>
+                  )}
                   <button type="button" className="btn" onClick={onClose}>
                     Done
                   </button>
@@ -185,14 +197,16 @@ export function ClientLinkModal({ client, onClose }: { client: Client; onClose: 
                   <button type="button" className="btn ghost" onClick={onClose}>
                     Cancel
                   </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={busy}
-                    onClick={() => void run(async () => (await api.saveClientLink(client.id, { ...draft, expires_at: inDays(expiryDays) })).link)}
-                  >
-                    Create link
-                  </button>
+                  {hasPro && (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => void run(async () => (await api.saveClientLink(client.id, { ...draft, expires_at: inDays(expiryDays) })).link)}
+                    >
+                      Create link
+                    </button>
+                  )}
                 </>
               )}
             </div>

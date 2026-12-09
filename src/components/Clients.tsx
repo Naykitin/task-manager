@@ -199,8 +199,9 @@ function ClientForm({
 export function Clients() {
   const { canManageClients, canSeeMoney, hasPro, isOwner } = usePerms();
   const { user } = useAuth();
-  // The read-only client link: owner, Pro, and switched on on this server.
-  const canShare = isOwner && hasPro && user?.client_links === true;
+  // The read-only client link: owner, switched on on this server. Without Pro the
+  // window only lets the owner revoke a link made earlier.
+  const canShare = isOwner && user?.client_links === true;
   const [linkFor, setLinkFor] = useState<Client | null>(null);
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -408,7 +409,7 @@ export function Clients() {
       </div>
       )}
 
-      {linkFor && <ClientLinkModal client={linkFor} onClose={() => setLinkFor(null)} />}
+      {linkFor && <ClientLinkModal client={linkFor} hasPro={hasPro} onClose={() => setLinkFor(null)} />}
       {toDelete && (
         <ConfirmModal
           title="Delete client"

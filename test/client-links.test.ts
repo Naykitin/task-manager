@@ -174,6 +174,59 @@ describe("owner creates and reads the link", () => {
     expect((await view(token)).status).toBe(200);
   });
 
+  it("a board made private, or moved to another client, leaves the page at once", async () => {
+    const before = await view(token);
+    expect(before.text).toContain(`Board ${A.marker}`);
+    await ok(`/api/boards/${A.boardId}`, { method: "PATCH", as: A.owner, body: { private: true } });
+    let r = await view(token);
+    expect(r.text).not.toContain(`Board ${A.marker}`);
+    expect(r.text).not.toContain(`Task ${A.marker}`);
+    expect(r.body.totals.seconds).toBe(0);
+    await ok(`/api/boards/${A.boardId}`, { method: "PATCH", as: A.owner, body: { private: false, client_id: A.otherClientId } });
+    r = await view(token);
+    expect(r.text).not.toContain(`Task ${A.marker}`);
+    await ok(`/api/boards/${A.boardId}`, { method: "PATCH", as: A.owner, body: { client_id: A.clientId } });
+    expect((await view(token)).text).toContain(`Task ${A.marker}`);
+  });
+
+  it("time on another client's board never counts, money on or off", async () => {
+    await ok(`/api/tasks/${A.otherTaskId}/time-entries`, {
+      method: "POST",
+      as: A.owner,
+      body: { started_at: "2026-11-05T09:00:00.000Z", ended_at: "2026-11-05T12:00:00.000Z" },
+    });
+    await putLink({ show_money: true });
+    const r = await view(token);
+    expect(r.body.totals.seconds).toBe(5400);
+    expect(r.body.totals.amounts).toEqual([{ currency: "EUR", amount_minor: 7500 }]);
+    expect(r.text).not.toContain("Other task");
+    await putLink({ show_money: false });
+  });
+
+  it("an archived client's page is off until it is restored", async () => {
+    await ok(`/api/clients/${A.clientId}`, { method: "PATCH", as: A.owner, body: { archived: true } });
+    const r = await view(token);
+    expect(r.status).toBe(404);
+    expect(r.body).toEqual((await view("A".repeat(43))).body);
+    await ok(`/api/clients/${A.clientId}`, { method: "PATCH", as: A.owner, body: { archived: false } });
+    expect((await view(token)).status).toBe(200);
+  });
+
+  it("an owner who lost Pro can still revoke for good", async () => {
+    const r = await ok(`/api/clients/${A.clientId}/link/rotate`, { method: "POST", as: A.owner });
+    const t = tokenOf(r.link.url);
+    await env.DB.prepare("UPDATE plan_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE account_id = ?")
+      .bind(A.owner.id)
+      .run();
+    expect((await ok(`/api/clients/${A.clientId}/link`, { as: A.owner })).link).not.toBeNull();
+    expect((await api(`/api/clients/${A.clientId}/link/rotate`, { method: "POST", as: A.owner })).body.code).toBe("plan_required");
+    await ok(`/api/clients/${A.clientId}/link`, { method: "DELETE", as: A.owner });
+    await env.DB.prepare("UPDATE plan_grants SET revoked_at = NULL WHERE account_id = ?").bind(A.owner.id).run();
+    expect((await view(t)).status).toBe(404);
+    // Fresh link for the revoke test below.
+    token = tokenOf((await putLink()).body.link.url);
+  });
+
   it("revoking answers 404 from then on", async () => {
     await ok(`/api/clients/${A.clientId}/link`, { method: "DELETE", as: A.owner });
     expect((await view(token)).status).toBe(404);
@@ -225,6 +278,27 @@ describe("the public endpoint", () => {
     expect((await view(token)).status).toBe(404);
     const left = await env.DB.prepare("SELECT COUNT(*) AS n FROM client_links WHERE client_id = ?").bind(A.otherClientId).first<{ n: number }>();
     expect(left!.n).toBe(0);
+  });
+});
+
+describe("switched off (CLIENT_LINKS unset)", () => {
+  it("answers 404 everywhere, the public view with its usual body", async () => {
+    const created = await putLink({}, A.owner, A.clientId);
+    const token = tokenOf(created.body.link.url);
+    const usual = await view("A".repeat(43));
+    const saved = env.CLIENT_LINKS;
+    (env as { CLIENT_LINKS?: string }).CLIENT_LINKS = undefined;
+    try {
+      const r = await view(token);
+      expect(r.status).toBe(404);
+      expect(r.body).toEqual(usual.body);
+      expect((await api(`/api/clients/${A.clientId}/link`, { as: A.owner })).status).toBe(404);
+      expect((await putLink()).status).toBe(404);
+      expect((await ok("/api/auth/me", { as: A.owner })).user.client_links).toBeUndefined();
+    } finally {
+      (env as { CLIENT_LINKS?: string }).CLIENT_LINKS = saved;
+    }
+    expect((await view(token)).status).toBe(200);
   });
 });
 

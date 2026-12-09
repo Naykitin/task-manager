@@ -13,8 +13,9 @@
 //   and the request body, so it is never in a request line, a log or a Referer.
 // - Money, people's names and task descriptions are off unless the owner turns
 //   them on for this link. Emails are never shown. Private boards never appear.
-// - Revoked, expired, a client or account that is gone, an account without Pro,
-//   or the feature switched off (CLIENT_LINKS): all the same 404.
+// - Revoked, expired, an archived client, a client or account that is gone, an
+//   account without Pro, or the feature switched off (CLIENT_LINKS): all the same 404.
+//   Revoking works on every plan.
 // - Off in production until the legal review (env CLIENT_LINKS = "1" turns it on).
 import type { Env } from "../env.ts";
 import type { ClientLink, MoneyAmount, SharedTask, SharedView } from "../../shared/types.ts";
@@ -88,13 +89,16 @@ async function toClientLink(env: Env, origin: string, who: Identity, clientId: s
 
 /**
  * Every owner route: switched on, the owner, a client of this account (404 otherwise,
- * before the plan check, so a Free account learns nothing about other accounts), Pro.
+ * before the plan check, so a Free account learns nothing about other accounts), and
+ * Pro to create or replace a link. Seeing and revoking one work on every plan: an
+ * owner who lost Pro must still be able to cut a client off for good, or the link
+ * would come back with Pro.
  */
-async function guard(env: Env, who: Identity, clientId: string): Promise<void> {
+async function guard(env: Env, who: Identity, clientId: string, needsPro: boolean): Promise<void> {
   if (!clientLinksEnabled(env)) throw new HttpError(404, "Not found");
   requireCan(who, "client:share");
   await assertClientVisible(env, who, clientId);
-  requirePlan(who, "client_links");
+  if (needsPro) requirePlan(who, "client_links");
 }
 
 function parseFlag(v: unknown, name: string): number | undefined {
@@ -116,14 +120,14 @@ function parseExpiry(v: unknown): string | null | undefined {
 
 /** GET /api/clients/:id/link */
 export async function getClientLink(url: URL, clientId: string, who: Identity, env: Env): Promise<Response> {
-  await guard(env, who, clientId);
+  await guard(env, who, clientId, false);
   const row = await loadLink(env, who.accountId, clientId);
   return json({ link: row ? await toClientLink(env, url.origin, who, clientId, row) : null });
 }
 
 /** PUT /api/clients/:id/link - { show_money?, show_people?, show_descriptions?, expires_at? } */
 export async function putClientLink(req: Request, url: URL, clientId: string, who: Identity, env: Env): Promise<Response> {
-  await guard(env, who, clientId);
+  await guard(env, who, clientId, true);
   const body = await readJson<Record<string, unknown>>(req);
   const money = parseFlag(body.show_money, "show_money");
   const people = parseFlag(body.show_people, "show_people");
@@ -169,7 +173,7 @@ export async function putClientLink(req: Request, url: URL, clientId: string, wh
 
 /** POST /api/clients/:id/link/rotate - a new link with the same options. */
 export async function rotateClientLink(url: URL, clientId: string, who: Identity, env: Env): Promise<Response> {
-  await guard(env, who, clientId);
+  await guard(env, who, clientId, true);
   const token = newToken();
   const enc = encryptionAvailable(env) ? await encryptSecret(env, aadFor(who.accountId, clientId), token) : null;
   const res = await env.DB.prepare("UPDATE client_links SET token_hash = ?, token_enc = ?, created_at = ? WHERE account_id = ? AND client_id = ?")
@@ -182,7 +186,7 @@ export async function rotateClientLink(url: URL, clientId: string, who: Identity
 
 /** DELETE /api/clients/:id/link */
 export async function deleteClientLink(clientId: string, who: Identity, env: Env): Promise<Response> {
-  await guard(env, who, clientId);
+  await guard(env, who, clientId, false);
   await env.DB.prepare("DELETE FROM client_links WHERE account_id = ? AND client_id = ?").bind(who.accountId, clientId).run();
   return json({ ok: true });
 }
@@ -219,7 +223,6 @@ interface ViewRow {
 }
 
 interface TimeRow {
-  task_id: string;
   currency: string | null;
   secs: number;
   month_secs: number;
@@ -244,7 +247,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
             c.name, c.color, c.is_personal, c.currency, c.budget_kind, c.budget_amount, c.budget_period,
             ${PLAN_SQL} AS plan
        FROM client_links l
-       JOIN clients c ON c.id = l.client_id AND c.user_id = l.account_id
+       JOIN clients c ON c.id = l.client_id AND c.user_id = l.account_id AND c.archived_at IS NULL
        JOIN users u ON u.id = l.account_id AND u.account_id IS NULL
       WHERE l.token_hash = ?`,
   )
@@ -263,30 +266,38 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   // The client's boards that are not private, as one SQL fragment (binds: acc, cid).
   const BOARDS = "SELECT id FROM boards WHERE user_id = ? AND client_id = ? AND private = 0";
 
-  const [boards, columns, tasks, steps, time] = await env.DB.batch([
+  // The tasks the page lists, in board order: at most MAX_TASKS + 1 (binds: acc, cid).
+  const LISTED = `(SELECT t.*, c.position AS col_pos FROM tasks t JOIN columns c ON c.id = t.column_id
+      WHERE c.board_id IN (${BOARDS}) ORDER BY c.position, t.position, t.id LIMIT ${MAX_TASKS + 1})`;
+
+  const [boards, columns, tasks, steps, taskTime, time] = await env.DB.batch([
     env.DB.prepare("SELECT id, name FROM boards WHERE user_id = ? AND client_id = ? AND private = 0 ORDER BY created_at, id").bind(acc, cid),
     env.DB.prepare(`SELECT id, board_id, name FROM columns WHERE board_id IN (${BOARDS}) ORDER BY position, id`).bind(acc, cid),
     env.DB.prepare(
       `SELECT t.id, t.column_id, t.title, ${link.show_descriptions === 1 ? "t.description" : "NULL"} AS description, t.assignee_id
-         FROM tasks t JOIN columns c ON c.id = t.column_id
-        WHERE c.board_id IN (${BOARDS})
-        ORDER BY c.position, t.position, t.id
-        LIMIT ${MAX_TASKS + 1}`,
+         FROM ${LISTED} t ORDER BY t.col_pos, t.position, t.id`,
     ).bind(acc, cid),
+    // Steps and hours of the listed tasks only, so a view reads a bounded number of rows.
     env.DB.prepare(
       `SELECT i.task_id, COUNT(*) AS total, SUM(i.done) AS done
-         FROM task_checklist_items i JOIN tasks t ON t.id = i.task_id JOIN columns c ON c.id = t.column_id
-        WHERE c.board_id IN (${BOARDS}) GROUP BY i.task_id`,
+         FROM task_checklist_items i WHERE i.task_id IN (SELECT id FROM ${LISTED} lt) GROUP BY i.task_id`,
     ).bind(acc, cid),
-    // Finished time only (a running timer counts once it stops). Billable rule as in
-    // Reports: a rate above 0, on a client that is not a personal project.
     env.DB.prepare(
-      `SELECT task_id, rate_currency AS currency,
+      `SELECT te.task_id, SUM(te.duration_seconds) AS secs
+         FROM time_entries te
+        WHERE te.task_id IN (SELECT id FROM ${LISTED} lt) AND te.ended_at IS NOT NULL
+        GROUP BY te.task_id`,
+    ).bind(acc, cid),
+    // Totals over every task (one row per currency). Finished time only: a running
+    // timer counts once it stops. Billable rule as in Reports: a rate above 0, on a
+    // client that is not a personal project.
+    env.DB.prepare(
+      `SELECT rate_currency AS currency,
               SUM(secs) AS secs,
               SUM(CASE WHEN started_at >= ? THEN secs ELSE 0 END) AS month_secs,
               SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs,
               SUM(CASE WHEN rate > 0 AND started_at >= ? THEN secs * rate ELSE 0 END) AS month_rate_secs
-         FROM (SELECT te.task_id, te.duration_seconds AS secs, te.started_at,
+         FROM (SELECT te.duration_seconds AS secs, te.started_at,
                       COALESCE(te.rate_minor, cl.rate_minor) AS rate,
                       CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency
                  FROM time_entries te
@@ -294,7 +305,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
                  JOIN columns c ON c.id = t.column_id
                  JOIN clients cl ON cl.id = ?
                 WHERE c.board_id IN (${BOARDS}) AND te.ended_at IS NOT NULL)
-        GROUP BY task_id, rate_currency`,
+        GROUP BY rate_currency`,
     ).bind(since, since, cid, acc, cid),
   ]);
 
@@ -317,8 +328,8 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   const monthMoney = new Money();
   let budgetRateSecs = 0;
   let budgetMonthRateSecs = 0;
+  for (const r of taskTime.results as { task_id: string; secs: number }[]) perTask.set(r.task_id, r.secs);
   for (const r of time.results as TimeRow[]) {
-    perTask.set(r.task_id, (perTask.get(r.task_id) ?? 0) + r.secs);
     all += r.secs;
     month += r.month_secs;
     if (billable && r.currency) {
