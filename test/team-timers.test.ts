@@ -42,6 +42,27 @@ describe("who is tracking now", () => {
     expect(await running(member)).toEqual([]); // own timer: GET /api/timer/active
   });
 
+  it("members learn who is on which task, not since when; the owner gets the time too", async () => {
+    // The owner tracks now, so the member has a colleague to see.
+    await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: A.owner });
+    try {
+      const forMember = (await ok("/api/timer/team", { as: member })).running;
+      const ownerRow = forMember.find((r: { user_id: string }) => r.user_id === A.owner.id);
+      expect(ownerRow).toBeTruthy();
+      expect(ownerRow).not.toHaveProperty("started_at");
+      expect(ownerRow).not.toHaveProperty("elapsed_seconds");
+      expect(ownerRow).not.toHaveProperty("entry_id");
+      const key = await createApiKey(member, ["read"]);
+      const viaMcp = await callTool(key, "get_team_timers", {});
+      expect(viaMcp.text).not.toMatch(/started_at|elapsed_seconds|entry_id/);
+      const forOwner = (await ok("/api/timer/team", { as: A.owner })).running;
+      expect(forOwner[0]).toHaveProperty("elapsed_seconds");
+      expect(forOwner[0]).toHaveProperty("started_at");
+    } finally {
+      await ok(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: A.owner });
+    }
+  });
+
   it("a viewer sees nobody", async () => {
     expect(await running(viewer)).toEqual([]);
   });
@@ -183,6 +204,10 @@ describe("switched off (TEAM_ACTIVITY unset, as in production until its legal re
             (((v as { user_id?: string; ended_at?: unknown }).user_id === member.id && (v as { ended_at?: unknown }).ended_at === null) ||
               Object.values(v).some(openOfMember));
       expect(openOfMember(JSON.parse(viaMcp.text))).toBe(false);
+      // ...nor does the account export...
+      const exported = await api("/api/account/export", { as: A.owner });
+      const entries = (JSON.parse(exported.text).time_entries ?? []) as { user_id: string; ended_at: string | null }[];
+      expect(entries.some((e) => e.ended_at === null && e.user_id === member.id)).toBe(false);
       // ...and the timesheet does not count it as in progress.
       const ts = await ok("/api/timesheet?start=2026-01-01&end=2026-12-31", { as: A.owner });
       expect(ts.in_progress_seconds ?? 0).toBe(0);

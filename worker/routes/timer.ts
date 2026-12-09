@@ -179,14 +179,15 @@ export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTi
 }
 
 export interface TeamTimer {
-  entry_id: string;
+  /** Owner only, like started_at and elapsed_seconds: members learn who is on which task, not since when. */
+  entry_id?: string;
   user_id: string;
   email: string;
   name: string | null;
   avatar: string | null;
   avatar_tone: string | null;
-  started_at: string;
-  elapsed_seconds: number;
+  started_at?: string;
+  elapsed_seconds?: number;
   task_id: string;
   task_title: string;
   board_id: string;
@@ -229,8 +230,14 @@ export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer
       LIMIT 50`,
   )
     .bind(who.accountId, who.actorId, ...vis.binds)
-    .all<Omit<TeamTimer, "elapsed_seconds">>();
+    .all<Required<Omit<TeamTimer, "elapsed_seconds">>>();
   const now = Date.now();
+  // The point is that two people do not take the same task (coordination), so members
+  // get who and which task only. When and for how long stays with the owner, who sees
+  // everyone's time anyway (register item 14: less data than a live clock).
+  if (who.role !== "owner") {
+    return results.map(({ entry_id: _e, started_at: _s, ...r }) => r);
+  }
   return results.map((r) => ({
     ...r,
     elapsed_seconds: Math.max(0, Math.round((now - new Date(r.started_at).getTime()) / 1000)),
