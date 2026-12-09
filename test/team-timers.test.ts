@@ -55,6 +55,16 @@ describe("who is tracking now", () => {
       const key = await createApiKey(member, ["read"]);
       const viaMcp = await callTool(key, "get_team_timers", {});
       expect(viaMcp.text).not.toMatch(/started_at|elapsed_seconds|entry_id/);
+      // Nor through the task's time log (REST, MCP get_task) or the timesheet's in progress.
+      const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: member });
+      expect(log.entries.some((e: { ended_at: string | null; user_id: string }) => e.ended_at === null && e.user_id === A.owner.id)).toBe(false);
+      expect((await callTool(key, "get_task", { task_id: A.taskId })).text).not.toMatch(new RegExp(`"user_id":"${A.owner.id}","started_at":"[^"]+","ended_at":null`));
+      await env.DB.prepare("UPDATE time_entries SET started_at = ? WHERE user_id = ? AND ended_at IS NULL")
+        .bind(new Date(Date.now() - 3600_000).toISOString(), A.owner.id)
+        .run();
+      const ts = await ok("/api/timesheet?start=2026-01-01&end=2026-12-31", { as: member });
+      expect(ts.in_progress_seconds ?? 0).toBeLessThan(3000);
+      // The owner gets start and elapsed time (and colleagues' open entries, tested below).
       const forOwner = (await ok("/api/timer/team", { as: A.owner })).running;
       expect(forOwner[0]).toHaveProperty("elapsed_seconds");
       expect(forOwner[0]).toHaveProperty("started_at");

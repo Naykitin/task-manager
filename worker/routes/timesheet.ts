@@ -284,8 +284,8 @@ async function computeTimesheet(
     }));
   }
 
-  // Running timers of everyone on the account (excluded from total, reported separately);
-  // only the caller's own when colleagues' activity is hidden from them.
+  // Running timers (excluded from total, reported separately): everyone's for the owner,
+  // only the caller's own for anyone else.
   // (logins first: a handful of open entries, not every entry of the account)
   const running = await env.DB.prepare(
     `SELECT te.started_at ${BY_LOGIN} AND te.ended_at IS NULL
@@ -294,8 +294,9 @@ async function computeTimesheet(
        JOIN boards b ON b.id = c.board_id
       WHERE ${vis.sql} AND (? = 1 OR te.user_id = ?) ${BY_LOGIN_WHERE}`,
   )
-    // Colleagues' running timers count only while their activity is switched on (lib/flags.ts).
-    .bind(...vis.binds, who.seesActivity && teamActivityEnabled(env) ? 1 : 0, who.actorId, who.accountId, who.accountId)
+    // Colleagues' running timers count for the owner only, while their activity is switched
+    // on (lib/flags.ts): with one colleague tracking, the figure would be their elapsed time.
+    .bind(...vis.binds, who.role === "owner" && teamActivityEnabled(env) ? 1 : 0, who.actorId, who.accountId, who.accountId)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>
