@@ -129,5 +129,13 @@ describe("a member who sees only their own hours", () => {
       b.board.columns.flatMap((c) => c.tasks).find((t) => t.id === B.taskId)!;
     expect(find(asMember).total_seconds).toBe(1200);
     expect(find(asOwner).total_seconds).toBe(5400 + 1200);
+    // The owner's Pomodoros stay out of the member's count too.
+    await env.DB.prepare("INSERT INTO pomodoro_done (id, user_id, task_id, completed_at) VALUES (?, ?, ?, ?)")
+      .bind(crypto.randomUUID(), B.owner.id, B.taskId, new Date().toISOString())
+      .run();
+    const again = await ok(`/api/boards/${B.boardId}`, { as: m });
+    const ownerView = await ok(`/api/boards/${B.boardId}`, { as: B.owner });
+    expect((find(again) as unknown as { pomodoro_count: number }).pomodoro_count).toBe(0);
+    expect((find(ownerView) as unknown as { pomodoro_count: number }).pomodoro_count).toBe(1);
   });
 });
