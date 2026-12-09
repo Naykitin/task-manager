@@ -319,3 +319,45 @@ describe("the me endpoint", () => {
     expect((await ok("/api/auth/me", { as: A.owner })).user.client_links).toBe(true);
   });
 });
+
+describe("audit follow-ups", () => {
+  it("a body of null, a number or an array is a 404, not a 500", async () => {
+    const usual = await view("A".repeat(43));
+    for (const raw of ["null", "42", "[]", '"x"']) {
+      const res = await exports.default.fetch(
+        new Request(`${BASE}/api/share`, { method: "POST", headers: { Origin: BASE, "content-type": "application/json" }, body: raw }),
+      );
+      expect(res.status, raw).toBe(404);
+      expect(await res.json()).toEqual(usual.body);
+    }
+  });
+
+  it("each view also spends a budget of its own link, not only of the caller's IP", async () => {
+    const token = tokenOf((await putLink()).body.link.url);
+    const spy = vi.spyOn(env.MCP_LIMITER!, "limit");
+    try {
+      expect((await view(token)).status).toBe(200);
+      const keys = spy.mock.calls.map((c) => (c[0] as { key: string }).key);
+      expect(keys).toContain(`share-link:${await sha256Hex(token)}`);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a link made before an encryption-key rotation can still be copied after it", async () => {
+    const token = tokenOf((await ok(`/api/clients/${A.clientId}/link/rotate`, { method: "POST", as: A.owner })).link.url);
+    const e = env as { SETTINGS_ENCRYPTION_KEY?: string; SETTINGS_ENCRYPTION_KEY_PREVIOUS?: string };
+    const oldKey = e.SETTINGS_ENCRYPTION_KEY;
+    try {
+      e.SETTINGS_ENCRYPTION_KEY_PREVIOUS = oldKey;
+      e.SETTINGS_ENCRYPTION_KEY = "rotated-test-key-not-used-anywhere-else";
+      // Read once during the rotation: stored again with the new key.
+      expect(tokenOf((await ok(`/api/clients/${A.clientId}/link`, { as: A.owner })).link.url)).toBe(token);
+      e.SETTINGS_ENCRYPTION_KEY_PREVIOUS = undefined;
+      expect(tokenOf((await ok(`/api/clients/${A.clientId}/link`, { as: A.owner })).link.url)).toBe(token);
+    } finally {
+      e.SETTINGS_ENCRYPTION_KEY = oldKey;
+      e.SETTINGS_ENCRYPTION_KEY_PREVIOUS = undefined;
+    }
+  });
+});

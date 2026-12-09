@@ -370,7 +370,7 @@ export const TOOLS: Tool[] = [
     name: "get_team_timers",
     enabled: teamActivityEnabled,
     description:
-      "Who else in the account is tracking time right now: person, task, board, client and elapsed seconds. Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
+      "Who else in the account is tracking time right now: person, task, board and client (the account owner also gets start time and elapsed seconds). Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },

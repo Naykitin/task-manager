@@ -10,6 +10,7 @@ import { allow, tooManyRequests } from "../ratelimit.ts";
 import { HttpError, json, nowIso, readJson, requireString } from "../util.ts";
 import { removeMemberLogin } from "./members.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 
 export const EXPORT_VERSION = 1;
 
@@ -91,9 +92,13 @@ async function exportWholeAccount(env: Env, accountId: string) {
     ),
     time_entries: await rows(
       env,
+      // Running entries are left out while colleagues' activity is switched off
+      // (lib/flags.ts): the export must not show who is tracking what right now.
       `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency
-         FROM time_entries WHERE task_id IN (${ACCOUNT_TASKS}) ORDER BY started_at`,
+         FROM time_entries WHERE task_id IN (${ACCOUNT_TASKS}) AND (?2 = 1 OR ended_at IS NOT NULL OR user_id = ?1)
+        ORDER BY started_at`,
       a,
+      teamActivityEnabled(env) ? 1 : 0,
     ),
     pomodoros: await rows(
       env,
