@@ -19,6 +19,8 @@ export default defineConfig({
           BACKUP_ENCRYPTION_KEY: "test-backup-key-not-used-anywhere-else-0123",
           // Consent on, as in production once the legal texts are out (test/helpers.ts TERMS).
           TERMS_VERSION: "test-terms-1",
+          // The read-only client link (off in production until its legal review).
+          CLIENT_LINKS: "1",
         },
       },
     })),

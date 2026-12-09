@@ -35,6 +35,8 @@ export function liveKinds(method: string, [a, b, c]: (string | undefined)[]): Li
       // Voice, Pomodoro, money and activity visibility change what the views show.
       return ALL;
     case "clients":
+      // A client's public link: only the owner's link dialog shows it.
+      if (c === "link") return ["account"];
       // Names on boards, rates and currencies in the timesheet.
       return ALL;
     case "timer":

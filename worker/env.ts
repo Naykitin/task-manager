@@ -43,6 +43,11 @@ export interface Env {
    * backup is written. Losing it means the backups cannot be read.
    */
   BACKUP_ENCRYPTION_KEY?: string;
+  /**
+   * "1" turns on the read-only client link (routes/share.ts). Off in production until
+   * its legal review (private/legal-review-register.md item 12); on in staging and tests.
+   */
+  CLIENT_LINKS?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

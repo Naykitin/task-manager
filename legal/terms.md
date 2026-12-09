@@ -38,6 +38,12 @@ run.
   for having a legal basis for it under the laws that apply to you. The Service
   is not designed for covert monitoring and is not a system for recording
   working hours as required by employment law.
+- **Client links.** An account owner can create a read-only link that shows a
+  client's boards, tasks and tracked hours (and, if the owner chooses, amounts,
+  people's display names and task descriptions) to anyone who has the link,
+  without an account. You decide whether to create a link, what it shows and
+  whom you send it to, and you are responsible for having the right to share
+  that information. You can revoke a link at any time; it then stops working.
 - Tell us at {{EMAIL_SECURITY}} if you think your account has been misused.
 
 ## 3. Plans, trial and payment

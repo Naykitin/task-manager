@@ -7,6 +7,7 @@ import type {
   BoardDetail,
   ChecklistItem,
   Client,
+  ClientLink,
   Column,
   PomodoroSession,
   PomodoroSettings,
@@ -284,6 +285,14 @@ export const api = {
     }),
   deleteClient: (id: string) =>
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
+  // ---- Read-only client link (owner, Pro) ----
+  clientLink: (id: string) => request<{ link: ClientLink | null }>(`/api/clients/${id}/link`),
+  saveClientLink: (
+    id: string,
+    body: { show_money?: boolean; show_people?: boolean; show_descriptions?: boolean; expires_at?: string | null },
+  ) => request<{ link: ClientLink }>(`/api/clients/${id}/link`, { method: "PUT", body: JSON.stringify(body) }),
+  rotateClientLink: (id: string) => request<{ link: ClientLink }>(`/api/clients/${id}/link/rotate`, { method: "POST" }),
+  revokeClientLink: (id: string) => request<{ ok: true }>(`/api/clients/${id}/link`, { method: "DELETE" }),
 
   // ---- Active timer (any board) ----
   activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),

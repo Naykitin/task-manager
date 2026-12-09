@@ -15,6 +15,15 @@
   Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)
   Cross-Origin-Opener-Policy: same-origin
 
+# The public client page (share.html, worker/routes/share.ts): never indexed, never
+# sends its address (the link is in the fragment) to another site.
+/share
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+/share.html
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+
 # Landing media: cache in the browser for a week (files are sometimes replaced
 # under the same name, so not immutable). Fonts change even less often.
 /landing/media/*

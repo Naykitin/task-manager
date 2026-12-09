@@ -30,6 +30,7 @@ const KNOWN_TABLES = [
   "admin_audit",
   "api_keys",
   "boards",
+  "client_links",
   "clients",
   "columns",
   "d1_migrations",

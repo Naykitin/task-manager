@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
+import { clientLinksEnabled } from "./share.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
@@ -113,6 +114,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
         ?.n ?? 0),
   };
   if (!row.onboarded_at) user.onboarding_pending = true;
+  if (clientLinksEnabled(env)) user.client_links = true;
   const pending = await pendingTerms(env, row.id);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {

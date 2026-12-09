@@ -367,3 +367,19 @@ CREATE TABLE IF NOT EXISTS plan_grants (
   revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_plan_grants_account ON plan_grants(account_id);
+
+-- Read-only client links (migrations/0028_client_links.sql): one per client. Only a
+-- SHA-256 of the link is looked up; token_enc lets the owner copy it again.
+CREATE TABLE IF NOT EXISTS client_links (
+  id                TEXT PRIMARY KEY,
+  account_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id         TEXT NOT NULL UNIQUE REFERENCES clients(id) ON DELETE CASCADE,
+  token_hash        TEXT NOT NULL UNIQUE,
+  token_enc         TEXT,
+  show_money        INTEGER NOT NULL DEFAULT 0 CHECK (show_money IN (0, 1)),
+  show_people       INTEGER NOT NULL DEFAULT 0 CHECK (show_people IN (0, 1)),
+  show_descriptions INTEGER NOT NULL DEFAULT 0 CHECK (show_descriptions IN (0, 1)),
+  expires_at        TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_client_links_account ON client_links(account_id);

@@ -234,6 +234,8 @@ export async function deleteClient(clientId: string, who: Identity, env: Env): P
   // D1 does not reliably enforce ON DELETE SET NULL / CASCADE; clean up explicitly.
   await env.DB.batch([
     env.DB.prepare("DELETE FROM viewer_clients WHERE client_id = ?").bind(clientId),
+    // Its public link stops working with it.
+    env.DB.prepare("DELETE FROM client_links WHERE client_id = ? AND account_id = ?").bind(clientId, userId),
     env.DB.prepare("UPDATE boards SET client_id = NULL WHERE client_id = ? AND user_id = ?").bind(
       clientId,
       userId,

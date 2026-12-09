@@ -7,6 +7,8 @@ import { ConfirmModal } from "./ConfirmModal.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { FREE_CLIENT_LIMIT, usePerms } from "../permissions.ts";
 import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
+import { ClientLinkModal } from "./ClientLinkModal.tsx";
+import { useAuth } from "../auth.tsx";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "RUB", "UAH", "KZT", "BYN", "PLN", "CZK", "CHF", "CAD", "AUD", "TRY", "AED", "CNY", "JPY"];
 const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
@@ -195,7 +197,12 @@ function ClientForm({
 }
 
 export function Clients() {
-  const { canManageClients, canSeeMoney, hasPro } = usePerms();
+  const { canManageClients, canSeeMoney, hasPro, isOwner } = usePerms();
+  const { user } = useAuth();
+  // The read-only client link: owner, switched on on this server. Without Pro the
+  // window only lets the owner revoke a link made earlier.
+  const canShare = isOwner && user?.client_links === true;
+  const [linkFor, setLinkFor] = useState<Client | null>(null);
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -359,6 +366,11 @@ export function Clients() {
                   <button className="btn ghost sm" onClick={() => startEdit(c)}>
                     Edit
                   </button>
+                  {canShare && (
+                    <button className="btn ghost sm" onClick={() => setLinkFor(c)}>
+                      Client link
+                    </button>
+                  )}
                   <button
                     className="btn ghost sm"
                     disabled={busy}
@@ -397,6 +409,7 @@ export function Clients() {
       </div>
       )}
 
+      {linkFor && <ClientLinkModal client={linkFor} hasPro={hasPro} onClose={() => setLinkFor(null)} />}
       {toDelete && (
         <ConfirmModal
           title="Delete client"

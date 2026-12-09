@@ -29,6 +29,7 @@ import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
+import * as share from "./routes/share.ts";
 import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
@@ -128,6 +129,12 @@ async function route(
     return health(env);
   }
 
+  // ---- Public client link: no sign-in, no cookie; the token is in the body ----
+  if (a === "share" && !b && method === "POST") {
+    if (!(await allow(env.MCP_LIMITER, `share:${clientIp(req)}`))) return tooManyRequests();
+    return share.viewShare(req, env);
+  }
+
   // ---- Public auth routes ----
   if (a === "auth") {
     if (
@@ -225,6 +232,14 @@ async function authedRoute(
   if (a === "clients" && b && !c) {
     if (method === "PATCH") return clients.updateClient(req, b, who, env);
     if (method === "DELETE") return clients.deleteClient(b, who, env);
+  }
+  if (a === "clients" && b && c === "link" && !d) {
+    if (method === "GET") return share.getClientLink(url, b, who, env);
+    if (method === "PUT") return share.putClientLink(req, url, b, who, env);
+    if (method === "DELETE") return share.deleteClientLink(b, who, env);
+  }
+  if (a === "clients" && b && c === "link" && d === "rotate" && method === "POST") {
+    return share.rotateClientLink(url, b, who, env);
   }
 
   // ---- Active timer (the actor's running entry, whatever board it is on) ----
