@@ -992,6 +992,12 @@ select {
   opacity: 0.55;
   cursor: not-allowed;
 }
+/* Light glass: --border is white, so the idle button lost its outline on a white card. */
+:root[data-skin="glass"][data-theme="light"] .time-btn:not(.running) {
+  border-color: rgba(40, 35, 30, 0.16);
+  background: rgba(255, 255, 255, 0.5);
+  color: var(--text);
+}
 .time-btn.running {
   background: rgba(var(--live-rgb), 0.14);
   border-color: rgba(var(--live-rgb), 0.45);
