@@ -270,23 +270,18 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   const LISTED = `(SELECT t.*, c.position AS col_pos FROM tasks t JOIN columns c ON c.id = t.column_id
       WHERE c.board_id IN (${BOARDS}) ORDER BY c.position, t.position, t.id LIMIT ${MAX_TASKS + 1})`;
 
-  const [boards, columns, tasks, steps, taskTime, time] = await env.DB.batch([
+  const [boards, columns, tasks, steps, time] = await env.DB.batch([
     env.DB.prepare("SELECT id, name FROM boards WHERE user_id = ? AND client_id = ? AND private = 0 ORDER BY created_at, id").bind(acc, cid),
     env.DB.prepare(`SELECT id, board_id, name FROM columns WHERE board_id IN (${BOARDS}) ORDER BY position, id`).bind(acc, cid),
     env.DB.prepare(
-      `SELECT t.id, t.column_id, t.title, ${link.show_descriptions === 1 ? "t.description" : "NULL"} AS description, t.assignee_id
+      `SELECT t.id, t.column_id, t.title, ${link.show_descriptions === 1 ? "t.description" : "NULL"} AS description, t.assignee_id,
+              t.tracked_seconds
          FROM ${LISTED} t ORDER BY t.col_pos, t.position, t.id`,
     ).bind(acc, cid),
-    // Steps and hours of the listed tasks only, so a view reads a bounded number of rows.
+    // Steps of the listed tasks only (their hours are stored on the task), so a view reads a bounded number of rows.
     env.DB.prepare(
       `SELECT i.task_id, COUNT(*) AS total, SUM(i.done) AS done
          FROM task_checklist_items i WHERE i.task_id IN (SELECT id FROM ${LISTED} lt) GROUP BY i.task_id`,
-    ).bind(acc, cid),
-    env.DB.prepare(
-      `SELECT te.task_id, SUM(te.duration_seconds) AS secs
-         FROM time_entries te
-        WHERE te.task_id IN (SELECT id FROM ${LISTED} lt) AND te.ended_at IS NOT NULL
-        GROUP BY te.task_id`,
     ).bind(acc, cid),
     // Totals over every task (one row per currency). Finished time only: a running
     // timer counts once it stops. Billable rule as in Reports: a rate above 0, on a
@@ -321,14 +316,12 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   }
 
   const billable = link.is_personal !== 1;
-  const perTask = new Map<string, number>();
   let all = 0;
   let month = 0;
   const money = new Money();
   const monthMoney = new Money();
   let budgetRateSecs = 0;
   let budgetMonthRateSecs = 0;
-  for (const r of taskTime.results as { task_id: string; secs: number }[]) perTask.set(r.task_id, r.secs);
   for (const r of time.results as TimeRow[]) {
     all += r.secs;
     month += r.month_secs;
@@ -346,7 +339,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   const stepsBy = new Map<string, { total: number; done: number }>();
   for (const s of steps.results as { task_id: string; total: number; done: number }[]) stepsBy.set(s.task_id, s);
 
-  type TaskRow = { id: string; column_id: string; title: string; description: string | null; assignee_id: string | null };
+  type TaskRow = { id: string; column_id: string; title: string; description: string | null; assignee_id: string | null; tracked_seconds: number };
   const taskRows = tasks.results as TaskRow[];
   const truncated = taskRows.length > MAX_TASKS;
   const tasksBy = new Map<string, SharedTask[]>();
@@ -354,7 +347,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
     const st = stepsBy.get(t.id);
     const task: SharedTask = {
       title: t.title,
-      seconds: perTask.get(t.id) ?? 0,
+      seconds: t.tracked_seconds,
       steps_done: st?.done ?? 0,
       steps_total: st?.total ?? 0,
       ...(link.show_descriptions === 1 ? { description: t.description } : {}),

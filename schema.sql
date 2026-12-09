@@ -118,9 +118,12 @@ CREATE TABLE IF NOT EXISTS tasks (
   -- Owner or member of the account who can see the board (migrations/0021_task_assignee.sql)
   assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
   -- Login that last changed title/description/assignee (0025); no FK, cleared on member removal
-  updated_by           TEXT
+  updated_by           TEXT,
+  -- Totals kept by triggers (migrations/0029_task_totals.sql; triggers at the end of this file)
+  tracked_seconds      INTEGER NOT NULL DEFAULT 0,
+  pomodoro_total       INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_tasks_column ON tasks(column_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_column_position ON tasks(column_id, position);
 CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
 
 -- Relations between tasks (blocks / related / duplicate), surfaced on task
@@ -383,3 +386,41 @@ CREATE TABLE IF NOT EXISTS client_links (
   created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_client_links_account ON client_links(account_id);
+
+-- Task totals (migrations/0029_task_totals.sql): every write of time or Pomodoros keeps
+-- tasks.tracked_seconds and tasks.pomodoro_total right, whatever code path made it.
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_ins AFTER INSERT ON time_entries
+WHEN NEW.ended_at IS NOT NULL
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds + COALESCE(NEW.duration_seconds, 0) WHERE id = NEW.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_del AFTER DELETE ON time_entries
+WHEN OLD.ended_at IS NOT NULL
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds - COALESCE(OLD.duration_seconds, 0) WHERE id = OLD.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_upd AFTER UPDATE OF task_id, ended_at, duration_seconds ON time_entries
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds - COALESCE(OLD.duration_seconds, 0)
+   WHERE id = OLD.task_id AND OLD.ended_at IS NOT NULL;
+  UPDATE tasks SET tracked_seconds = tracked_seconds + COALESCE(NEW.duration_seconds, 0)
+   WHERE id = NEW.task_id AND NEW.ended_at IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_ins AFTER INSERT ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_del AFTER DELETE ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_upd AFTER UPDATE OF task_id ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
+  UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;

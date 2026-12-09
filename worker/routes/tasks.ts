@@ -547,14 +547,14 @@ export async function loadTask(
   const row = await env.DB.prepare(
     `SELECT t.id, t.column_id, t.title, t.description, t.position,
             t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
-            COALESCE(SUM(te.duration_seconds), 0) AS total_seconds
+            CASE WHEN ?1 IS NULL THEN t.tracked_seconds
+                 ELSE (SELECT COALESCE(SUM(te.duration_seconds), 0) FROM time_entries te
+                        WHERE te.task_id = t.id AND te.ended_at IS NOT NULL AND te.user_id = ?1) END AS total_seconds
        FROM tasks t
-       LEFT JOIN time_entries te
-              ON te.task_id = t.id AND te.ended_at IS NOT NULL AND (? IS NULL OR te.user_id = ?)
-      WHERE t.id = ?
-      GROUP BY t.id`,
+      WHERE t.id = ?2`,
   )
-    .bind(ownHoursOnly(who) ? who.actorId : null, ownHoursOnly(who) ? who.actorId : null, taskId)
+    // Everyone's total is stored on the task (migrations/0029); ownHoursOnly sums the member's own.
+    .bind(ownHoursOnly(who) ? who.actorId : null, taskId)
     .first<Omit<Task, "running_entry" | "links" | "checklist">>();
   if (!row) throw new HttpError(404, "Task not found");
 
