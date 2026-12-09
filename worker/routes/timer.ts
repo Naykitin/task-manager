@@ -8,6 +8,7 @@ import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -201,7 +202,7 @@ export interface TeamTimer {
  * members while the owner has switched members_see_activity off.
  */
 export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer[]> {
-  if (!who.seesActivity) return [];
+  if (!teamActivityEnabled(env) || !who.seesActivity) return [];
   // Auto-stop is lazy (it runs when a timer is read): apply each colleague's own
   // limit first, so a forgotten timer is not shown as still running.
   const open = await env.DB.prepare(
@@ -236,8 +237,9 @@ export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer
   }));
 }
 
-/** GET /api/timer/team */
+/** GET /api/timer/team (404 while TEAM_ACTIVITY is off, like a route that does not exist) */
 export async function getTeamTimers(who: Identity, env: Env): Promise<Response> {
+  if (!teamActivityEnabled(env)) throw new HttpError(404, "Not found");
   return json({ running: await findTeamTimers(env, who) });
 }
 
@@ -311,11 +313,15 @@ export async function listTimeEntries(
 ): Promise<Response> {
   await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
+    // A colleague's OPEN entry says who is tracking this task right now: only while
+    // colleagues' activity is switched on (lib/flags.ts); finished entries always.
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
-       FROM time_entries WHERE task_id = ? AND (? = 1 OR user_id = ?)
+       FROM time_entries
+      WHERE task_id = ?1 AND (?2 = 1 OR user_id = ?3)
+        AND (?4 = 1 OR ended_at IS NOT NULL OR user_id = ?3)
       ORDER BY started_at DESC`,
   )
-    .bind(taskId, who.seesActivity ? 1 : 0, who.actorId)
+    .bind(taskId, who.seesActivity ? 1 : 0, who.actorId, teamActivityEnabled(env) ? 1 : 0)
     .all<TimeEntry>();
   return json({ entries: results });
 }

@@ -34,6 +34,8 @@ export interface User {
   terms_pending?: string;
   /** The read-only client link is switched on on this server (CLIENT_LINKS). */
   client_links?: boolean;
+  /** Colleagues' activity (who is tracking now, People in the report) is switched on (TEAM_ACTIVITY). */
+  team_activity?: boolean;
   /** True until this login finishes or skips the welcome steps (POST /api/account/onboarding). */
   onboarding_pending?: boolean;
 }

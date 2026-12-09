@@ -582,6 +582,8 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
 }
 
 function MembersSection() {
+  // Who is tracking now and People in the report (TEAM_ACTIVITY, lib/flags.ts on the server).
+  const activity = useAuth().user?.team_activity === true;
   const { settings, setSettings, error: settingsError } = useSettings();
   const [members, setMembers] = useState<AccountMember[] | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
@@ -705,9 +707,10 @@ function MembersSection() {
         <span>
           <strong>Members can see what colleagues are working on</strong>
           <small>
-            Shows a colleague&apos;s face on the task they are tracking now and each person&apos;s hours in the Timesheet and Report, so
-            two people do not pick up the same task. You always see it; viewers never do. Your members are told
-            about this when they join.
+            {activity
+              ? "Shows a colleague's face on the task they are tracking now and each person's hours in the Timesheet and Report, so two people do not pick up the same task."
+              : "Shows each person's hours in the Timesheet."}{" "}
+            You always see it; viewers never do. Your members are told about this when they join.
           </small>
         </span>
       </label>

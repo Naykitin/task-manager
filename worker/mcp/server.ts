@@ -184,9 +184,10 @@ function promptText(name: string, args: Record<string, string>): string {
 
 // ---- Dispatch --------------------------------------------------------------
 
-function visibleTools(p: ApiPrincipal): Tool[] {
-  // Key scopes narrow by what the key may do; the role narrows by what the person may do.
-  return TOOLS.filter((t) => p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
+function visibleTools(p: ApiPrincipal, env: Env): Tool[] {
+  // Key scopes narrow by what the key may do; the role narrows by what the person may do;
+  // a feature held back by a switch (lib/flags.ts) is not there at all.
+  return TOOLS.filter((t) => (!t.enabled || t.enabled(env)) && p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
 }
 
 export { AUDIT_RETENTION_DAYS } from "../lib/retention.ts";
@@ -273,7 +274,7 @@ async function dispatch(
       return {};
     case "tools/list":
       return {
-        tools: visibleTools(p).map(({ name, title, description, inputSchema, annotations }) => ({
+        tools: visibleTools(p, env).map(({ name, title, description, inputSchema, annotations }) => ({
           name,
           title: title ?? humanize(name),
           description,
@@ -283,14 +284,14 @@ async function dispatch(
         })),
       };
     case "tools/call": {
-      const tool = visibleTools(p).find((t) => t.name === params.name);
+      const tool = visibleTools(p, env).find((t) => t.name === params.name);
       if (!tool) throw new RpcError(-32602, `Unknown tool: ${params.name}`);
       return runTool(tool, params.arguments ?? {}, env, p, ctx);
     }
     case "resources/list":
       return {
         resources: p.scopes.has("read")
-          ? RESOURCES.filter((r) => visibleTools(p).some((t) => t.name === RESOURCE_TOOL[r.uri]))
+          ? RESOURCES.filter((r) => visibleTools(p, env).some((t) => t.name === RESOURCE_TOOL[r.uri]))
           : [],
       };
     case "resources/read": {
@@ -302,7 +303,7 @@ async function dispatch(
         toolName = m[1] === "board" ? "get_board" : "get_task";
         toolArgs = m[1] === "board" ? { board_id: m[2] } : { task_id: m[2] };
       }
-      const tool = visibleTools(p).find((t) => t.name === toolName);
+      const tool = visibleTools(p, env).find((t) => t.name === toolName);
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }

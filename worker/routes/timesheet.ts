@@ -1,4 +1,5 @@
 import type { Env } from "../env.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 import type {
   MoneyAmount,
   TimesheetClientTotal,
@@ -293,7 +294,8 @@ async function computeTimesheet(
        JOIN boards b ON b.id = c.board_id
       WHERE ${vis.sql} AND (? = 1 OR te.user_id = ?) ${BY_LOGIN_WHERE}`,
   )
-    .bind(...vis.binds, who.seesActivity ? 1 : 0, who.actorId, who.accountId, who.accountId)
+    // Colleagues' running timers count only while their activity is switched on (lib/flags.ts).
+    .bind(...vis.binds, who.seesActivity && teamActivityEnabled(env) ? 1 : 0, who.actorId, who.accountId, who.accountId)
     .all<{ started_at: string }>();
   const inProgress = running.results.reduce(
     (sum, r) =>

@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { isTaskLimitViolation, taskLimitError, taskQuota } from "../plan.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
@@ -44,6 +45,8 @@ export interface Tool {
   scope: Scope;
   /** The role-level permission (permissions.ts) the tool needs on top of the key scope. */
   action?: Action;
+  /** A feature switch (lib/flags.ts): while it is off the tool is not listed or callable. */
+  enabled?: (env: Env) => boolean;
   inputSchema: Record<string, unknown>;
   annotations?: Record<string, unknown>;
   handler: (args: Args, ctx: ToolContext) => Promise<unknown>;
@@ -365,6 +368,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_team_timers",
+    enabled: teamActivityEnabled,
     description:
       "Who else in the account is tracking time right now: person, task, board, client and elapsed seconds. Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
     scope: "read",
@@ -389,7 +393,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_report",
     description:
-      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client, per board and per person (only when the account has more than one login), plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
+      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client, per board and per person (when available: more than one login, and only if the account shows colleagues' activity), plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
