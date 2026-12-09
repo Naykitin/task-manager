@@ -1,9 +1,10 @@
+import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { HttpError, json, newId, nowIso, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
@@ -149,12 +150,18 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
 
   const id = newId();
   // account_id is always the OWNER's id: members never nest.
-  await env.DB.batch([
-    env.DB.prepare(
-      "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
-    ...clientLinkStmts(env, id, clientIds),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
+      ...clientLinkStmts(env, id, clientIds),
+    ]);
+  } catch (e) {
+    // The same email added at the same moment: the unique index refused the batch.
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
+    throw e;
+  }
 
   const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });
@@ -222,6 +229,8 @@ export async function updateMember(
 
   // A narrower list must not leave a timer ticking on a board they can no longer see.
   await stopTimersOutsideScope(env, who.accountId, memberId);
+  // Their live socket was opened with the old access: it reconnects and is checked again.
+  await closeActorSockets(env, who.accountId, memberId);
 
   const [member] = await loadMembers(env, who.accountId, memberId);
   return json({ member });
@@ -270,16 +279,18 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     // Race guard: the member may have started a timer after the loop above.
     // Close anything still open INSIDE the batch, before the reassignment, so
     // the owner can never inherit an open entry (a second running timer).
-    // Ends at now, capped at start + the member's auto-stop limit if they set one.
+    // Ends at now, capped at start + the member's auto-stop limit if they set one, and
+    // never more than 7 days after the start (as lib/autostop.ts cappedEnd).
     env.DB.prepare(
       `UPDATE time_entries
-          SET ended_at = CASE
+          SET ended_at = MIN(CASE
                 WHEN COALESCE((SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1), 0) > 0
                  AND strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
                        '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours') < ?2
                 THEN strftime('%Y-%m-%dT%H:%M:%fZ', started_at,
                        '+' || (SELECT auto_stop_hours FROM user_settings WHERE user_id = ?1) || ' hours')
-                ELSE ?2 END
+                ELSE ?2 END,
+              strftime('%Y-%m-%dT%H:%M:%fZ', started_at, '+168 hours'))
         WHERE user_id = ?1 AND ended_at IS NULL`,
     ).bind(memberId, now),
     env.DB.prepare(
@@ -290,15 +301,19 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("UPDATE time_entries SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
     env.DB.prepare("UPDATE pomodoro_done SET user_id = ? WHERE user_id = ?").bind(accountId, memberId),
     env.DB.prepare("UPDATE tasks SET assignee_id = NULL WHERE assignee_id = ?").bind(memberId),
+    env.DB.prepare("UPDATE tasks SET updated_by = NULL WHERE updated_by = ?").bind(memberId),
     env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM api_keys WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),
     env.DB.prepare("INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) VALUES (?, ?)").bind(memberId, now),
     env.DB.prepare("DELETE FROM users WHERE id = ? AND account_id = ?").bind(memberId, accountId),
   ]);
+  // The login is gone: its open live sockets must not keep hearing the account's changes.
+  await closeActorSockets(env, accountId, memberId);
 }

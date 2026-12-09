@@ -1,10 +1,12 @@
 import type { Env } from "../env.ts";
+import { isTaskLimitViolation, taskLimitError, taskQuota } from "../plan.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import type { Action } from "../permissions.ts";
 import { visibleBoards } from "../permissions.ts";
-import { HttpError, newId, requireString } from "../util.ts";
+import { cleanLine, HttpError, newId, requireString } from "../util.ts";
 import * as boards from "../routes/boards.ts";
 import * as checklist from "../routes/checklist.ts";
 import * as clients from "../routes/clients.ts";
@@ -43,6 +45,8 @@ export interface Tool {
   scope: Scope;
   /** The role-level permission (permissions.ts) the tool needs on top of the key scope. */
   action?: Action;
+  /** A feature switch (lib/flags.ts): while it is off the tool is not listed or callable. */
+  enabled?: (env: Env) => boolean;
   inputSchema: Record<string, unknown>;
   annotations?: Record<string, unknown>;
   handler: (args: Args, ctx: ToolContext) => Promise<unknown>;
@@ -90,10 +94,11 @@ async function resolveColumn(
     if (boardId) {
       const byName = await env.DB.prepare(
         `SELECT c.id FROM columns c JOIN boards b ON b.id = c.board_id
-          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) = lower(?)
+          WHERE c.board_id = ? AND ${vis.sql} AND lower(c.name) IN (lower(?), lower(?))
           LIMIT 1`,
       )
-        .bind(boardId, ...vis.binds, ref)
+        // As typed, or cleaned like the names stored since the third audit.
+        .bind(boardId, ...vis.binds, ref, cleanLine(ref))
         .first<{ id: string }>();
       if (byName) return byName.id;
     }
@@ -158,10 +163,13 @@ async function personRef(ctx: ToolContext, ref: unknown): Promise<string | null>
   if (raw.toLowerCase() === "me") return ctx.actorId;
   // Viewers see no people: they get no way to test names or emails either.
   if (ctx.who.role === "viewer") throw new HttpError(403, "You do not have permission to do this");
+  // Viewers are people only to the owner (as in list_people): to a member a viewer's
+  // email answers exactly like an unknown one.
   const { results } = await ctx.env.DB.prepare(
-    "SELECT id, email, display_name FROM users WHERE id = ?1 OR account_id = ?1",
+    `SELECT id, email, display_name FROM users
+      WHERE (id = ?1 OR account_id = ?1) AND (?2 = 1 OR account_id IS NULL OR COALESCE(role, 'viewer') <> 'viewer')`,
   )
-    .bind(ctx.who.accountId)
+    .bind(ctx.who.accountId, ctx.who.role === "owner" ? 1 : 0)
     .all<{ id: string; email: string; display_name: string | null }>();
   // An email always wins; a name counts only when no email matches.
   const byEmail = results.find((u) => u.email.toLowerCase() === raw.toLowerCase());
@@ -359,6 +367,18 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "get_team_timers",
+    enabled: teamActivityEnabled,
+    description:
+      "Who else in the account is tracking time right now: person, task, board, client and elapsed seconds. Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
+    scope: "read",
+    annotations: { readOnlyHint: true },
+    inputSchema: { type: "object", properties: {} },
+    async handler(_a, { who, env }) {
+      return { running: await timer.findTeamTimers(env, who) };
+    },
+  },
+  {
     name: "get_pomodoro",
     description:
       "Current Pomodoro session (phase, status, remaining time, completed focus intervals) and the user's Pomodoro settings. session is null when none is active.",
@@ -373,7 +393,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_report",
     description:
-      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client and per board, plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
+      "Report over a date range: total and billable time, money earned per currency (amount_minor = cents), per client, per board and per person (when available: more than one login, and only if the account shows colleagues' activity), plus every budget (hours or money, for all time or this month) with how much is used: ratio 0.8 or more = nearly spent, 1 = used up. Use it to answer 'how much did I earn on Acme in November' or 'how much budget is left'. Defaults to the current month.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
@@ -644,9 +664,10 @@ export const TOOLS: Tool[] = [
       const now = new Date().toISOString();
       const stmts: D1PreparedStatement[] = [];
       const created: any[] = [];
+      const quota = taskQuota(ctx.who, (a.tasks as Args[]).length);
 
       for (const t of a.tasks as Args[]) {
-        const title = requireString(t.title, "title", { max: 500 });
+        const title = requireString(t.title, "title", { max: 500 , line: true });
         const description =
           typeof t.description === "string" && t.description.trim()
             ? t.description.trim()
@@ -663,6 +684,7 @@ export const TOOLS: Tool[] = [
             position: pos,
             source: "manual",
             originVoiceNoteId: null,
+            quota: stmts.length === 0 ? quota : undefined,
           }),
         );
 
@@ -683,14 +705,19 @@ export const TOOLS: Tool[] = [
         });
       }
 
-      await ctx.env.DB.batch(stmts);
+      try {
+        await ctx.env.DB.batch(stmts);
+      } catch (e) {
+        if (isTaskLimitViolation(e)) throw taskLimitError(ctx.who);
+        throw e;
+      }
       return { created: created.length, tasks: created };
     },
   },
   {
     name: "update_task",
     description:
-      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description.",
+      "Change a task's title, description (Markdown) and/or assignee. Pass an empty description to clear it, an empty assignee to unassign. Sub-tasks go in steps (add_checklist_items), not in the description. To avoid overwriting a person's edit made after you read the task, pass base_title / base_description (the values you read): if someone changed that field since, the call fails and you should get_task again.",
     scope: "write",
     action: "content:write",
     inputSchema: {
@@ -700,6 +727,8 @@ export const TOOLS: Tool[] = [
         title: str("New title"),
         description: str("New description"),
         assignee: ASSIGNEE,
+        base_title: str("Optional: the title as you read it (detects a newer edit by someone else)"),
+        base_description: str("Optional: the description as you read it (detects a newer edit by someone else)"),
       },
       required: ["task_id"],
     },
@@ -708,6 +737,10 @@ export const TOOLS: Tool[] = [
       const body: Args = {};
       if (a.title !== undefined) body.title = a.title;
       if (a.description !== undefined) body.description = a.description;
+      const base: Args = {};
+      if (a.base_title !== undefined) base.title = a.base_title;
+      if (a.base_description !== undefined) base.description = a.base_description;
+      if (Object.keys(base).length > 0) body.base = base;
       if (a.assignee !== undefined) body.assignee_id = await personRef(ctx, a.assignee);
       return unwrap(
         await tasks.updateTask(

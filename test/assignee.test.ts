@@ -71,7 +71,11 @@ describe("assigning", () => {
     const byId = new Map(r.people.map((p: { id: string; role: string; assignable: boolean }) => [p.id, p]));
     expect(byId.get(A.owner.id)).toMatchObject({ role: "owner", assignable: true });
     expect(byId.get(member.id)).toMatchObject({ role: "member", assignable: true });
-    expect(byId.get(viewer.id)).toMatchObject({ role: "viewer", assignable: false });
+    // Viewers (often the owner's clients) are listed to the owner only.
+    expect(byId.has(viewer.id)).toBe(false);
+    const owners = await ok(`/api/account/people?board_id=${A.boardId}`, { as: A.owner });
+    const viewerRow = owners.people.find((p: { id: string }) => p.id === viewer.id);
+    expect(viewerRow).toMatchObject({ role: "viewer", assignable: false });
   });
 
   it("a viewer sees no people and no assignees", async () => {

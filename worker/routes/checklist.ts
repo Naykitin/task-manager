@@ -4,6 +4,7 @@ import type { ChecklistItem } from "../../shared/types.ts";
 import { assertChecklistItemVisible, assertTaskVisible } from "../db.ts";
 import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
 
 export const MAX_ITEMS_PER_TASK = 100;
 export const MAX_TEXT = 500;
@@ -33,7 +34,7 @@ export async function addItems(
   requireCan(who, "content:write");
   await assertTaskVisible(env, who, taskId);
   if (texts.length === 0) throw new HttpError(400, "Provide at least one item");
-  const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT }));
+  const clean = texts.map((t) => requireString(t, "text", { max: MAX_TEXT , line: true }));
 
   const cur = await env.DB.prepare(
     "SELECT COUNT(*) AS n, COALESCE(MAX(position), -1) AS maxpos FROM task_checklist_items WHERE task_id = ?",
@@ -46,14 +47,25 @@ export async function addItems(
 
   let pos = (cur?.maxpos ?? -1) + 1;
   const created: ChecklistItem[] = [];
-  const stmts = clean.map((text) => {
+  // The cap is checked again inside the insert, so parallel requests cannot pass it
+  // together: the first row goes in only if all n fit, and every later row only if the
+  // first went in. The batch is one transaction, so all rows are stored or none.
+  const n = clean.length;
+  const stmts = clean.map((text, k) => {
     const item: ChecklistItem = { id: newId(), task_id: taskId, text, done: false, position: pos++ };
     created.push(item);
-    return env.DB.prepare(
-      "INSERT INTO task_checklist_items (id, task_id, text, done, position) VALUES (?, ?, ?, 0, ?)",
-    ).bind(item.id, taskId, text, item.position);
+    return k === 0
+      ? env.DB.prepare(
+          `INSERT INTO task_checklist_items (id, task_id, text, done, position)
+           SELECT ?, ?, ?, 0, ? WHERE (SELECT COUNT(*) FROM task_checklist_items WHERE task_id = ?) <= ?`,
+        ).bind(item.id, taskId, text, item.position, taskId, MAX_ITEMS_PER_TASK - n)
+      : env.DB.prepare(
+          `INSERT INTO task_checklist_items (id, task_id, text, done, position)
+           SELECT ?, ?, ?, 0, ? WHERE EXISTS (SELECT 1 FROM task_checklist_items WHERE id = ?)`,
+        ).bind(item.id, taskId, text, item.position, created[0].id);
   });
-  await env.DB.batch(stmts);
+  const results = await env.DB.batch(stmts);
+  if (!results[0].meta.changes) throw new HttpError(400, `A task can have at most ${MAX_ITEMS_PER_TASK} steps`);
   return created;
 }
 
@@ -79,27 +91,31 @@ export async function updateItem(
 ): Promise<Response> {
   requireCan(who, "content:write");
   await assertChecklistItemVisible(env, who, itemId);
-  const body = await readJson<{ text?: unknown; done?: unknown }>(req);
-  const sets: string[] = [];
-  const binds: unknown[] = [];
+  const body = await readJson<{ text?: unknown; done?: unknown; base?: unknown; force?: boolean }>(req);
+  // Renaming starts from the current text: `base.text` catches a colleague's rename made
+  // meanwhile (lib/editConflict.ts). Ticking a step is an action: the last click wins.
+  const base = baseOf(body);
+  const writes: FieldWrite[] = [];
   if (body.text !== undefined) {
-    sets.push("text = ?");
-    binds.push(requireString(body.text, "text", { max: MAX_TEXT }));
+    writes.push({
+      field: "text",
+      cols: ["text"],
+      values: [requireString(body.text, "text", { max: MAX_TEXT , line: true })],
+      base: base && typeof base.text === "string" ? [base.text.trim()] : undefined,
+    });
   }
   if (body.done !== undefined) {
     if (typeof body.done !== "boolean") throw new HttpError(400, "done must be true or false");
-    sets.push("done = ?");
-    binds.push(body.done ? 1 : 0);
+    writes.push({ field: "done", cols: ["done"], values: [body.done ? 1 : 0] });
   }
-  if (sets.length === 0) throw new HttpError(400, "Nothing to update");
-  binds.push(itemId);
-  await env.DB.prepare(`UPDATE task_checklist_items SET ${sets.join(", ")} WHERE id = ?`)
-    .bind(...binds)
-    .run();
+  if (writes.length === 0) throw new HttpError(400, "Nothing to update");
+  const r = await casUpdate(env, { table: "task_checklist_items", id: itemId, writes, force: body.force === true });
   const row = await env.DB.prepare(`SELECT ${COLS} FROM task_checklist_items WHERE id = ?`)
     .bind(itemId)
     .first<Omit<ChecklistItem, "done"> & { done: number }>();
-  return json({ item: toItem(row!) });
+  if (!row) throw new HttpError(404, "Item not found"); // deleted meanwhile
+  if (!r.ok) return json(conflictBody(r.conflicts, { item: toItem(row) }), { status: 409 });
+  return json({ item: toItem(row) });
 }
 
 /** DELETE /api/checklist/:id */

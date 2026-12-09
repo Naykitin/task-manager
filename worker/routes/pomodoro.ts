@@ -5,6 +5,7 @@ import { requireCan } from "../permissions.ts";
 import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
 import { getPomodoroSettings } from "./settings.ts";
 import { openEntry } from "./timer.ts";
+import { cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { boardInScope } from "../lib/scope.ts";
 import type { Identity } from "../auth.ts";
 
@@ -58,7 +59,8 @@ async function closeFocusEntry(env: Env, userId: string, taskId: string, at: str
     .first<{ id: string; started_at: string }>();
   if (!r) return;
   const startMs = Date.parse(r.started_at);
-  const endMs = Math.max(Date.parse(at), startMs);
+  // Capped like every stop (auto-stop limit, and never more than 7 days).
+  const endMs = Math.max(Date.parse(cappedEnd(r.started_at, at, await getAutoStopHours(env, userId))), startMs);
   await env.DB.prepare(
     "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
   )
@@ -86,7 +88,7 @@ async function loadRow(env: Env, userId: string): Promise<LoadedRow | null> {
   }
   // The person was narrowed (or the board moved to another client) since the
   // session started: it must not show, or auto-start a timer on, a hidden task.
-  if (row.board_id && !(await boardInScope(env, userId, row.board_id))) {
+  if (row.board_id && !(await boardInScope(env, userId, row.board_id, { track: true }))) {
     await deleteRow(env, userId);
     return null;
   }
@@ -133,10 +135,13 @@ async function advance(env: Env, row: LoadedRow, cfg: PomodoroSettings): Promise
     let next: PomodoroPhase;
     if (row.phase === "focus") {
       await closeFocusEntry(env, row.user_id, row.task_id, row.phase_ends_at);
+      // Two reads at once both settle the same ended focus: count it once.
       await env.DB.prepare(
-        "INSERT INTO pomodoro_done (id, user_id, task_id, completed_at) VALUES (?, ?, ?, ?)",
+        `INSERT INTO pomodoro_done (id, user_id, task_id, completed_at)
+         SELECT ?, ?, ?, ? WHERE NOT EXISTS
+           (SELECT 1 FROM pomodoro_done WHERE user_id = ? AND task_id = ? AND completed_at = ?)`,
       )
-        .bind(newId(), row.user_id, row.task_id, row.phase_ends_at)
+        .bind(newId(), row.user_id, row.task_id, row.phase_ends_at, row.user_id, row.task_id, row.phase_ends_at)
         .run();
       row.cycle += 1;
       next = row.cycle % cfg.long_every === 0 ? "long_break" : "short_break";

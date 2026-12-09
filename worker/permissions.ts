@@ -23,6 +23,7 @@ export type Action =
   | "board:delete"
   | "board:private" // make a board private (owner only) or shared again
   | "client:manage" // create/edit/archive/delete clients, change rates
+  | "client:share" // the read-only client link (owner only: it shows the account's work outside)
   | "budget:manage" // set budgets on clients and boards (money: owner only)
   | "time:track" // own timer, Pomodoro, manual entries, CSV import
   | "time:edit_any" // edit/delete other people's time entries
@@ -36,6 +37,7 @@ const ALLOWED: Record<Role, ReadonlySet<Action>> = {
     "board:delete",
     "board:private",
     "client:manage",
+    "client:share",
     "budget:manage",
     "time:track",
     "time:edit_any",
@@ -51,6 +53,16 @@ export function can(who: Identity, action: Action): boolean {
   // a login limited to some clients would read everyone's notes.
   if (action === "voice" && isNarrowed(who)) return false;
   return ALLOWED[who.role].has(action);
+}
+
+/**
+ * A member while the owner hides colleagues' activity: hour figures (timesheet, report,
+ * task totals) count only their own time, so totals minus their own hours cannot reveal
+ * a colleague's. Viewers keep the account's figures (that is what they are shown);
+ * budgets stay account-wide (spending against a budget is the team's).
+ */
+export function ownHoursOnly(who: Identity): boolean {
+  return who.role === "member" && !who.seesActivity;
 }
 
 /** Throws 403 unless the caller may perform `action`. */

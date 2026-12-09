@@ -1,5 +1,5 @@
 import type { Env } from "../env.ts";
-import { decryptSecret, encryptSecret, encryptionAvailable } from "../lib/secretbox.ts";
+import { encryptSecret, encryptionAvailable, openSecret } from "../lib/secretbox.ts";
 import type { PomodoroSettings } from "../../shared/types.ts";
 import { HttpError, json, readJson } from "../util.ts";
 import type { Identity } from "../auth.ts";
@@ -14,6 +14,7 @@ import { can, requireCan } from "../permissions.ts";
 interface SettingsRow {
   voice_enabled: number;
   members_see_money: number;
+  members_see_activity: number;
   auto_stop_hours: number;
   anthropic_key_enc: string | null;
   anthropic_key_last4: string | null;
@@ -42,7 +43,7 @@ const POMO_RANGES: Record<string, [number, number]> = {
 
 async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
   const row = await env.DB.prepare(
-    `SELECT voice_enabled, members_see_money, auto_stop_hours, anthropic_key_enc, anthropic_key_last4,
+    `SELECT voice_enabled, members_see_money, members_see_activity, auto_stop_hours, anthropic_key_enc, anthropic_key_last4,
             pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start
        FROM user_settings WHERE user_id = ?`,
   )
@@ -52,6 +53,7 @@ async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
     row ?? {
       voice_enabled: 0,
       members_see_money: 0,
+      members_see_activity: 1,
       auto_stop_hours: 0,
       anthropic_key_enc: null,
       anthropic_key_last4: null,
@@ -89,8 +91,22 @@ export async function resolveAnthropicKey(
 ): Promise<{ key: string; source: "user" } | null> {
   const row = await loadRow(env, userId);
   if (!row.anthropic_key_enc) return null;
-  const key = await decryptSecret(env, userId, row.anthropic_key_enc);
-  return key ? { key, source: "user" } : null;
+  const opened = await openSecret(env, userId, row.anthropic_key_enc);
+  if (!opened) return null;
+  if (opened.needsReencrypt) {
+    // Made with the previous key (a rotation is under way): store it with the current one,
+    // only if the row still holds what was just read. Best effort: the key opened, so the
+    // feature works even if this write fails (or the current secret is missing).
+    try {
+      const fresh = await encryptSecret(env, userId, opened.plain);
+      await env.DB.prepare("UPDATE user_settings SET anthropic_key_enc = ? WHERE user_id = ? AND anthropic_key_enc = ?")
+        .bind(fresh, userId, row.anthropic_key_enc)
+        .run();
+    } catch (e) {
+      console.error("re-encrypting a saved key failed:", e instanceof Error ? e.message : e);
+    }
+  }
+  return { key: opened.plain, source: "user" };
 }
 
 /** Upserts one or more columns of the user's settings row. */
@@ -115,7 +131,9 @@ async function view(env: Env, who: Identity) {
     // Voice Inbox is not available to viewers, whatever the account setting.
     voice_enabled: can(who, "voice") && shared.voice_enabled === 1,
     // Only the owner sees (and changes) the switch.
-    ...(isOwner ? { members_see_money: shared.members_see_money === 1 } : {}),
+    ...(isOwner
+      ? { members_see_money: shared.members_see_money === 1, members_see_activity: shared.members_see_activity === 1 }
+      : {}),
     auto_stop_hours: mine.auto_stop_hours,
     pomodoro: pomodoroView(mine),
     anthropic: {
@@ -138,6 +156,7 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
   const body = await readJson<{
     voice_enabled?: unknown;
     members_see_money?: unknown;
+    members_see_activity?: unknown;
     auto_stop_hours?: unknown;
     pomodoro?: Record<string, unknown>;
   }>(req);
@@ -159,6 +178,13 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
       throw new HttpError(400, "members_see_money must be true or false");
     }
     shared.members_see_money = body.members_see_money ? 1 : 0;
+  }
+  if (body.members_see_activity !== undefined) {
+    requireCan(who, "account:manage");
+    if (typeof body.members_see_activity !== "boolean") {
+      throw new HttpError(400, "members_see_activity must be true or false");
+    }
+    shared.members_see_activity = body.members_see_activity ? 1 : 0;
   }
   if (body.auto_stop_hours !== undefined) {
     const h = body.auto_stop_hours;

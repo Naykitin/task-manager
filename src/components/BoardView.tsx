@@ -19,11 +19,12 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
-import { api, ApiError } from "../api.ts";
+import { api, ApiError, editConflictOf } from "../api.ts";
 import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
 import { PRO_NOTE } from "./ProGate.tsx";
 import { useFeatures } from "../features.ts";
 import { PeopleProvider, type PeopleValue } from "../people.tsx";
+import { PresenceProvider } from "../presence.tsx";
 import { useAuth } from "../auth.tsx";
 import type { Person } from "../../shared/types.ts";
 import { useLive } from "../live.ts";
@@ -33,7 +34,7 @@ import { clientGroupLabel, formatDuration, formatMoney } from "../format.ts";
 import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { InputModal } from "./InputModal.tsx";
-import { TaskModal } from "./TaskModal.tsx";
+import { TaskModal, type TaskFormValues } from "./TaskModal.tsx";
 import { TimeLogModal } from "./TimeLogModal.tsx";
 import { VoiceInbox } from "./VoiceInbox.tsx";
 import { TaskCardContent } from "./TaskCard.tsx";
@@ -111,6 +112,10 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [clientPicker, setClientPicker] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<BudgetDraft | null>(null);
+  // The budget the dialog started from (edit conflict check) and the notice when it
+  // was changed meanwhile.
+  const [budgetBase, setBudgetBase] = useState<Board["budget"]>(null);
+  const [budgetConflict, setBudgetConflict] = useState<string | null>(null);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
   useEffect(() => {
@@ -143,15 +148,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     columnsRef.current = next;
     setColumnsState(next);
   }, []);
-
-  // Live ticker only runs while some task has a running timer.
-  const hasRunning = columns.some((c) => c.tasks.some((t) => t.running_entry));
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!hasRunning) return;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [hasRunning]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -241,7 +237,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
       // transient network error: the next change or focus will retry
     }
   }, [loadBoard, setColumns]);
-  useLive(syncFromServer);
+  useLive(syncFromServer, ["board", "time"]); // cards, running timers, totals
 
   // People of the account, for assignees: only while team features are on.
   const loadPeople = useCallback(async () => {
@@ -258,7 +254,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   useEffect(() => {
     void loadPeople();
   }, [loadPeople, user?.team_size]);
-  useLive(loadPeople);
+  useLive(loadPeople, ["account"]);
 
   const peopleValue: PeopleValue = useMemo(
     () => ({
@@ -390,7 +386,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     });
 
   // ---- Task CRUD ----
-  async function submitTask(values: { title: string; description: string; steps: string[]; assignee_id?: string | null }) {
+  async function submitTask(values: TaskFormValues) {
     if (!modal) return;
     if (modal.mode === "create") {
       const { task } = await api.createTask(modal.columnId, values.title, values.description, values.assignee_id);
@@ -400,6 +396,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         title: values.title,
         description: values.description,
         ...(values.assignee_id !== undefined ? { assignee_id: values.assignee_id } : {}),
+        ...(values.base ? { base: values.base } : {}),
+        ...(values.force ? { force: true } : {}),
       });
     }
     setModal(null);
@@ -523,15 +521,26 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const onRenameBoard = () => {
     const board = boards.find((b) => b.id === currentBoardId);
     if (!board) return;
+    let baseName = board.name;
     setInputModal({
       title: "Rename board",
       label: "Board name",
       submitLabel: "Save",
       initial: board.name,
       onSubmit: async (name) => {
-        if (name === board.name) return;
-        const { board: updated } = await api.updateBoard(board.id, { name });
-        setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+        if (name === baseName) return;
+        try {
+          const { board: updated } = await api.updateBoard(board.id, { name, base: { name: baseName } });
+          setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
+        } catch (e) {
+          const conflict = editConflictOf(e);
+          if (!conflict?.board) throw e;
+          // Renamed meanwhile: the next Save replaces that name, Cancel keeps it.
+          const now = conflict.board;
+          baseName = now.name;
+          setBoards((bs) => bs.map((b) => (b.id === now.id ? now : b)));
+          throw new Error(`Someone renamed this board to "${now.name}" meanwhile. Save again to use your name, or Cancel to keep theirs.`);
+        }
       },
     });
   };
@@ -769,6 +778,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
   return (
     <PeopleProvider value={peopleValue}>
+    <PresenceProvider enabled={features.team && user?.team_activity === true}>
     <div className="board-wrap">
       <div className="board-head">
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
@@ -819,6 +829,12 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 header={
                   <div className="menu-note">
                     Total tracked on this board: <strong>{formatDuration(boardTotal)}</strong>
+                    {!perms.canManageClients && currentClient && (
+                      <>
+                        <br />
+                        Client: <strong>{currentClient.name}</strong>
+                      </>
+                    )}
                   </div>
                 }
                 items={[
@@ -827,10 +843,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                     onSelect: onAddBoard,
                   },
                   { label: "Rename board", onSelect: onRenameBoard },
-                  {
-                    label: `Client: ${currentClient?.name ?? "none"}`,
-                    onSelect: () => setClientPicker(true),
-                  },
+                  // Only the owner moves a board to another client (its hours and its
+                  // client's viewers go with it).
+                  ...(perms.canManageClients
+                    ? [{ label: `Client: ${currentClient?.name ?? "none"}`, onSelect: () => setClientPicker(true) }]
+                    : []),
                   ...(isOwner
                     ? [
                         {
@@ -841,7 +858,9 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                             : "Set a budget",
                           onSelect: () =>
                             perms.hasPro
-                              ? setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency))
+                              ? (setBudgetBase(currentBoard.budget ?? null),
+                                setBudgetConflict(null),
+                                setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency)))
                               : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
                         },
                         // Private only means something with other people around; an already
@@ -904,7 +923,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 key={column.id}
                 column={column}
                 mascot={i === 0 && boardEmpty}
-                nowMs={nowMs}
                 busy={busy}
                 onAddTask={(columnId) => setModal({ mode: "create", columnId })}
                 onRenameColumn={onRenameColumn}
@@ -933,7 +951,6 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
               <SwingOverlay>
                 <TaskCardContent
                   task={activeTask}
-                  nowMs={nowMs}
                   busy
                   handle={
                     <span className="drag-handle">⠿</span>
@@ -997,6 +1014,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
             Report shows how much of it is used; at 80% it turns amber.
           </p>
           <BudgetFields value={budgetDraft} currency={currentClient?.currency} onChange={setBudgetDraft} />
+          {budgetConflict && (
+            <div className="edit-conflict" role="alert">
+              <p>{budgetConflict}</p>
+            </div>
+          )}
           <div className="modal-actions">
             <button type="button" className="btn ghost" onClick={() => setBudgetDraft(null)}>
               Cancel
@@ -1008,10 +1030,24 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
               onClick={async () => {
                 const budget = budgetOf(budgetDraft, currentClient?.currency) ?? null;
                 try {
-                  const { board: updated } = await api.updateBoard(currentBoard.id, { budget });
+                  const { board: updated } = await api.updateBoard(currentBoard.id, {
+                    budget,
+                    base: { budget: budgetBase ?? null },
+                  });
                   setBoards((bs) => bs.map((b) => (b.id === updated.id ? updated : b)));
                   setBudgetDraft(null);
                 } catch (e) {
+                  const conflict = editConflictOf(e);
+                  if (conflict?.board) {
+                    // Changed meanwhile: show it; saving again replaces it, Cancel keeps it.
+                    const now = conflict.board;
+                    setBoards((bs) => bs.map((b) => (b.id === now.id ? now : b)));
+                    setBudgetBase(now.budget ?? null);
+                    setBudgetConflict(
+                      "Someone changed this board's budget while you were editing it. Save again to replace it with yours, or Cancel to keep theirs.",
+                    );
+                    return;
+                  }
                   setError(e instanceof Error ? e.message : "Failed to save the budget");
                   setBudgetDraft(null);
                 }
@@ -1056,6 +1092,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         />
       )}
     </div>
+    </PresenceProvider>
     </PeopleProvider>
   );
 }

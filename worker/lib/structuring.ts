@@ -61,6 +61,10 @@ Answer with JSON only, no preamble and no markdown fence:
  * so the model always sees the full set of valid suggested_column values,
  * not just columns that already happen to contain a task.
  */
+/** Per-task description and whole-snapshot caps (characters): the owner's key pays for it. */
+const PROMPT_DESC_CHARS = 300;
+const PROMPT_SNAPSHOT_CHARS = 60_000;
+
 export function formatSnapshotForPrompt(snapshot: ProjectSnapshot): string {
   const lines: string[] = [];
   for (const board of snapshot.boards) {
@@ -71,7 +75,8 @@ export function formatSnapshotForPrompt(snapshot: ProjectSnapshot): string {
       }
       lines.push(`${board.name} / ${column.name}:`);
       for (const task of column.tasks) {
-        const desc = task.description ? ` — ${task.description}` : "";
+        const d = task.description?.replace(/\s+/g, " ").trim() ?? "";
+        const desc = d ? ` — ${d.length > PROMPT_DESC_CHARS ? `${d.slice(0, PROMPT_DESC_CHARS)}…` : d}` : "";
         lines.push(`  - [${task.id}] ${task.title}${desc}`);
       }
     }
@@ -82,7 +87,9 @@ export function formatSnapshotForPrompt(snapshot: ProjectSnapshot): string {
       lines.push(`- [${link.from_task_id}] ${link.relation_type} [${link.to_task_id}]`);
     }
   }
-  return lines.length > 0 ? lines.join("\n") : "(no existing boards/tasks yet)";
+  if (lines.length === 0) return "(no existing boards/tasks yet)";
+  const text = lines.join("\n");
+  return text.length > PROMPT_SNAPSHOT_CHARS ? `${text.slice(0, PROMPT_SNAPSHOT_CHARS)}\n… (board truncated)` : text;
 }
 
 /**

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { Client } from "../../shared/types.ts";
-import { api } from "../api.ts";
+import { api, editConflictOf, type EditConflict } from "../api.ts";
 import { useLive } from "../live.ts";
 import { formatMoney, minorToInput, parseMoneyToMinor } from "../format.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { FREE_CLIENT_LIMIT, usePerms } from "../permissions.ts";
 import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
+import { ClientLinkModal } from "./ClientLinkModal.tsx";
+import { useAuth } from "../auth.tsx";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "RUB", "UAH", "KZT", "BYN", "PLN", "CZK", "CHF", "CAD", "AUD", "TRY", "AED", "CNY", "JPY"];
 const PALETTE = ["#6366f1", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#a855f7", "#ec4899", "#84cc16"];
@@ -19,6 +21,25 @@ interface Draft {
   color: string;
   budget: BudgetDraft;
 }
+
+/** What the edit form started from: sent as `base` so a change made meanwhile is caught. */
+const formBase = (c: Client) => ({
+  name: c.name,
+  color: c.color,
+  is_personal: c.is_personal,
+  rate_minor: c.rate_minor,
+  currency: c.currency,
+  budget: c.budget ?? null,
+});
+
+const FIELD_LABEL: Record<string, string> = {
+  name: "name",
+  color: "color",
+  is_personal: "own project",
+  rate_minor: "rate",
+  currency: "currency",
+  budget: "budget",
+};
 
 const emptyDraft = (): Draft => ({
   name: "",
@@ -176,13 +197,20 @@ function ClientForm({
 }
 
 export function Clients() {
-  const { canManageClients, canSeeMoney, hasPro } = usePerms();
+  const { canManageClients, canSeeMoney, hasPro, isOwner } = usePerms();
+  const { user } = useAuth();
+  // The read-only client link: owner, switched on on this server. Without Pro the
+  // window only lets the owner revoke a link made earlier.
+  const canShare = isOwner && user?.client_links === true;
+  const [linkFor, setLinkFor] = useState<Client | null>(null);
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editId, setEditId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(emptyDraft);
+  const [editBase, setEditBase] = useState<Client | null>(null);
+  const [editConflict, setEditConflict] = useState<EditConflict | null>(null);
   const [toDelete, setToDelete] = useState<Client | null>(null);
 
   const load = useCallback(async () => {
@@ -193,7 +221,7 @@ export function Clients() {
     }
   }, []);
   useEffect(() => void load(), [load]);
-  useLive(() => void load());
+  useLive(() => void load(), ["account"]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -221,7 +249,32 @@ export function Clients() {
     };
   }
 
+  /** Saves the edit form; a change made meanwhile to the same field shows the choice. */
+  async function saveEdit(c: Client, force: boolean) {
+    setBusy(true);
+    setError(null);
+    setEditConflict(null);
+    try {
+      await api.updateClient(c.id, {
+        ...toBody(editDraft),
+        budget: budgetOf(editDraft.budget, editDraft.currency.trim().toUpperCase()) ?? null,
+        base: formBase(editBase ?? c),
+        ...(force ? { force: true } : {}),
+      });
+      await load();
+      setEditId(null);
+    } catch (e) {
+      const conflict = editConflictOf(e);
+      if (conflict) setEditConflict(conflict);
+      else setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function startEdit(c: Client) {
+    setEditBase(c);
+    setEditConflict(null);
     setEditId(c.id);
     setEditDraft({
       name: c.name,
@@ -260,17 +313,34 @@ export function Clients() {
                   submitLabel="Save"
                   withBudget
                   onCancel={() => setEditId(null)}
-                  onSubmit={() =>
-                    void run(() =>
-                      api.updateClient(c.id, {
-                        ...toBody(editDraft),
-                        budget: budgetOf(editDraft.budget, editDraft.currency.trim().toUpperCase()) ?? null,
-                      }),
-                    ).then(
-                      (ok) => ok && setEditId(null),
-                    )
-                  }
+                  onSubmit={() => void saveEdit(c, false)}
                 />
+                {editConflict && (
+                  <div className="edit-conflict" role="alert">
+                    <p>
+                      {editConflict.fields.length > 0
+                        ? `This client was changed elsewhere while you were editing it (${editConflict.fields
+                            .map((f) => FIELD_LABEL[f] ?? f)
+                            .join(", ")}). Saving now would overwrite that change.`
+                        : "This client is being changed elsewhere. Try again."}
+                    </p>
+                    <div className="edit-conflict-actions">
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        disabled={busy}
+                        onClick={() => (editConflict.client ? startEdit(editConflict.client) : setEditConflict(null))}
+                      >
+                        Load the latest version
+                      </button>
+                      {editConflict.fields.length > 0 && (
+                        <button type="button" className="btn sm" disabled={busy} onClick={() => void saveEdit(c, true)}>
+                          Save mine anyway
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </li>
             ) : (
               <li key={c.id} className={c.archived_at ? "client-item archived" : "client-item"}>
@@ -296,6 +366,11 @@ export function Clients() {
                   <button className="btn ghost sm" onClick={() => startEdit(c)}>
                     Edit
                   </button>
+                  {canShare && (
+                    <button className="btn ghost sm" onClick={() => setLinkFor(c)}>
+                      Client link
+                    </button>
+                  )}
                   <button
                     className="btn ghost sm"
                     disabled={busy}
@@ -334,6 +409,7 @@ export function Clients() {
       </div>
       )}
 
+      {linkFor && <ClientLinkModal client={linkFor} hasPro={hasPro} onClose={() => setLinkFor(null)} />}
       {toDelete && (
         <ConfirmModal
           title="Delete client"

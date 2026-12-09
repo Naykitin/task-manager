@@ -280,6 +280,23 @@ shows through a client's budget. MCP: `get_report`, and `budget` on
 `update_client` / `update_board`; the `plan_my_day` prompt mentions budgets at
 80% or more.
 
+**Features held back from production** (`worker/lib/flags.ts`, until their legal
+review): `CLIENT_LINKS=1` (the client link below) and `TEAM_ACTIVITY=1` (who is
+tracking now: `GET /api/timer/team`, MCP `get_team_timers`, the marker on task cards;
+and People in the report). Staging and the tests set both; production sets neither.
+
+**Client link (Pro, owner only; off unless `CLIENT_LINKS=1`).** Settings → Clients
+→ Client link makes a read-only page for one client at `/share#<token>`
+(`share.html`, its own small bundle): the client's boards that are not private,
+their tasks, steps and finished hours, this month and in total, and the client's
+budget. Amounts (and a money budget), assignees' display names and task
+descriptions are off unless ticked for the link. `GET/PUT/DELETE
+/api/clients/:id/link`, `POST /api/clients/:id/link/rotate`; the page posts the
+token to `POST /api/share` (no sign-in, no cookie). Only a SHA-256 of the token is
+looked up; an encrypted copy (`SETTINGS_ENCRYPTION_KEY`) lets the owner copy it
+again. Revoked, expired, a deleted client or an account without Pro all answer the
+same 404. Migration `0028_client_links.sql`. Not over MCP.
+
 **Known limitation:** the owner cannot reset a member's password (the member
 changes it themselves, or the owner removes and re-adds them).
 
@@ -403,10 +420,26 @@ npm run db:remote         # wrangler d1 execute task-manager-db-eu --remote --fi
 # d) Set production secrets (do NOT commit these)
 npx wrangler secret put JWT_SECRET      # paste a long random string
 npx wrangler secret put SETTINGS_ENCRYPTION_KEY  # lets owners save their own Anthropic key (Voice Inbox)
+npx wrangler secret put BACKUP_ENCRYPTION_KEY    # encrypts the daily backups; e.g. `openssl rand -base64 48`,
+                                                 # a value of its own; keep a copy in a password manager
+                                                 # (lost key = unreadable backups; no key = no backups)
 
 # e) Build + deploy
 npm run deploy            # vite build && wrangler deploy
 ```
+
+**Rotating `SETTINGS_ENCRYPTION_KEY`** (e.g. after a suspected leak). Saved
+Anthropic keys name the secret they were encrypted with, so keep the old one
+during the switch:
+
+```bash
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY_PREVIOUS  # paste the CURRENT value
+npx wrangler secret put SETTINGS_ENCRYPTION_KEY           # paste a NEW long random string
+```
+
+Each saved key moves to the new secret the next time it is used. After a few
+weeks, `npx wrangler secret delete SETTINGS_ENCRYPTION_KEY_PREVIOUS`; keys not
+used by then stop opening and their owners paste them again in Settings.
 
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
 Open it, register an account, and you're in. Registration is open to anyone with the URL.
@@ -422,6 +455,7 @@ through Vite mode `staging` (`.env.staging`). Use test data only.
 # once: secrets of its own (never reuse the production values)
 npx wrangler secret put JWT_SECRET --env staging
 npx wrangler secret put SETTINGS_ENCRYPTION_KEY --env staging
+npx wrangler secret put BACKUP_ENCRYPTION_KEY --env staging
 
 # every time: schema first, then code
 npm run db:staging:migrate
@@ -505,8 +539,11 @@ code (an owner's whole account, or one member/viewer login), recorded as SQL;
 **Plans.** An account is on Free unless it has an active row in `plan_grants`
 (written only by `grant`; a payment provider will add its own table later).
 Free: one board and one client (with its rate), no members, reports, budgets
-or task links; AI assistants work with the same limits. What each plan allows is in `worker/plan.ts`; losing a
-plan never deletes data. Needs Node 24+.
+or task links; AI assistants work with the same limits. Storage caps per account
+on every plan (`TASK_LIMIT`, `VOICE_NOTE_LIMIT`): 2,000 tasks and 200 voice notes on
+Free, 50,000 and 5,000 on Pro/Team, so one account cannot fill the shared database.
+What each plan allows is in `worker/plan.ts`; losing a plan never deletes data (an
+account over a cap keeps everything, it just cannot add more). Needs Node 24+.
 
 ## Bot check (optional)
 
@@ -564,12 +601,17 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
 1. **Before restoring**, save the list of deleted logins from the current
    database (the backup may be older than some deletions):
    `npx wrangler d1 execute task-manager-db-eu --remote --command "SELECT id FROM deleted_accounts"`.
-2. **Restore** into a new database, from R2:
+2. **Restore** into a new database, from R2. Backups are encrypted with the
+   `BACKUP_ENCRYPTION_KEY` secret (see the secrets step above). Type the key
+   without echo, so it stays out of the shell history:
    ```sh
-   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz --jurisdiction eu --remote --file=restore.sql.gz
+   npx wrangler r2 object get task-manager-backups/d1/2026-12-04.sql.gz.enc --jurisdiction eu --remote --file=restore.sql.gz.enc
+   read -rs BACKUP_ENCRYPTION_KEY && export BACKUP_ENCRYPTION_KEY      # PowerShell: $env:BACKUP_ENCRYPTION_KEY = Read-Host -MaskInput
+   npm run backup:decrypt -- restore.sql.gz.enc restore.sql.gz
    gzip -d restore.sql.gz
    npx wrangler d1 create task-manager-db-restore --jurisdiction=eu
    npx wrangler d1 execute task-manager-db-restore --remote --file=restore.sql
+   rm restore.sql restore.sql.gz.enc   # plain-text dump: do not keep it around
    ```
    or with Time Travel on the existing database.
 3. **Delete the deleted logins again**: for every id from step 1 that is back,
@@ -581,6 +623,7 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
    ```sql
    UPDATE users SET sessions_valid_after = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
    UPDATE oauth_tokens SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
+   UPDATE sessions SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE revoked_at IS NULL;
    DELETE FROM oauth_codes;
    ```
 5. **Point `wrangler.jsonc` at the restored database and deploy.**

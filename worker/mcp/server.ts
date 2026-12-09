@@ -1,13 +1,18 @@
 import { reportError } from "../lib/monitoring.ts";
 import type { Env } from "../env.ts";
 import { authenticateApiKey, type ApiPrincipal } from "../apikeys.ts";
-import { HttpError, newId } from "../util.ts";
+import { HttpError, newId, readBodyText } from "../util.ts";
+
+/** MCP request bodies: room for bulk_create_tasks (50 x 20,000 characters), escaped. */
+const MCP_MAX_BODY_BYTES = 8_000_000;
 import { mcpChallenge } from "../oauth.ts";
 import { allow, clientIp } from "../ratelimit.ts";
 import { TOOLS, type Tool } from "./tools.ts";
 import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
+import { pendingTerms } from "../lib/terms.ts";
+import { auditCutoff } from "../lib/retention.ts";
 
 // ---------------------------------------------------------------------------
 // Minimal stateless MCP server over Streamable HTTP (JSON responses only).
@@ -179,12 +184,24 @@ function promptText(name: string, args: Record<string, string>): string {
 
 // ---- Dispatch --------------------------------------------------------------
 
-function visibleTools(p: ApiPrincipal): Tool[] {
-  // Key scopes narrow by what the key may do; the role narrows by what the person may do.
-  return TOOLS.filter((t) => p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
+function visibleTools(p: ApiPrincipal, env: Env): Tool[] {
+  // Key scopes narrow by what the key may do; the role narrows by what the person may do;
+  // a feature held back by a switch (lib/flags.ts) is not there at all.
+  return TOOLS.filter((t) => (!t.enabled || t.enabled(env)) && p.scopes.has(t.scope) && (!t.action || can(p, t.action)));
 }
 
-/** Records a tool call (name + outcome only; arguments are never stored). */
+export { AUDIT_RETENTION_DAYS } from "../lib/retention.ts";
+
+/** What the activity log keeps of a refused call: a code or the HTTP status, no text. */
+function auditError(e: HttpError): string {
+  return e.code ?? `HTTP ${e.status}`;
+}
+
+/**
+ * Records a tool call (name + outcome only; arguments are never stored) and drops this
+ * login's entries older than AUDIT_RETENTION_DAYS (no cron needed; the user + time
+ * index makes it cheap).
+ */
 function audit(
   env: Env,
   p: ApiPrincipal,
@@ -193,11 +210,13 @@ function audit(
   error?: string,
   ctx?: ExecutionContext,
 ) {
-  const pIns = env.DB.prepare(
-    "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  )
-    .bind(newId(), p.actorId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null)
-    .run()
+  const cutoff = auditCutoff();
+  const pIns = env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO mcp_audit_log (id, user_id, source, credential, tool, ok, error) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).bind(newId(), p.actorId, p.source, p.credential, tool, ok ? 1 : 0, error?.slice(0, 300) ?? null),
+    env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ? AND created_at < ?").bind(p.actorId, cutoff),
+  ])
     .catch((e) => console.error("audit log failure:", e));
 
   if (ctx) ctx.waitUntil(pIns);
@@ -213,11 +232,18 @@ async function runTool(
   try {
     const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
-    if (tool.scope !== "read") notifyUser(env, ctx, p.accountId);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    // Agents mostly change tasks, and timer/time-entry tools change time; client tools
+    // change names and rates everywhere (as the REST client routes do).
+    if (tool.scope !== "read") {
+      notifyUser(env, ctx, p.accountId, null, /client/.test(tool.name) ? ["board", "time", "account"] : ["board", "time"]);
+    }
+    // Compact: the indented form was ~60% more bytes and model tokens for the same data.
+    return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch (e) {
     if (e instanceof HttpError) {
-      audit(env, p, tool.name, false, e.message, ctx);
+      // The log keeps a category, not the message: messages can echo what was sent
+      // (a column or person name), and arguments are never stored.
+      audit(env, p, tool.name, false, auditError(e), ctx);
       return { isError: true, content: [{ type: "text", text: `Error: ${e.message}` }] };
     }
     console.error("MCP tool failure:", tool.name, e);
@@ -248,7 +274,7 @@ async function dispatch(
       return {};
     case "tools/list":
       return {
-        tools: visibleTools(p).map(({ name, title, description, inputSchema, annotations }) => ({
+        tools: visibleTools(p, env).map(({ name, title, description, inputSchema, annotations }) => ({
           name,
           title: title ?? humanize(name),
           description,
@@ -258,14 +284,14 @@ async function dispatch(
         })),
       };
     case "tools/call": {
-      const tool = visibleTools(p).find((t) => t.name === params.name);
+      const tool = visibleTools(p, env).find((t) => t.name === params.name);
       if (!tool) throw new RpcError(-32602, `Unknown tool: ${params.name}`);
       return runTool(tool, params.arguments ?? {}, env, p, ctx);
     }
     case "resources/list":
       return {
         resources: p.scopes.has("read")
-          ? RESOURCES.filter((r) => visibleTools(p).some((t) => t.name === RESOURCE_TOOL[r.uri]))
+          ? RESOURCES.filter((r) => visibleTools(p, env).some((t) => t.name === RESOURCE_TOOL[r.uri]))
           : [],
       };
     case "resources/read": {
@@ -277,14 +303,22 @@ async function dispatch(
         toolName = m[1] === "board" ? "get_board" : "get_task";
         toolArgs = m[1] === "board" ? { board_id: m[2] } : { task_id: m[2] };
       }
-      const tool = visibleTools(p).find((t) => t.name === toolName);
+      const tool = visibleTools(p, env).find((t) => t.name === toolName);
       if (!tool || !p.scopes.has("read")) {
         throw new RpcError(-32002, `Resource not found: ${params.uri}`);
       }
-      const data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
+      let data: unknown;
+      try {
+        data = await tool.handler(toolArgs, { env, who: p, userId: p.accountId, actorId: p.actorId });
+        audit(env, p, tool.name, true, undefined, ctx);
+      } catch (e) {
+        // Reads through resources show in the activity log like tool calls.
+        audit(env, p, tool.name, false, e instanceof HttpError ? auditError(e) : "internal error", ctx);
+        throw e;
+      }
       return {
         contents: [
-          { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data, null, 2) },
+          { uri: params.uri, mimeType: "application/json", text: JSON.stringify(data) },
         ],
       };
     }
@@ -352,14 +386,14 @@ export async function handleMcp(
   // Pre-auth IP rate limiter: shields D1 database from volumetric unauthenticated scans
   const ip = clientIp(req);
   if (!(await allow(env.MCP_LIMITER, `mcp:ip:${ip}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 
   // Authenticate key/token
   const principal = await authenticateApiKey(req, env, ctx);
   if (!principal) {
-    await req.arrayBuffer().catch(() => undefined); // drain the unread body
+    await req.body?.cancel().catch(() => undefined); // discard the unread body (never buffer it)
     if (!(await allow(env.MCP_LIMITER, `fail:${ip}`))) {
       return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
     }
@@ -371,18 +405,47 @@ export async function handleMcp(
 
   // User-scoped rate limit
   if (!(await allow(env.MCP_LIMITER, `user:${principal.actorId}`))) {
-    await req.arrayBuffer().catch(() => undefined);
+    await req.body?.cancel().catch(() => undefined);
     return plain(429, { error: "Too many requests, slow down" }, { ...cors, "retry-after": "60" });
   }
 
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
+    body = JSON.parse(await readBodyText(req, MCP_MAX_BODY_BYTES));
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 413) {
+      return plain(413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request is too large" } }, cors);
+    }
     return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, cors);
   }
 
+  // Like the REST API: until this login accepts the current Terms, nothing that reads
+  // or writes account data runs (connecting and listing still work, so the assistant
+  // can show why). A notification (no id) gets no reply, as JSON-RPC requires.
+  const termsPending = (await pendingTerms(env, principal.actorId)) !== null;
+  const DATA_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
+  const handle = (m: RpcMessage) =>
+    termsPending && DATA_METHODS.has(m?.method ?? "")
+      ? Promise.resolve(
+          m.id === undefined
+            ? null
+            : {
+                jsonrpc: "2.0",
+                id: m.id,
+                error: { code: -32001, message: "Open the app and accept the updated Terms of Service to continue" },
+              },
+        )
+      : handleMessage(m, env, principal, ctx);
+
   if (Array.isArray(body)) {
+    // The request was charged once above; every further tools/call in a batch is charged
+    // too, so a batch of 15 cannot do 15 times the work of one request.
+    const charged = async (m: RpcMessage, first: boolean) => {
+      if (!DATA_METHODS.has(m?.method ?? "") || first) return handle(m);
+      if (await allow(env.MCP_LIMITER, `user:${principal.actorId}`)) return handle(m);
+      return m.id === undefined ? null : { jsonrpc: "2.0", id: m.id, error: { code: -32000, message: "Too many requests, slow down" } };
+    };
+    let firstCall = true;
     // Clamped batch size to prevent CPU/memory exhaustion
     if (body.length === 0 || body.length > 15) {
       return plain(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid batch (max 15 items)" } }, cors);
@@ -394,7 +457,10 @@ export async function handleMcp(
     const workers = Array.from({ length: Math.min(concurrency, body.length) }, async () => {
       while (idx < body.length) {
         const i = idx++;
-        out[i] = await handleMessage(body[i] as RpcMessage, env, principal, ctx);
+        const m = body[i] as RpcMessage;
+        const isFirst = firstCall && DATA_METHODS.has(m?.method ?? "");
+        if (isFirst) firstCall = false;
+        out[i] = await charged(m, isFirst);
       }
     });
     await Promise.all(workers);
@@ -402,6 +468,6 @@ export async function handleMcp(
     return filtered.length ? plain(200, filtered, cors) : new Response(null, { status: 202, headers: cors });
   }
 
-  const res = await handleMessage(body as RpcMessage, env, principal, ctx);
+  const res = await handle(body as RpcMessage);
   return res ? plain(200, res, cors) : new Response(null, { status: 202, headers: cors });
 }

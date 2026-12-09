@@ -10,6 +10,11 @@ const BASE_HEADERS: Record<string, string> = {
   "x-frame-options": "DENY",
   // API responses are data, never documents: nothing may load or frame them.
   "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  // As public/_headers, minus the microphone (the OAuth consent page is the only
+  // Worker document and needs none). No
+  // Cross-Origin-Opener-Policy here: OAuth clients may open consent in a popup and
+  // read the result through window.opener, which COOP would cut.
+  "permissions-policy": "camera=(), geolocation=(), payment=(), usb=(), microphone=()",
 };
 
 /**
@@ -23,6 +28,9 @@ export function withSecurityHeaders(res: Response): Response {
   for (const [name, value] of Object.entries(BASE_HEADERS)) {
     if (!out.headers.has(name)) out.headers.set(name, value);
   }
+  // Account data must not sit in a browser or proxy cache (a shared computer, the back
+  // button after sign-out). A handler that wants caching sets its own header.
+  if (!out.headers.has("cache-control")) out.headers.set("cache-control", "no-store");
   return out;
 }
 

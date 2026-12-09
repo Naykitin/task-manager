@@ -14,12 +14,13 @@ import type {
 import { assertBoardVisible, assertClientVisible, assertColumnVisible } from "../db.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { endSessionOnBoard } from "./pomodoro.ts";
-import { isNarrowed, requireCan, visibleBoards } from "../permissions.ts";
+import { can, isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../permissions.ts";
 import { assigneeColumn } from "../lib/assignee.ts";
 import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 /**
  * `private` on create or update: true or false. Only the account owner may set
@@ -54,7 +55,7 @@ export async function createBoard(
 ): Promise<Response> {
   requireCan(who, "content:write");
   const body = await readJson<{ name?: string; client_id?: string | null; private?: unknown }>(req);
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   const isPrivate = parsePrivate(body.private, who);
   const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
   if (clientId) await assertClientVisible(env, who, clientId);
@@ -110,13 +111,30 @@ export async function updateBoard(
     pomodoro_enabled?: boolean;
     private?: unknown;
     budget?: unknown;
+    base?: unknown;
+    force?: boolean;
   }>(req);
   const isPrivate = parsePrivate(body.private, who);
-  const sets: string[] = [];
-  const binds: unknown[] = [];
+  // Name and budget are edited in a dialog that starts from the current value: `base`
+  // catches a colleague's change made meanwhile (lib/editConflict.ts). Client, Pomodoro
+  // and private are one-click actions: the last click wins.
+  const base = baseOf(body);
+  const baseFor = (field: string, parse: (v: unknown) => readonly unknown[]) => {
+    if (!base || !(field in base)) return undefined;
+    try {
+      return parse(base[field]);
+    } catch {
+      return undefined;
+    }
+  };
+  const writes: FieldWrite[] = [];
   if (body.name !== undefined) {
-    sets.push("name = ?");
-    binds.push(requireString(body.name, "name", { max: 100 }));
+    writes.push({
+      field: "name",
+      cols: ["name"],
+      values: [requireString(body.name, "name", { max: 100 , line: true })],
+      base: baseFor("name", (v) => [requireString(v, "name")]),
+    });
   }
   if (body.client_id !== undefined) {
     if (body.client_id !== null && typeof body.client_id !== "string") {
@@ -127,19 +145,29 @@ export async function updateBoard(
     if (isNarrowed(who) && !body.client_id) {
       throw new HttpError(400, "A board must keep one of your clients");
     }
-    sets.push("client_id = ?");
-    binds.push(body.client_id || null);
+    // The board's client decides whom its hours are billed to and which of that client's
+    // viewers (often the customer) read it: only the owner moves a board to another client.
+    if (!can(who, "client:manage")) {
+      const row = await env.DB.prepare("SELECT client_id FROM boards WHERE id = ?")
+        .bind(boardId)
+        .first<{ client_id: string | null }>();
+      if (row && (row.client_id ?? null) !== (body.client_id || null)) {
+        throw new HttpError(403, "Only the account owner can change a board's client");
+      }
+      // Unchanged: nothing to write (a write here could undo the owner's change made
+      // at the same moment).
+    } else {
+      writes.push({ field: "client_id", cols: ["client_id"], values: [body.client_id || null] });
+    }
   }
   if (body.pomodoro_enabled !== undefined) {
     if (typeof body.pomodoro_enabled !== "boolean") {
       throw new HttpError(400, "pomodoro_enabled must be true or false");
     }
-    sets.push("pomodoro_enabled = ?");
-    binds.push(body.pomodoro_enabled ? 1 : 0);
+    writes.push({ field: "pomodoro_enabled", cols: ["pomodoro_enabled"], values: [body.pomodoro_enabled ? 1 : 0] });
   }
   if (isPrivate !== undefined) {
-    sets.push("private = ?");
-    binds.push(isPrivate ? 1 : 0);
+    writes.push({ field: "private", cols: ["private"], values: [isPrivate ? 1 : 0] });
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
@@ -154,25 +182,52 @@ export async function updateBoard(
           : ((await env.DB.prepare("SELECT client_id FROM boards WHERE id = ?").bind(boardId).first<{ client_id: string | null }>())?.client_id ?? null);
       if (!clientAfter) throw new HttpError(400, "A money budget needs the board to belong to a client");
     }
-    sets.push("budget_kind = ?", "budget_amount = ?", "budget_period = ?");
-    binds.push(kind, amount, period);
+    writes.push({
+      field: "budget",
+      cols: ["budget_kind", "budget_amount", "budget_period"],
+      values: [kind, amount, period],
+      base: baseFor("budget", parseBudget),
+    });
   }
-  if (sets.length === 0) throw new HttpError(400, "Nothing to update");
-  binds.push(boardId);
-  await env.DB.prepare(`UPDATE boards SET ${sets.join(", ")} WHERE id = ?`)
-    .bind(...binds)
-    .run();
+  if (writes.length === 0) {
+    // A member re-sending the board's current client: nothing changes.
+    if (body.client_id !== undefined) return json({ board: withBudget(await readVisibleBoard(env, who, boardId), who) });
+    throw new HttpError(400, "Nothing to update");
+  }
+  const r = await casUpdate(env, {
+    table: "boards",
+    id: boardId,
+    writes,
+    force: body.force === true,
+    // Names compared cleaned (base, stored and new), so a name stored before names were
+    // cleaned does not count as changed.
+    normalize: (field, v) =>
+      field === "budget" ? normBudget(v) : field === "name" ? [typeof v[0] === "string" ? cleanLine(v[0]) : v[0]] : v,
+  });
+  if (!r.ok) {
+    // Re-read through visibleBoards: the change that caused the conflict may have hidden it.
+    const current = await readVisibleBoard(env, who, boardId);
+    return json(conflictBody(r.conflicts, { board: withBudget(current, who) }), { status: 409 });
+  }
   // Switching Pomodoro off ends a session running on this board.
   if (body.pomodoro_enabled === false) await endSessionOnBoard(env, boardId);
   // A new client can hide the board from members who were working on it.
   // (also when the board turned private: members' timers on it end)
   if (body.client_id !== undefined || isPrivate === true) await stopTimersOutsideScope(env, who.accountId);
-  const board = await env.DB.prepare(
-    "SELECT id, user_id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE id = ?",
+  return json({ board: withBudget(await readVisibleBoard(env, who, boardId), who) });
+}
+
+/** A board after a write, only if the caller still sees it (deleted or hidden: 404). */
+async function readVisibleBoard(env: Env, who: Identity, boardId: string): Promise<BoardRow> {
+  const f = visibleBoards(who, "b");
+  const row = await env.DB.prepare(
+    `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.budget_kind, b.budget_amount, b.budget_period, b.created_at
+       FROM boards b WHERE b.id = ? AND ${f.sql}`,
   )
-    .bind(boardId)
+    .bind(boardId, ...f.binds)
     .first<BoardRow>();
-  return json({ board: board && withBudget(board, who) });
+  if (!row) throw new HttpError(404, "Board not found");
+  return row;
 }
 
 /** DELETE /api/boards/:id — removes the board and everything under it. */
@@ -250,21 +305,32 @@ export async function getBoard(
     .bind(boardId)
     .all<Column>();
 
-  // Tasks for the whole board, each with summed completed time.
+  // Tasks for the whole board with their totals. Everyone's totals are stored on the task
+  // (triggers, migrations/0029_task_totals.sql): summing them here read every time entry
+  // of the board. ownHoursOnly: a member's own time and Pomodoros (fixed focus length =
+  // hours), summed live.
+  const own = ownHoursOnly(who);
   const tasks = await env.DB.prepare(
-    `SELECT t.id, t.column_id, t.title, t.description, t.position,
-            t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
-            COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
-            (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id) AS pomodoro_count
-       FROM tasks t
-       JOIN columns c ON c.id = t.column_id
-       LEFT JOIN time_entries te
-              ON te.task_id = t.id AND te.ended_at IS NOT NULL
-      WHERE c.board_id = ?
-      GROUP BY t.id
-      ORDER BY t.position ASC, t.created_at ASC`,
+    own
+      ? `SELECT t.id, t.column_id, t.title, t.description, t.position,
+                t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
+                COALESCE(SUM(te.duration_seconds), 0) AS total_seconds,
+                (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id AND pd.user_id = ?1) AS pomodoro_count
+           FROM tasks t
+           JOIN columns c ON c.id = t.column_id
+           LEFT JOIN time_entries te ON te.task_id = t.id AND te.ended_at IS NOT NULL AND te.user_id = ?1
+          WHERE c.board_id = ?2
+          GROUP BY t.id
+          ORDER BY t.position ASC, t.created_at ASC, t.id ASC`
+      : `SELECT t.id, t.column_id, t.title, t.description, t.position,
+                t.created_at, t.updated_at, t.source, t.origin_voice_note_id, ${assigneeColumn(who)},
+                t.tracked_seconds AS total_seconds, t.pomodoro_total AS pomodoro_count
+           FROM tasks t
+           JOIN columns c ON c.id = t.column_id
+          WHERE c.board_id = ?2
+          ORDER BY t.position ASC, t.created_at ASC, t.id ASC`,
   )
-    .bind(boardId)
+    .bind(own ? who.actorId : null, boardId)
     .all<Omit<Task, "running_entry">>();
 
   // The caller's own single running timer (if any) — attached to its task.
@@ -367,7 +433,7 @@ export async function createColumn(
   requireCan(who, "content:write");
   const body = await readJson<{ board_id?: string; name?: string }>(req);
   const boardId = requireString(body.board_id, "board_id");
-  const name = requireString(body.name, "name", { max: 100 });
+  const name = requireString(body.name, "name", { max: 100 , line: true });
   await assertBoardVisible(env, who, boardId);
 
   const posRow = await env.DB.prepare(
@@ -404,7 +470,7 @@ export async function updateColumn(
   const binds: unknown[] = [];
   if (body.name !== undefined) {
     sets.push("name = ?");
-    binds.push(requireString(body.name, "name", { max: 100 }));
+    binds.push(requireString(body.name, "name", { max: 100 , line: true }));
   }
   if (body.position !== undefined) {
     if (typeof body.position !== "number") {
@@ -491,6 +557,21 @@ export async function deleteColumn(
 ): Promise<Response> {
   requireCan(who, "content:delete");
   await assertColumnVisible(env, who, columnId);
+  // Same rule as deleteTask: a member cannot wipe other people's hours with a column.
+  // While colleagues' activity is hidden, the refusal does not say why.
+  if (!can(who, "time:edit_any")) {
+    const others = await env.DB.prepare(
+      "SELECT 1 FROM time_entries WHERE task_id IN (SELECT id FROM tasks WHERE column_id = ?) AND user_id <> ? LIMIT 1",
+    )
+      .bind(columnId, who.actorId)
+      .first();
+    if (others) {
+      throw new HttpError(
+        403,
+        ownHoursOnly(who) ? "Only the account owner can delete this column" : "Other people tracked time in this column: only the account owner can delete it",
+      );
+    }
+  }
   await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM task_links WHERE from_task_id IN (SELECT id FROM tasks WHERE column_id = ?)

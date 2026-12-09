@@ -1,18 +1,23 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
+import { clientLinksEnabled, teamActivityEnabled } from "../lib/flags.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
   createSessionToken,
   hashPassword,
   identityFromRow,
+  readSessionCookie,
+  revokeSessionToken,
   sessionCookie,
   verifyPassword,
   type IdentityRow,
 } from "../auth.ts";
-import { HttpError, json, newId, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, readJson, requireString } from "../util.ts";
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
+import { allowLoginAttempt } from "../ratelimit.ts";
+import { closeActorSockets } from "../lib/live.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -109,6 +114,8 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
         ?.n ?? 0),
   };
   if (!row.onboarded_at) user.onboarding_pending = true;
+  if (clientLinksEnabled(env)) user.client_links = true;
+  if (teamActivityEnabled(env)) user.team_activity = true;
   const pending = await pendingTerms(env, row.id);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {
@@ -165,16 +172,23 @@ export async function register(req: Request, env: Env): Promise<Response> {
   const passwordHash = await hashPassword(password);
   // One batch: the user, the proof of consent and the starter board all exist,
   // or none does (a retry then works instead of answering "email taken").
-  await env.DB.batch([
-    env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
-    ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
-    ...defaultBoardStatements(env, id),
-  ]);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
+      ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+      ...defaultBoardStatements(env, id),
+    ]);
+  } catch (e) {
+    // The same email registered at the same moment (double submit): the unique index
+    // refused the whole batch, nothing was written.
+    if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
+    throw e;
+  }
 
 
   const user: User = { ...(await loadUser(env, id)) };
 
-  const token = await createSessionToken(id, env);
+  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent") });
   return json(
     { user },
     { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
@@ -187,6 +201,9 @@ export async function login(req: Request, env: Env): Promise<Response> {
   const password = requireString(body.password, "password", { max: 200 });
   // Before the password hash: no PBKDF2 work for bots.
   await requireTurnstile(env, req, body.turnstile_token, "login");
+  if (!(await allowLoginAttempt(env, email))) {
+    throw new HttpError(429, "Too many sign-in attempts for this email. Wait a minute and try again.");
+  }
 
   const row = await env.DB.prepare(
     `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
@@ -206,7 +223,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
     throw new HttpError(401, "Invalid email or password");
   }
 
-  const token = await createSessionToken(row.id, env);
+  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash });
   const user = await toUser(env, row);
   return json(
     { user },
@@ -214,7 +231,15 @@ export async function login(req: Request, env: Env): Promise<Response> {
   );
 }
 
-export function logout(): Response {
+/** POST /api/auth/logout - ends this session for real (its row is revoked), not only the cookie. */
+export async function logout(req: Request, env: Env): Promise<Response> {
+  const token = readSessionCookie(req);
+  const userId = token ? await revokeSessionToken(token, env) : null;
+  if (userId) {
+    // Its live socket stops hearing changes too (the login's other tabs reconnect).
+    const row = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?").bind(userId).first<{ account: string }>();
+    if (row) await closeActorSockets(env, row.account, userId);
+  }
   return json(
     { ok: true },
     { headers: { "Set-Cookie": clearSessionCookie() } },

@@ -116,9 +116,14 @@ CREATE TABLE IF NOT EXISTS tasks (
   source               TEXT NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'ai_voice')),
   origin_voice_note_id TEXT REFERENCES voice_notes(id) ON DELETE SET NULL,
   -- Owner or member of the account who can see the board (migrations/0021_task_assignee.sql)
-  assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL
+  assignee_id          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  -- Login that last changed title/description/assignee (0025); no FK, cleared on member removal
+  updated_by           TEXT,
+  -- Totals kept by triggers (migrations/0029_task_totals.sql; triggers at the end of this file)
+  tracked_seconds      INTEGER NOT NULL DEFAULT 0,
+  pomodoro_total       INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS idx_tasks_column ON tasks(column_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_column_position ON tasks(column_id, position);
 CREATE INDEX IF NOT EXISTS idx_tasks_assignee ON tasks(assignee_id);
 
 -- Relations between tasks (blocks / related / duplicate), surfaced on task
@@ -146,8 +151,9 @@ CREATE TABLE IF NOT EXISTS time_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id);
 CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
--- Fast lookup of the single running timer for a user (ended_at IS NULL).
-CREATE INDEX IF NOT EXISTS idx_time_entries_running
+-- At most one running timer per login (ended_at IS NULL), enforced here (0024);
+-- also the fast lookup of that timer.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_running
   ON time_entries(user_id) WHERE ended_at IS NULL;
 -- Timesheet queries scan completed entries by user + start time.
 CREATE INDEX IF NOT EXISTS idx_time_entries_user_started
@@ -207,6 +213,17 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id);
 
 
 -- Audit log of MCP tool calls (see migrations/0005_mcp_audit.sql).
+-- Browser sessions (migrations/0026_sessions.sql): the JWT carries the row id as `sid`.
+CREATE TABLE IF NOT EXISTS sessions (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  last_seen_at TEXT,
+  user_agent   TEXT,
+  revoked_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
 CREATE TABLE IF NOT EXISTS mcp_audit_log (
   id         TEXT PRIMARY KEY,
   user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -230,6 +247,11 @@ CREATE INDEX IF NOT EXISTS idx_oauth_tokens_cleanup
 
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user_client
   ON oauth_tokens(user_id, client_id, created_at DESC);
+
+-- Cleanup and eviction without full scans (migrations/0027_oauth_token_indexes.sql).
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expiry ON oauth_tokens(refresh_expires_at);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_revoked ON oauth_tokens(revoked_at) WHERE revoked_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_client_live ON oauth_tokens(client_id, revoked_at, refresh_expires_at);
 
 -- 2. Index for oauth_codes cleanup and foreign keys
 CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires
@@ -283,6 +305,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   pomo_auto_start     INTEGER NOT NULL DEFAULT 0  CHECK (pomo_auto_start IN (0, 1)),
   -- Owner's row: members/viewers may see rates and amounts (migrations/0012_member_roles.sql).
   members_see_money   INTEGER NOT NULL DEFAULT 0  CHECK (members_see_money IN (0, 1)),
+  -- Owner's row: members see colleagues' current work and hours (migrations/0023_members_see_activity.sql).
+  members_see_activity INTEGER NOT NULL DEFAULT 1 CHECK (members_see_activity IN (0, 1)),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
@@ -346,3 +370,57 @@ CREATE TABLE IF NOT EXISTS plan_grants (
   revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_plan_grants_account ON plan_grants(account_id);
+
+-- Read-only client links (migrations/0028_client_links.sql): one per client. Only a
+-- SHA-256 of the link is looked up; token_enc lets the owner copy it again.
+CREATE TABLE IF NOT EXISTS client_links (
+  id                TEXT PRIMARY KEY,
+  account_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  client_id         TEXT NOT NULL UNIQUE REFERENCES clients(id) ON DELETE CASCADE,
+  token_hash        TEXT NOT NULL UNIQUE,
+  token_enc         TEXT,
+  show_money        INTEGER NOT NULL DEFAULT 0 CHECK (show_money IN (0, 1)),
+  show_people       INTEGER NOT NULL DEFAULT 0 CHECK (show_people IN (0, 1)),
+  show_descriptions INTEGER NOT NULL DEFAULT 0 CHECK (show_descriptions IN (0, 1)),
+  expires_at        TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_client_links_account ON client_links(account_id);
+
+-- Task totals (migrations/0029_task_totals.sql): every write of time or Pomodoros keeps
+-- tasks.tracked_seconds and tasks.pomodoro_total right, whatever code path made it.
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_ins AFTER INSERT ON time_entries
+WHEN NEW.ended_at IS NOT NULL
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds + COALESCE(NEW.duration_seconds, 0) WHERE id = NEW.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_del AFTER DELETE ON time_entries
+WHEN OLD.ended_at IS NOT NULL
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds - COALESCE(OLD.duration_seconds, 0) WHERE id = OLD.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_upd AFTER UPDATE OF task_id, ended_at, duration_seconds ON time_entries
+BEGIN
+  UPDATE tasks SET tracked_seconds = tracked_seconds - COALESCE(OLD.duration_seconds, 0)
+   WHERE id = OLD.task_id AND OLD.ended_at IS NOT NULL;
+  UPDATE tasks SET tracked_seconds = tracked_seconds + COALESCE(NEW.duration_seconds, 0)
+   WHERE id = NEW.task_id AND NEW.ended_at IS NOT NULL;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_ins AFTER INSERT ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_del AFTER DELETE ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_upd AFTER UPDATE OF task_id ON pomodoro_done
+BEGIN
+  UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
+  UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;

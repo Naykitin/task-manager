@@ -26,7 +26,7 @@ async function rows(env: Env, sql: string, ...binds: unknown[]): Promise<Record<
 }
 
 const SETTINGS_COLUMNS = `user_id, voice_enabled, auto_stop_hours, anthropic_key_last4, updated_at,
-  pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money`;
+  pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money, members_see_activity`;
 const API_KEY_COLUMNS = "id, user_id, name, key_prefix, scopes, created_at, last_used_at, revoked_at";
 
 /** Everything the account holds. Owner only. */
@@ -55,6 +55,12 @@ async function exportWholeAccount(env: Env, accountId: string) {
       a,
     ),
     viewer_clients: await rows(env, `SELECT user_id, client_id FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    // The options only: the link itself (hash, encrypted copy) is a credential.
+    client_links: await rows(
+      env,
+      "SELECT client_id, show_money, show_people, show_descriptions, expires_at, created_at FROM client_links WHERE account_id = ?1 ORDER BY created_at",
+      a,
+    ),
     boards: await rows(
       env,
       "SELECT id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE user_id = ?1 ORDER BY created_at",
@@ -99,18 +105,27 @@ async function exportWholeAccount(env: Env, accountId: string) {
       "SELECT id, audio_url, transcript, status, created_at, reviewed_at FROM voice_notes WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
-    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    // Credentials and AI activity are the owner's own only: members' keys, apps and
+    // their use belong to each login (in its own export), and would otherwise give the
+    // owner a record of when each member worked with an assistant.
+    api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id = ?1`, a),
     oauth_grants: await rows(
       env,
-      `SELECT t.id, t.user_id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+      `SELECT t.id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
          FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id
-        WHERE t.user_id IN (${ACCOUNT_USERS})`,
+        WHERE t.user_id = ?1`,
       a,
     ),
     mcp_activity: await rows(
       env,
-      `SELECT user_id, source, tool, ok, error, created_at FROM mcp_audit_log
-        WHERE user_id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      "SELECT source, tool, ok, error, created_at FROM mcp_audit_log WHERE user_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    // The owner's own devices only: members' sign-in times are theirs (their own export),
+    // not account data (an owner must not get a record of when each member was active).
+    sessions: await rows(
+      env,
+      "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
   };
@@ -155,6 +170,14 @@ async function exportOwnLogin(env: Env, who: Identity) {
       "SELECT source, tool, ok, error, created_at FROM mcp_audit_log WHERE user_id = ?1 ORDER BY created_at",
       me,
     ),
+    // Voice notes this login dictated: theirs to see (right of access), even though they
+    // stay with the account (they are its work data, like the tasks made from them).
+    voice_notes: await rows(
+      env,
+      "SELECT id, transcript, status, created_at, reviewed_at FROM voice_notes WHERE author_id = ?1 ORDER BY created_at",
+      me,
+    ),
+    sessions: await rows(env, "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at", me),
   });
 }
 
@@ -217,12 +240,14 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM columns WHERE board_id IN (${ACCOUNT_BOARDS})`),
     s("DELETE FROM boards WHERE user_id = ?1"),
     s(`DELETE FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS}) OR client_id IN (${ACCOUNT_CLIENTS})`),
+    s("DELETE FROM client_links WHERE account_id = ?1"),
     s("DELETE FROM clients WHERE user_id = ?1"),
     s(`DELETE FROM voice_notes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM oauth_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
+    s(`DELETE FROM sessions WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),
@@ -243,7 +268,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
  * login; the hours they tracked stay in the account under the owner.
  */
 export async function deleteAccount(req: Request, who: Identity, env: Env): Promise<Response> {
-  if (!(await allow(env.AUTH_LIMITER, `delete:${who.actorId}`))) return tooManyRequests();
+  if (!(await allow(env.AUTH_LIMITER, `pwcheck:${who.actorId}`))) return tooManyRequests(); // the same budget as the password change
   const body = await readJson<{ password?: unknown; confirm?: unknown }>(req);
   const password = requireString(body.password, "password", { max: 200 });
   if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');

@@ -1,7 +1,7 @@
 import type { Env } from "./env.ts";
 import { requireAuth, type Identity } from "./auth.ts";
 import { can, requireCan } from "./permissions.ts";
-import { error, HttpError, json } from "./util.ts";
+import { error, HttpError, json, readJson } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
 import * as boards from "./routes/boards.ts";
 import * as clients from "./routes/clients.ts";
@@ -23,11 +23,13 @@ import { allow, clientIp, tooManyRequests } from "./ratelimit.ts";
 import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
+import { liveKinds } from "./lib/liveKinds.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
+import * as share from "./routes/share.ts";
 import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
@@ -127,6 +129,12 @@ async function route(
     return health(env);
   }
 
+  // ---- Public client link: no sign-in, no cookie; the token is in the body ----
+  if (a === "share" && !b && method === "POST") {
+    if (!(await allow(env.MCP_LIMITER, `share:${clientIp(req)}`))) return tooManyRequests();
+    return share.viewShare(req, env);
+  }
+
   // ---- Public auth routes ----
   if (a === "auth") {
     if (
@@ -138,7 +146,7 @@ async function route(
     }
     if (b === "register" && method === "POST") return authRoutes.register(req, env);
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
-    if (b === "logout" && method === "POST") return authRoutes.logout();
+    if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
@@ -157,20 +165,35 @@ async function route(
     return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
   }
 
+  // Writes per login: 120 a minute (the MCP limiter's budget, under its own key), so
+  // one account cannot flood the shared database through the REST API.
+  // (POST /api/tasks/search is a read sent as POST to keep the text out of URLs and logs.)
+  const isSearch = a === "tasks" && b === "search" && !c;
+  if (method !== "GET" && method !== "HEAD" && !isSearch && !(await allow(env.MCP_LIMITER, `write:${who.actorId}`))) {
+    return tooManyRequests();
+  }
+  // Searches have their own budget (each is a scan of the account's tasks).
+  if (isSearch && !(await allow(env.MCP_LIMITER, `search:${who.actorId}`))) return tooManyRequests();
+
   // ---- Live sync socket ----
   if (a === "live" && !b && method === "GET") {
     if (req.headers.get("Upgrade") !== "websocket") return error(426, "Expected a WebSocket");
     const origin = req.headers.get("Origin");
     if (origin && origin !== url.origin) return error(403, "Origin not allowed");
     if (!env.USER_HUB) return error(503, "Live sync is not available");
-    // One room per ACCOUNT, so members see each other's changes live.
-    return env.USER_HUB.getByName(who.accountId).fetch(req);
+    // One room per ACCOUNT, so members see each other's changes live. The socket is
+    // tagged with the login (header set here, any from the browser replaced) so a
+    // change of its access can close it.
+    const headers = new Headers(req.headers);
+    headers.set("x-actor-id", who.actorId);
+    return env.USER_HUB.getByName(who.accountId).fetch(new Request(req, { headers }));
   }
 
   const res = await authedRoute(req, env, url, who, [a, b, c, d]);
-  // Any successful change tells the user's other devices to refresh.
-  if (method !== "GET" && method !== "HEAD" && res.ok) {
-    notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"));
+  // Any successful change tells the user's other devices to refresh (search is a read
+  // sent as POST: it changes nothing, and it runs on every keystroke).
+  if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
+    notifyUser(env, ctx, who.accountId, req.headers.get("x-client-id"), liveKinds(method, [a, b, c]));
   }
   return res;
 }
@@ -210,10 +233,21 @@ async function authedRoute(
     if (method === "PATCH") return clients.updateClient(req, b, who, env);
     if (method === "DELETE") return clients.deleteClient(b, who, env);
   }
+  if (a === "clients" && b && c === "link" && !d) {
+    if (method === "GET") return share.getClientLink(url, b, who, env);
+    if (method === "PUT") return share.putClientLink(req, url, b, who, env);
+    if (method === "DELETE") return share.deleteClientLink(b, who, env);
+  }
+  if (a === "clients" && b && c === "link" && d === "rotate" && method === "POST") {
+    return share.rotateClientLink(url, b, who, env);
+  }
 
   // ---- Active timer (the actor's running entry, whatever board it is on) ----
   if (a === "timer" && b === "active" && !c && method === "GET") {
     return timer.getActiveTimer(who, env);
+  }
+  if (a === "timer" && b === "team" && !c && method === "GET") {
+    return timer.getTeamTimers(who, env);
   }
 
   // ---- Pomodoro ----
@@ -255,6 +289,11 @@ async function authedRoute(
   if (a === "tasks" && b === "search" && !c && method === "GET") {
     return tasks.searchTasks(url, who, env);
   }
+  // The app sends the search text in the body: a URL query string ends up in request
+  // logs (Workers Logs), and the Privacy Policy promises the path only.
+  if (a === "tasks" && b === "search" && !c && method === "POST") {
+    return tasks.searchTasks(await searchUrl(req), who, env);
+  }
   if (a === "tasks" && !b && method === "POST") {
     return tasks.createTask(req, who, env, actorId);
   }
@@ -294,7 +333,7 @@ async function authedRoute(
     if (method === "DELETE") return settings.deleteAnthropicKey(who, env);
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
-    if (!(await allow(env.AUTH_LIMITER, `pw:${actorId}`))) return tooManyRequests();
+    if (!(await allow(env.AUTH_LIMITER, `pwcheck:${actorId}`))) return tooManyRequests(); // shared with account delete: one budget of password guesses
     return account.changePassword(req, actorId, env);
   }
   if (a === "account" && b === "members" && !c) {
@@ -325,8 +364,10 @@ async function authedRoute(
     return authRoutes.acceptTerms(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
-    return account.signOutEverywhere(actorId, env);
+    return account.signOutEverywhere(req, actorId, env);
   }
+  if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
+  if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);
   if (a === "account" && b === "export" && !c && method === "GET") {
     return accountData.exportAccount(who, env);
   }
@@ -364,6 +405,8 @@ async function authedRoute(
     if (method === "POST") return voice.createVoiceNote(req, who, env);
   }
   if (a === "voice-notes" && b && c === "structure" && method === "POST") {
+    // Each call spends the owner's Anthropic key: 10 a minute per login.
+    if (!(await allow(env.AUTH_LIMITER, `ai:${who.actorId}`))) return tooManyRequests();
     return voice.structureVoiceNote(req, b, who, env);
   }
   if (a === "voice-notes" && b && c === "apply" && method === "POST") {
@@ -378,6 +421,8 @@ async function authedRoute(
     return backup.exportTimeEntriesCsv(who, env);
   }
   if (a === "time-entries" && b === "import" && !c && method === "POST") {
+    // Up to 5,000 rows each: 10 imports a minute per login.
+    if (!(await allow(env.AUTH_LIMITER, `import:${actorId}`))) return tooManyRequests();
     return backup.importTimeEntriesCsv(req, who, env, actorId);
   }
 
@@ -399,4 +444,16 @@ async function authedRoute(
   }
 
   return json({ error: "Not found" }, { status: 404 });
+}
+
+/** POST /api/tasks/search body { q?, assignee?, board_id?, limit? } as the GET query it replaces. */
+async function searchUrl(req: Request): Promise<URL> {
+  const body = await readJson<unknown>(req);
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
+  const u = new URL("https://internal.invalid/api/tasks/search");
+  for (const k of ["q", "assignee", "board_id", "limit"]) {
+    const v = (body as Record<string, unknown>)[k];
+    if (typeof v === "string" || typeof v === "number") u.searchParams.set(k, String(v));
+  }
+  return u;
 }

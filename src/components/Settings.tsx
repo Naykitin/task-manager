@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type DeletionSummary, type MemberInput } from "../api.ts";
+import { api, type AppSettings, type DeletionSummary, type DeviceSession, type MemberInput, type SignOutResult } from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -168,6 +168,21 @@ function AccountSection() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOut, setConfirmOut] = useState(false);
+  // Someone who learned the password may have created an API key: revoke keys too by default.
+  const [revokeKeys, setRevokeKeys] = useState(true);
+  const revokedNote = (r: SignOutResult) =>
+    [
+      r.revoked.oauth_tokens > 0 ? "connected AI apps will ask you to sign in again" : "",
+      r.revoked.api_keys > 0 ? "your API keys were revoked" : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+  const keysCheckbox = (
+    <label className="switch-row">
+      <input type="checkbox" checked={revokeKeys} onChange={(e) => setRevokeKeys(e.target.checked)} />
+      <span>Also revoke my API keys (scripts and assistants using a key will need a new one)</span>
+    </label>
+  );
 
   async function changePassword(e: FormEvent) {
     e.preventDefault();
@@ -175,11 +190,12 @@ function AccountSection() {
     if (next !== again) return setMsg({ ok: false, text: "The new passwords do not match" });
     setBusy(true);
     try {
-      await api.changePassword(current, next);
+      const r = await api.changePassword(current, next, revokeKeys);
       setCurrent("");
       setNext("");
       setAgain("");
-      setMsg({ ok: true, text: "Password changed. Other devices were signed out." });
+      const note = revokedNote(r);
+      setMsg({ ok: true, text: `Password changed. Other devices were signed out${note ? `; ${note}` : ""}.` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     } finally {
@@ -190,8 +206,9 @@ function AccountSection() {
   async function signOutEverywhere() {
     setConfirmOut(false);
     try {
-      await api.signOutEverywhere();
-      setMsg({ ok: true, text: "Signed out on all other devices." });
+      const r = await api.signOutEverywhere(revokeKeys);
+      const note = revokedNote(r);
+      setMsg({ ok: true, text: `Signed out on all other devices${note ? `; ${note}` : ""}.` });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
     }
@@ -235,6 +252,7 @@ function AccountSection() {
           <span>Repeat new password</span>
           <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
         </label>
+        {keysCheckbox}
         <button className="btn primary" disabled={busy || !current || next.length < 8}>
           {busy ? "Saving…" : "Change password"}
         </button>
@@ -242,7 +260,12 @@ function AccountSection() {
 
       <div className="settings-form">
         <h4>Devices</h4>
-        <p className="muted">Ends your session on every other phone and computer. This device stays signed in.</p>
+        <DeviceList />
+        <p className="muted">
+          Ends your session on every other phone and computer, and disconnects AI apps connected with your login.
+          This device stays signed in.
+        </p>
+        {keysCheckbox}
         <button className="btn danger" onClick={() => setConfirmOut(true)}>
           Sign out everywhere else
         </button>
@@ -559,6 +582,8 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
 }
 
 function MembersSection() {
+  // Who is tracking now and People in the report (TEAM_ACTIVITY, lib/flags.ts on the server).
+  const activity = useAuth().user?.team_activity === true;
   const { settings, setSettings, error: settingsError } = useSettings();
   const [members, setMembers] = useState<AccountMember[] | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
@@ -627,6 +652,15 @@ function MembersSection() {
     }
   }
 
+  async function setActivity(on: boolean) {
+    setMsg(null);
+    try {
+      setSettings(await api.updateSettings({ members_see_activity: on }));
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    }
+  }
+
   async function setMoney(on: boolean) {
     setMsg(null);
     try {
@@ -659,6 +693,24 @@ function MembersSection() {
           <strong>Members and viewers can see rates and amounts</strong>
           <small>
             Off by default: client rates, earned amounts and money columns stay hidden from everyone but you.
+          </small>
+        </span>
+      </label>
+
+      <label className="switch-row">
+        <input
+          type="checkbox"
+          checked={settings?.members_see_activity !== false}
+          disabled={!settings}
+          onChange={(e) => void setActivity(e.target.checked)}
+        />
+        <span>
+          <strong>Members can see what colleagues are working on</strong>
+          <small>
+            {activity
+              ? "Shows a colleague's face on the task they are tracking now and each person's hours in the Timesheet and Report, so two people do not pick up the same task."
+              : "Shows each person's hours in the Timesheet."}{" "}
+            You always see it; viewers never do. Your members are told about this when they join.
           </small>
         </span>
       </label>
@@ -1227,5 +1279,73 @@ export function Settings() {
         </p>
       </div>
     </div>
+  );
+}
+
+/** "Chrome on Windows" from a User-Agent; the raw string is only a fallback. */
+function deviceLabel(ua: string | null): string {
+  if (!ua) return "Unknown device";
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox"
+    : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : null;
+  const os = /Windows/.test(ua) ? "Windows" : /iPhone|iPad/.test(ua) ? "iOS" : /Android/.test(ua) ? "Android"
+    : /Mac OS X/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : null;
+  return browser && os ? `${browser} on ${os}` : browser ?? os ?? ua.slice(0, 40);
+}
+
+/** Signed-in devices of this login (browser sessions), each can be signed out. */
+function DeviceList() {
+  const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    api.listSessions().then((r) => setSessions(r.sessions)).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+  }, []);
+  useEffect(load, [load]);
+
+  async function signOut(id: string) {
+    setError(null);
+    try {
+      await api.revokeSession(id);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    }
+  }
+
+  if (!sessions) return error ? <div className="auth-error">{error}</div> : null;
+  return (
+    <>
+      {error && <div className="auth-error">{error}</div>}
+      <div className="table-scroll">
+        <table className="ts-table">
+          <thead>
+            <tr>
+              <th>Device</th>
+              <th>Signed in</th>
+              <th>Last active</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {sessions.map((s) => (
+              <tr key={s.id}>
+                <td title={s.user_agent ?? undefined}>
+                  {deviceLabel(s.user_agent)}
+                  {s.current && <span className="muted"> · this device</span>}
+                </td>
+                <td>{formatDateTime(s.created_at)}</td>
+                <td>{s.last_seen_at ? formatDateTime(s.last_seen_at) : "—"}</td>
+                <td>
+                  {!s.current && (
+                    <button type="button" className="btn ghost sm" onClick={() => void signOut(s.id)}>
+                      Sign out
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

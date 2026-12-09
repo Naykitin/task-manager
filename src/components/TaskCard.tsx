@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
@@ -7,11 +7,11 @@ import { IconChecklist, IconLink, IconPlay, IconStop } from "./Icons.tsx";
 import { KebabMenu, type MenuEntry } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Avatar, usePeople } from "../people.tsx";
-import { stripMarkdown } from "../markdown.ts";
+import { DescriptionPreview, SafeContent } from "./Markdown.tsx";
+import { useWorkingOn, WorkingFaces } from "../presence.tsx";
 
 interface Props {
   task: Task;
-  nowMs: number;
   busy: boolean;
   onStart: (task: Task) => void;
   onStop: (task: Task) => void;
@@ -91,10 +91,25 @@ export function TaskCard(props: Props) {
   );
 }
 
+/**
+ * The current time, ticking every second only while `active`. Each card with a running
+ * timer ticks by itself: a ticker in the board used to re-render every card of the board
+ * each second (measured ~0.5 s of script per 5 s on a 1,500-card board).
+ */
+function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
+}
+
 /** The inside of a card. Also drawn (inert) in the drag overlay, so the whole card follows the pointer. */
 export function TaskCardContent({
   task,
-  nowMs,
   busy,
   onStart,
   onStop,
@@ -113,7 +128,10 @@ export function TaskCardContent({
   // Team features off: byId is empty, so no initials and no assign items.
   const assignee = task.assignee_id ? byId.get(task.assignee_id) : undefined;
   const me = meId ? byId.get(meId) : undefined;
+  // Colleagues tracking time on it now (team features on and allowed by the owner).
+  const working = useWorkingOn(task.id);
   const running = task.running_entry != null;
+  const nowMs = useNow(running);
   const liveExtra = running
     ? Math.max(0, Math.floor((nowMs - new Date(task.running_entry!.started_at).getTime()) / 1000))
     : 0;
@@ -150,7 +168,11 @@ export function TaskCardContent({
       </div>
 
       {task.description && (
-        <div className="card-desc">{stripMarkdown(task.description)}</div>
+        <div className="card-desc">
+          <SafeContent fallback={task.description.slice(0, 300)}>
+            <DescriptionPreview source={task.description} />
+          </SafeContent>
+        </div>
       )}
 
       {task.links.length > 0 && (
@@ -212,9 +234,14 @@ export function TaskCardContent({
             🍅 {task.pomodoro_count}
           </span>
         )}
-        {assignee && (
-          <span className="card-assignee">
-            <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
+        {(working.length > 0 || assignee) && (
+          <span className="card-people">
+            <WorkingFaces workers={working} />
+            {assignee && (
+              <span className="card-assignee">
+                <Avatar person={assignee} label={`Assigned to ${assignee.name || assignee.email}`} />
+              </span>
+            )}
           </span>
         )}
       </div>

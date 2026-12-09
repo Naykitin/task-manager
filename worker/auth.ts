@@ -1,7 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
 import type { Env } from "./env.ts";
-import { HttpError } from "./util.ts";
+import { HttpError, newId } from "./util.ts";
 import { PLAN_SQL, parsePlan, type Plan } from "./plan.ts";
+import { auditCutoff } from "./lib/retention.ts";
 
 // ---------------------------------------------------------------------------
 // Password hashing — PBKDF2 via the Web Crypto API (works natively in Workers,
@@ -78,8 +79,11 @@ export async function verifyPassword(
 // Session JWTs (HS256) stored in an HttpOnly cookie.
 // ---------------------------------------------------------------------------
 
-const COOKIE_NAME = "tm_session";
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
+// "__Host-": the browser accepts this cookie only with Secure, Path=/ and no Domain, so
+// no subdomain (once the app has its own domain) can set or overwrite the session.
+// Renamed together with the sessions table (0026), which signs everyone out once anyway.
+const COOKIE_NAME = "__Host-tm_session";
+export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 function secretKey(env: Env): Uint8Array {
   if (!env.JWT_SECRET) {
@@ -88,13 +92,52 @@ function secretKey(env: Env): Uint8Array {
   return new TextEncoder().encode(env.JWT_SECRET);
 }
 
+/**
+ * Starts a session: a `sessions` row (so it can be listed and revoked) and a JWT that
+ * names it (`sid`). Expired and revoked rows of this login are pruned at the same time.
+ */
 export async function createSessionToken(
   userId: string,
   env: Env,
+  opts: {
+    /** Seconds; after a password change the new session is dated past the cut. */
+    issuedAt?: number;
+    /** The browser's User-Agent, to tell devices apart in Settings. */
+    userAgent?: string | null;
+    /**
+     * Sign-in by password: the hash that was just verified. The session row is written
+     * only if the stored hash is still that one, so a login that checked the old password
+     * while it was being changed cannot outlive the change (401 instead).
+     */
+    passwordHash?: string;
+  } = {},
 ): Promise<string> {
-  return new SignJWT({ sub: userId })
+  const sid = newId();
+  const expired = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
+  const results = await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND (created_at < ? OR revoked_at IS NOT NULL)").bind(userId, expired),
+    // Housekeeping on every sign-in (there is no cron): the AI activity log of logins that
+    // stopped using MCP is pruned here too, so the 90 days hold for everyone
+    // (idx_mcp_audit_created covers it).
+    env.DB.prepare("DELETE FROM mcp_audit_log WHERE created_at < ?").bind(auditCutoff()),
+    env.DB.prepare(
+      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at)
+       SELECT ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
+    ).bind(
+      sid,
+      userId,
+      opts.userAgent ? opts.userAgent.slice(0, 200) : null,
+      new Date().toISOString(),
+      opts.passwordHash ?? null,
+      userId,
+      opts.passwordHash ?? null,
+    ),
+  ]);
+  if (!results[results.length - 1].meta.changes) throw new HttpError(401, "Invalid email or password");
+  return new SignJWT({ sub: userId, sid })
     .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
+    .setAudience(SESSION_AUD)
+    .setIssuedAt(opts.issuedAt)
     .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
     .sign(secretKey(env));
 }
@@ -111,16 +154,21 @@ export type Role = "owner" | "member" | "viewer";
  *               only the boards of clients listed in viewer_clients (a column
  *               name from the viewer days). Owners: null, they see everything
  *  - seesMoney: rates and amounts may be shown (owner, or members_see_money)
+ *  - seesActivity: colleagues' current work and per-person hours may be shown
+ *               (owner, or a member while members_see_activity is on; never a viewer)
  *  - plan:      the ACCOUNT's plan (plan.ts: hasFeature / requirePlan)
  * Everything is read from the database on every request (never from the JWT),
  * so removing a member or changing a role takes effect immediately.
  */
 export interface Identity {
   actorId: string;
+  /** The browser session making the request (sessions.id); absent for API keys and OAuth. */
+  sessionId?: string;
   accountId: string;
   role: Role;
   clientScope: "all" | "selected" | null;
   seesMoney: boolean;
+  seesActivity: boolean;
   plan: Plan;
 }
 
@@ -131,6 +179,8 @@ export interface Identity {
 export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
   COALESCE((SELECT s.members_see_money FROM user_settings s
              WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money,
+  COALESCE((SELECT s.members_see_activity FROM user_settings s
+             WHERE s.user_id = COALESCE(u.account_id, u.id)), 1) AS members_see_activity,
   ${PLAN_SQL} AS plan`;
 
 export interface IdentityRow {
@@ -138,6 +188,7 @@ export interface IdentityRow {
   role: string | null;
   viewer_scope: string | null;
   members_see_money: number;
+  members_see_activity: number;
   plan: string | null;
 }
 
@@ -149,13 +200,21 @@ export interface IdentityRow {
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   const plan = parsePlan(row.plan);
   if (!row.account_id) {
-    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, plan };
+    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, seesActivity: true, plan };
   }
   const flag = row.members_see_money === 1;
   if (row.role === "member") {
     // A member sees everything unless the owner narrowed them; NULL means "all".
     const clientScope = row.viewer_scope === "selected" ? "selected" : "all";
-    return { actorId, accountId: row.account_id, role: "member", clientScope, seesMoney: flag, plan };
+    return {
+      actorId,
+      accountId: row.account_id,
+      role: "member",
+      clientScope,
+      seesMoney: flag,
+      seesActivity: row.members_see_activity === 1,
+      plan,
+    };
   }
   return {
     actorId,
@@ -163,28 +222,51 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
     role: "viewer",
     clientScope: row.role === "viewer" && row.viewer_scope === "all" ? "all" : "selected",
     seesMoney: flag,
+    seesActivity: false, // viewers never see who tracked what
     plan,
   };
 }
 
+/**
+ * Session tokens name their purpose and algorithm, so a token signed with the same
+ * JWT_SECRET for something else (the OAuth consent request) can never pass as a session.
+ */
+const SESSION_AUD = "tm-session";
+const SESSION_VERIFY = { audience: SESSION_AUD, algorithms: ["HS256"] };
+
 export async function resolveSession(token: string, env: Env): Promise<Identity | null> {
   try {
-    const { payload } = await jwtVerify(token, secretKey(env));
+    const { payload } = await jwtVerify(token, secretKey(env), SESSION_VERIFY);
     if (typeof payload.sub !== "string") return null;
-    // Reject sessions issued before "sign out everywhere" / a password change.
+    // Every session is a row now: a token without one (issued before sessions existed)
+    // or whose row was revoked (sign out, sign out everywhere, password change) is refused.
+    if (typeof payload.sid !== "string") return null;
     const row = await env.DB.prepare(
-      `SELECT u.sessions_valid_after, ${IDENTITY_COLUMNS} FROM users u WHERE u.id = ?`,
+      `SELECT u.sessions_valid_after, s.revoked_at AS session_revoked_at, s.last_seen_at AS session_seen_at,
+              ${IDENTITY_COLUMNS}
+         FROM users u JOIN sessions s ON s.id = ? AND s.user_id = u.id
+        WHERE u.id = ?`,
     )
-      .bind(payload.sub)
-      .first<{ sessions_valid_after: string | null } & IdentityRow>();
-    if (!row) return null;
+      .bind(payload.sid, payload.sub)
+      .first<{ sessions_valid_after: string | null; session_revoked_at: string | null; session_seen_at: string | null } & IdentityRow>();
+    if (!row || row.session_revoked_at) return null;
     if (
       row.sessions_valid_after &&
-      (payload.iat ?? 0) < Math.floor(Date.parse(row.sessions_valid_after) / 1000)
+      // <=: a session issued in the same second as the cut (iat has whole seconds) is
+      // cut too, e.g. a login that checked the old password while it was being changed.
+      (payload.iat ?? 0) <= Math.floor(Date.parse(row.sessions_valid_after) / 1000)
     ) {
       return null;
     }
-    return identityFromRow(payload.sub, row);
+    // "Last active" for the device list, at most once an hour per session.
+    if (!row.session_seen_at || Date.now() - Date.parse(row.session_seen_at) > 3_600_000) {
+      // Best effort: a failed write must never decide whether the person is signed in.
+      await env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?")
+        .bind(new Date().toISOString(), payload.sid)
+        .run()
+        .catch(() => undefined);
+    }
+    return { ...identityFromRow(payload.sub, row), sessionId: payload.sid };
   } catch {
     return null;
   }
@@ -204,6 +286,21 @@ export function sessionCookie(token: string): string {
     "Path=/",
     `Max-Age=${SESSION_TTL_SECONDS}`,
   ].join("; ");
+}
+
+/** Revokes the session a token names (sign out); a bad or expired token is ignored. */
+/** Returns the login whose session was revoked, or null. */
+export async function revokeSessionToken(token: string, env: Env): Promise<string | null> {
+  try {
+    const { payload } = await jwtVerify(token, secretKey(env), SESSION_VERIFY);
+    if (typeof payload.sid !== "string" || typeof payload.sub !== "string") return null;
+    const res = await env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+      .bind(new Date().toISOString(), payload.sid, payload.sub)
+      .run();
+    return res.meta.changes ? payload.sub : null;
+  } catch {
+    return null; // nothing to revoke
+  }
 }
 
 export function clearSessionCookie(): string {

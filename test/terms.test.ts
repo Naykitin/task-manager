@@ -116,3 +116,36 @@ describe("a login that has not accepted the current version", () => {
     expect(r.status).toBe(401);
   });
 });
+
+describe("MCP while new Terms are pending", () => {
+  it("lists tools but refuses to call them until the login accepts", async () => {
+    const { callTool, createApiKey, mcp, ok, register, TERMS } = await import("./helpers.ts");
+    const me = await register("terms-mcp@example.test");
+    const key = await createApiKey(me);
+    // New Terms: this login's acceptance is for an older version.
+    await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
+    expect((await mcp(key, "tools/list")).result.tools.length).toBeGreaterThan(0);
+    const refused = await callTool(key, "list_boards", {});
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("Terms of Service");
+    await ok("/api/account/terms", { method: "POST", as: me, body: { version: TERMS } });
+    expect((await callTool(key, "list_boards", {})).isError).toBe(false);
+  });
+});
+
+describe("MCP resources while new Terms are pending", () => {
+  it("are refused too", async () => {
+    const { createApiKey, mcp, register } = await import("./helpers.ts");
+    const me = await register("terms-mcp-resources@example.test");
+    const key = await createApiKey(me);
+    const listed = await mcp(key, "resources/list");
+    const uri = listed.result?.resources?.[0]?.uri;
+    await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
+    if (uri) {
+      const r = await mcp(key, "resources/read", { uri });
+      expect(r.error?.code).toBe(-32001);
+    }
+    const t = await mcp(key, "resources/templates/list");
+    expect(t.error?.code).not.toBe(-32001);
+  });
+});

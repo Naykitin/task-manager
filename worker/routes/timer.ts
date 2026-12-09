@@ -3,10 +3,12 @@ import type { TimeEntry } from "../../shared/types.ts";
 import { assertTaskVisible, assertTimeEntryAccess } from "../db.ts";
 import type { Identity } from "../auth.ts";
 import { requireCan, visibleBoards } from "../permissions.ts";
-import { HttpError, json, newId, nowIso, readJson } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../util.ts";
 import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts";
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
+import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -42,29 +44,44 @@ async function rateSnapshot(
   return row;
 }
 
-/** Stop whatever timer the user currently has running. Returns it if any. */
+/**
+ * Stop whatever timer the user currently has running. Returns it if any; null means
+ * nothing is running. If a simultaneous request closed the entry first, look again
+ * (the other request may have started a new one), so loops that stop "until null"
+ * never leave a timer behind.
+ */
 export async function stopRunningForUser(
   env: Env,
   userId: string,
   endedAt: string,
 ): Promise<TimeEntry | null> {
-  const running = await env.DB.prepare(
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const running = await findRunningEntry(env, userId);
+    if (!running) return null;
+
+    let end = cappedEnd(running.started_at, endedAt, await getAutoStopHours(env, userId));
+    // A start that lost a race stops a timer begun a moment after its own `now`.
+    if (end < running.started_at) end = running.started_at;
+    const duration = durationSeconds(running.started_at, end);
+    // Only if still running: a simultaneous stop must not move the end it already wrote.
+    const res = await env.DB.prepare(
+      "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
+    )
+      .bind(end, duration, running.id)
+      .run();
+    if (res.meta.changes) return { ...running, ended_at: end, duration_seconds: duration };
+  }
+  throw new HttpError(409, "The timer is being changed by another request, try again");
+}
+
+function findRunningEntry(env: Env, userId: string): Promise<TimeEntry | null> {
+  return env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries WHERE user_id = ? AND ended_at IS NULL
       ORDER BY started_at DESC LIMIT 1`,
   )
     .bind(userId)
     .first<TimeEntry>();
-  if (!running) return null;
-
-  endedAt = cappedEnd(running.started_at, endedAt, await getAutoStopHours(env, userId));
-  const duration = durationSeconds(running.started_at, endedAt);
-  await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ?",
-  )
-    .bind(endedAt, duration, running.id)
-    .run();
-  return { ...running, ended_at: endedAt, duration_seconds: duration };
 }
 
 /**
@@ -77,20 +94,40 @@ export async function openEntry(
   taskId: string,
   now: string,
 ): Promise<{ entry: TimeEntry; stopped: TimeEntry | null }> {
-  const stopped = await stopRunningForUser(env, userId, now);
-
   const id = newId();
   const snap = await rateSnapshot(env, taskId);
-  await env.DB.prepare(
+  const insert = env.DB.prepare(
     "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
-  )
-    .bind(id, taskId, userId, now, snap.rate_minor, snap.currency)
-    .run();
+  ).bind(id, taskId, userId, now, snap.rate_minor, snap.currency);
+
+  // The unique index idx_time_entries_one_running (0024) allows one open entry per login.
+  // Two simultaneous starts can both find nothing to stop; the loser's insert is refused
+  // and it stops the winner's timer and tries again, so the later start wins, as it
+  // would one after the other.
+  let stopped: TimeEntry | null = null;
+  for (let attempt = 0; ; attempt++) {
+    // The same start already landed (two Pomodoro auto-advances at once): keep it
+    // instead of stopping it at zero length and opening a copy.
+    const current = await findRunningEntry(env, userId);
+    if (current && current.task_id === taskId && current.started_at === now) {
+      return { entry: current, stopped };
+    }
+    stopped = (await stopRunningForUser(env, userId, now)) ?? stopped;
+    try {
+      await insert.run();
+      break;
+    } catch (e) {
+      if (!isUniqueViolation(e) || attempt >= 2) {
+        if (isUniqueViolation(e)) throw new HttpError(409, "Another timer was started at the same time");
+        throw e;
+      }
+    }
+  }
 
   // The caller's visibility was checked before this call; if the board turned private (or
   // left their client list) in between, take the entry back instead of leaving a timer
   // running on something they cannot see (and could not stop).
-  if (!(await taskInScope(env, userId, taskId))) {
+  if (!(await taskInScope(env, userId, taskId, { track: true }))) {
     await env.DB.prepare("DELETE FROM time_entries WHERE id = ?").bind(id).run();
     throw new HttpError(404, "Task not found");
   }
@@ -141,6 +178,71 @@ export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTi
   return { ...row, elapsed_seconds: elapsed };
 }
 
+export interface TeamTimer {
+  entry_id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
+  started_at: string;
+  elapsed_seconds: number;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  client_name: string | null;
+}
+
+/**
+ * Who else in the account is tracking right now (the caller's own timer is
+ * findActiveTimer). Only logins of this account, only boards the caller may see
+ * (a narrowed member never learns about work on hidden clients, a private board
+ * stays private), and nothing for viewers (they never see who tracked what) or for
+ * members while the owner has switched members_see_activity off.
+ */
+export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer[]> {
+  if (!teamActivityEnabled(env) || !who.seesActivity) return [];
+  // Auto-stop is lazy (it runs when a timer is read): apply each colleague's own
+  // limit first, so a forgotten timer is not shown as still running.
+  const open = await env.DB.prepare(
+    `SELECT DISTINCT te.user_id FROM time_entries te
+       JOIN users u ON u.id = te.user_id AND (u.id = ?1 OR u.account_id = ?1)
+      WHERE te.ended_at IS NULL AND te.user_id <> ?2 LIMIT 20`,
+  )
+    .bind(who.accountId, who.actorId)
+    .all<{ user_id: string }>();
+  for (const o of open.results) await autoStopExpired(env, o.user_id);
+  const vis = visibleBoards(who, "b");
+  const { results } = await env.DB.prepare(
+    `SELECT te.id AS entry_id, te.user_id, u.email, u.display_name AS name, u.avatar, u.avatar_tone,
+            te.started_at, t.id AS task_id, t.title AS task_title,
+            b.id AS board_id, b.name AS board_name, cl.name AS client_name
+       FROM time_entries te
+       JOIN users u ON u.id = te.user_id AND (u.id = ?1 OR u.account_id = ?1)
+       JOIN tasks t ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b ON b.id = c.board_id
+       LEFT JOIN clients cl ON cl.id = b.client_id
+      WHERE te.ended_at IS NULL AND te.user_id <> ?2 AND ${vis.sql}
+      ORDER BY te.started_at ASC
+      LIMIT 50`,
+  )
+    .bind(who.accountId, who.actorId, ...vis.binds)
+    .all<Omit<TeamTimer, "elapsed_seconds">>();
+  const now = Date.now();
+  return results.map((r) => ({
+    ...r,
+    elapsed_seconds: Math.max(0, Math.round((now - new Date(r.started_at).getTime()) / 1000)),
+  }));
+}
+
+/** GET /api/timer/team (404 while TEAM_ACTIVITY is off, like a route that does not exist) */
+export async function getTeamTimers(who: Identity, env: Env): Promise<Response> {
+  if (!teamActivityEnabled(env)) throw new HttpError(404, "Not found");
+  return json({ running: await findTeamTimers(env, who) });
+}
+
 /** GET /api/timer/active */
 export async function getActiveTimer(who: Identity, env: Env): Promise<Response> {
   return json({ active: await findActiveTimer(env, who) });
@@ -183,11 +285,12 @@ export async function stopTimer(
 
   const endedAt = cappedEnd(running.started_at, now, await getAutoStopHours(env, userId));
   const duration = durationSeconds(running.started_at, endedAt);
-  await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ?",
+  const res = await env.DB.prepare(
+    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
   )
     .bind(endedAt, duration, running.id)
     .run();
+  if (!res.meta.changes) throw new HttpError(409, "No running timer for this task");
 
   const entry: TimeEntry = {
     ...running,
@@ -197,7 +300,12 @@ export async function stopTimer(
   return json({ entry });
 }
 
-/** GET /api/tasks/:id/time-entries — every member's entries (each carries user_id). */
+/**
+ * GET /api/tasks/:id/time-entries — every member's entries (each carries user_id).
+ * Without seesActivity (a viewer, or a member while the owner hides colleagues'
+ * activity) only the caller's own entries: others' rows would show who is working
+ * on the task and for how long.
+ */
 export async function listTimeEntries(
   taskId: string,
   who: Identity,
@@ -205,11 +313,15 @@ export async function listTimeEntries(
 ): Promise<Response> {
   await assertTaskVisible(env, who, taskId);
   const { results } = await env.DB.prepare(
+    // A colleague's OPEN entry says who is tracking this task right now: only while
+    // colleagues' activity is switched on (lib/flags.ts); finished entries always.
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
-       FROM time_entries WHERE task_id = ?
+       FROM time_entries
+      WHERE task_id = ?1 AND (?2 = 1 OR user_id = ?3)
+        AND (?4 = 1 OR ended_at IS NOT NULL OR user_id = ?3)
       ORDER BY started_at DESC`,
   )
-    .bind(taskId)
+    .bind(taskId, who.seesActivity ? 1 : 0, who.actorId, teamActivityEnabled(env) ? 1 : 0)
     .all<TimeEntry>();
   return json({ entries: results });
 }
@@ -227,9 +339,8 @@ export async function createManualEntry(
   const body = await readJson<{ started_at?: string; ended_at?: string }>(req);
   const startedAt = parseIsoDate(body.started_at, "started_at");
   const endedAt = parseIsoDate(body.ended_at, "ended_at");
-  if (new Date(endedAt).getTime() <= new Date(startedAt).getTime()) {
-    throw new HttpError(400, "ended_at must be after started_at");
-  }
+  const problem = entryProblem(Date.parse(startedAt), Date.parse(endedAt));
+  if (problem) throw new HttpError(400, problem);
 
   const id = newId();
   const duration = durationSeconds(startedAt, endedAt);
@@ -267,32 +378,44 @@ export async function updateTimeEntry(
     throw new HttpError(400, "Nothing to update");
   }
 
-  const current = await env.DB.prepare(
-    "SELECT started_at, ended_at FROM time_entries WHERE id = ?",
-  )
-    .bind(entryId)
-    .first<{ started_at: string; ended_at: string | null }>();
-  if (!current) throw new HttpError(404, "Time entry not found");
+  // Read -> write only if unchanged: a stop landing in between (another tab, auto-stop,
+  // a role change) must not be undone by writing back the open end this request read.
+  for (let attempt = 0; ; attempt++) {
+    const current = await env.DB.prepare(
+      "SELECT started_at, ended_at FROM time_entries WHERE id = ?",
+    )
+      .bind(entryId)
+      .first<{ started_at: string; ended_at: string | null }>();
+    if (!current) throw new HttpError(404, "Time entry not found");
 
-  const startedAt =
-    body.started_at !== undefined
-      ? parseIsoDate(body.started_at, "started_at")
-      : current.started_at;
-  const endedAt =
-    body.ended_at !== undefined
-      ? parseIsoDate(body.ended_at, "ended_at")
-      : current.ended_at;
+    const startedAt =
+      body.started_at !== undefined
+        ? parseIsoDate(body.started_at, "started_at")
+        : current.started_at;
+    const endedAt =
+      body.ended_at !== undefined
+        ? parseIsoDate(body.ended_at, "ended_at")
+        : current.ended_at;
 
-  if (endedAt && new Date(endedAt).getTime() <= new Date(startedAt).getTime()) {
-    throw new HttpError(400, "ended_at must be after started_at");
+    if (endedAt) {
+      const problem = entryProblem(Date.parse(startedAt), Date.parse(endedAt));
+      if (problem) throw new HttpError(400, problem);
+    } else if (Date.parse(startedAt) > Date.now() + 60_000 || Date.parse(startedAt) < Date.now() - MAX_ENTRY_SECONDS * 1000) {
+      // A running entry: its start may not move into the future, nor further back than
+      // one entry may last (a backdated timer would bill for years when stopped).
+      throw new HttpError(400, "started_at of a running timer must be within the last 7 days");
+    }
+
+    const duration = endedAt ? durationSeconds(startedAt, endedAt) : null;
+    const res = await env.DB.prepare(
+      `UPDATE time_entries SET started_at = ?, ended_at = ?, duration_seconds = ?
+        WHERE id = ? AND started_at IS ? AND ended_at IS ?`,
+    )
+      .bind(startedAt, endedAt, duration, entryId, current.started_at, current.ended_at)
+      .run();
+    if (res.meta.changes) break;
+    if (attempt >= 2) throw new HttpError(409, "This entry is being changed elsewhere, try again");
   }
-
-  const duration = endedAt ? durationSeconds(startedAt, endedAt) : null;
-  await env.DB.prepare(
-    "UPDATE time_entries SET started_at = ?, ended_at = ?, duration_seconds = ? WHERE id = ?",
-  )
-    .bind(startedAt, endedAt, duration, entryId)
-    .run();
 
   const entry = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds

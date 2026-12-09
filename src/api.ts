@@ -7,6 +7,7 @@ import type {
   BoardDetail,
   ChecklistItem,
   Client,
+  ClientLink,
   Column,
   PomodoroSession,
   PomodoroSettings,
@@ -38,6 +39,7 @@ export interface AppSettings {
   voice_enabled: boolean;
   /** Owner only: members and viewers may see rates and amounts. */
   members_see_money?: boolean;
+  members_see_activity?: boolean;
   auto_stop_hours: number;
   pomodoro: PomodoroSettings;
   anthropic: { configured: boolean; source: "user" | null; last4: string | null };
@@ -74,6 +76,23 @@ export interface ActiveTimer {
   elapsed_seconds: number;
 }
 
+/** A colleague's running timer (GET /api/timer/team). */
+export interface TeamTimer {
+  entry_id: string;
+  user_id: string;
+  email: string;
+  name: string | null;
+  avatar: string | null;
+  avatar_tone: string | null;
+  started_at: string;
+  elapsed_seconds: number;
+  task_id: string;
+  task_title: string;
+  board_id: string;
+  board_name: string;
+  client_name: string | null;
+}
+
 export interface PomodoroState {
   session: PomodoroSession | null;
   settings: PomodoroSettings;
@@ -86,9 +105,47 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The error response body (e.g. an edit conflict's current task). */
+    public data: unknown = null,
   ) {
     super(message);
   }
+}
+
+/** 409 from a PATCH with `base`: someone changed the same field meanwhile. */
+export interface EditConflict {
+  code: "edit_conflict";
+  /** Fields that conflict (empty: too many simultaneous changes, try again). */
+  fields: string[];
+  /** Login that changed it, or null when the caller may not see colleagues' activity. */
+  updated_by: string | null;
+  /** The caller's own login (another tab, an AI assistant). */
+  updated_by_you?: boolean;
+  /** The current record, whichever kind was edited. */
+  task?: Task;
+  client?: Client;
+  board?: Board;
+  item?: ChecklistItem;
+}
+
+export function editConflictOf(e: unknown): EditConflict | null {
+  if (!(e instanceof ApiError) || e.status !== 409) return null;
+  const d = e.data as Partial<EditConflict> | null;
+  return d?.code === "edit_conflict" ? ({ fields: [], updated_by: null, ...d } as EditConflict) : null;
+}
+
+export interface DeviceSession {
+  id: string;
+  created_at: string;
+  last_seen_at: string | null;
+  user_agent: string | null;
+  /** The session making this request. */
+  current: boolean;
+}
+
+export interface SignOutResult {
+  ok: true;
+  revoked: { oauth_tokens: number; api_keys: number };
 }
 
 /** What "Delete account" removes: the whole account (owner) or one login. */
@@ -117,13 +174,15 @@ async function request<T>(
       window.dispatchEvent(new Event(PERMISSIONS_EVENT));
     }
     let message = res.statusText;
+    let data: unknown = null;
     try {
-      const data = (await res.json()) as { error?: string };
-      if (data?.error) message = data.error;
+      data = await res.json();
+      const err = (data as { error?: string } | null)?.error;
+      if (err) message = err;
     } catch {
       /* non-JSON error */
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -175,6 +234,8 @@ export const api = {
       pomodoro_enabled?: boolean;
       private?: boolean;
       budget?: BudgetSetting | null;
+      /** Name/budget the dialog started from (edit conflict check). */
+      base?: { name?: string; budget?: BudgetSetting | null };
     },
   ) =>
     request<{ board: Board }>(`/api/boards/${id}`, {
@@ -208,16 +269,34 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  updateClient: (id: string, patch: Partial<ClientInput> & { archived?: boolean; budget?: BudgetSetting | null }) =>
+  updateClient: (
+    id: string,
+    patch: Partial<ClientInput> & {
+      archived?: boolean;
+      budget?: BudgetSetting | null;
+      /** The values the form started from (edit conflict check); `force` overwrites. */
+      base?: Partial<ClientInput> & { budget?: BudgetSetting | null };
+      force?: boolean;
+    },
+  ) =>
     request<{ client: Client }>(`/api/clients/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
     }),
   deleteClient: (id: string) =>
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
+  // ---- Read-only client link (owner, Pro) ----
+  clientLink: (id: string) => request<{ link: ClientLink | null }>(`/api/clients/${id}/link`),
+  saveClientLink: (
+    id: string,
+    body: { show_money?: boolean; show_people?: boolean; show_descriptions?: boolean; expires_at?: string | null },
+  ) => request<{ link: ClientLink }>(`/api/clients/${id}/link`, { method: "PUT", body: JSON.stringify(body) }),
+  rotateClientLink: (id: string) => request<{ link: ClientLink }>(`/api/clients/${id}/link/rotate`, { method: "POST" }),
+  revokeClientLink: (id: string) => request<{ ok: true }>(`/api/clients/${id}/link`, { method: "DELETE" }),
 
   // ---- Active timer (any board) ----
   activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),
+  teamTimers: () => request<{ running: TeamTimer[] }>("/api/timer/team"),
 
   // ---- Pomodoro ----
   pomodoro: () => request<PomodoroState>("/api/pomodoro"),
@@ -235,7 +314,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ column_id, title, description, assignee_id }),
     }),
-  updateTask: (id: string, patch: { title?: string; description?: string; assignee_id?: string | null }) =>
+  /** `base`: the values the editor started from (edit conflict check); `force`: overwrite anyway. */
+  updateTask: (
+    id: string,
+    patch: {
+      title?: string;
+      description?: string;
+      assignee_id?: string | null;
+      base?: { title: string; description: string | null; assignee_id: string | null };
+      force?: boolean;
+    },
+  ) =>
     request<{ task: Task }>(`/api/tasks/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -245,7 +334,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ items }),
     }),
-  updateChecklistItem: (id: string, patch: { text?: string; done?: boolean }) =>
+  updateChecklistItem: (id: string, patch: { text?: string; done?: boolean; base?: { text: string } }) =>
     request<{ item: ChecklistItem }>(`/api/checklist/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -323,6 +412,7 @@ export const api = {
   updateSettings: (patch: {
     voice_enabled?: boolean;
     members_see_money?: boolean;
+    members_see_activity?: boolean;
     auto_stop_hours?: number;
     pomodoro?: Partial<PomodoroSettings>;
   }) =>
@@ -334,13 +424,19 @@ export const api = {
     }),
   deleteAnthropicKey: () =>
     request<AppSettings>("/api/settings/anthropic-key", { method: "DELETE" }),
-  changePassword: (current_password: string, new_password: string) =>
-    request<{ ok: true }>("/api/account/password", {
+  /** Also ends AI apps connected over OAuth and, with `revoke_api_keys`, API keys. */
+  changePassword: (current_password: string, new_password: string, revoke_api_keys: boolean) =>
+    request<SignOutResult>("/api/account/password", {
       method: "POST",
-      body: JSON.stringify({ current_password, new_password }),
+      body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
-  signOutEverywhere: () =>
-    request<{ ok: true }>("/api/account/sign-out-everywhere", { method: "POST" }),
+  listSessions: () => request<{ sessions: DeviceSession[] }>("/api/account/sessions"),
+  revokeSession: (id: string) => request<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
+  signOutEverywhere: (revoke_api_keys: boolean) =>
+    request<SignOutResult>("/api/account/sign-out-everywhere", {
+      method: "POST",
+      body: JSON.stringify({ revoke_api_keys }),
+    }),
 
   // ---- Your data: export and deletion ----
   accountExportUrl: "/api/account/export",
@@ -353,10 +449,12 @@ export const api = {
 
   // ---- Account members (owner only) ----
   listMembers: () => request<{ members: AccountMember[] }>("/api/account/members"),
+  // POST, not GET: the search text stays out of URLs and request logs.
   searchTasks: (q: string, limit = 8) =>
-    request<{ tasks: { id: string; title: string; board_name: string; column_name: string }[] }>(
-      `/api/tasks/search?q=${encodeURIComponent(q)}&limit=${limit}`,
-    ),
+    request<{ tasks: { id: string; title: string; board_name: string; column_name: string }[] }>("/api/tasks/search", {
+      method: "POST",
+      body: JSON.stringify({ q, limit }),
+    }),
   addTaskLink: (taskId: string, body: { task_id: string; relation_type: RelationType; direction: "outgoing" | "incoming" }) =>
     request<{ ok: true }>(`/api/tasks/${taskId}/links`, { method: "POST", body: JSON.stringify(body) }),
   removeTaskLink: (taskId: string, otherId: string, relation: RelationType, direction: "outgoing" | "incoming") =>

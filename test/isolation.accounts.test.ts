@@ -1,12 +1,14 @@
 // Account isolation over the REST API: a signed-in user of account B must not
 // read, change or even detect any data of account A. Every route that takes an
 // id answers 404 for another account's resource, and nothing in A changes.
+import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type AccountData, seedAccount, seedAnthropicKey, snapshot } from "./helpers.ts";
 
 let A: AccountData;
 let B: AccountData;
 let before: Record<string, unknown>;
+let aSessionId: string;
 
 beforeAll(async () => {
   A = await seedAccount("a");
@@ -14,9 +16,12 @@ beforeAll(async () => {
   // B gets a (fake) key so the voice routes get past the "no key" check and
   // reach the ownership check. Any outbound call would mean a missed check.
   await seedAnthropicKey(B.owner.id);
+  aSessionId = (await env.DB.prepare("SELECT id FROM sessions WHERE user_id = ? LIMIT 1").bind(A.owner.id).first<{ id: string }>())!.id;
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     throw new Error("outbound fetch is not allowed in isolation tests");
   });
+  // A's client has a link, so rotate and revoke have something to hit.
+  await api(`/api/clients/${A.clientId}/link`, { method: "PUT", as: A.owner, body: {} });
   before = await snapshot(A.owner.id);
 });
 
@@ -60,6 +65,10 @@ const probes: Probe[] = [
   ["delete checklist item", "DELETE", () => `/api/checklist/${A.checklistItemId}`],
   ["edit client", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ rate_minor: 1 })],
   ["delete client", "DELETE", () => `/api/clients/${A.clientId}`],
+  ["read client link", "GET", () => `/api/clients/${A.clientId}/link`],
+  ["create client link", "PUT", () => `/api/clients/${A.clientId}/link`, () => ({ show_money: true })],
+  ["rotate client link", "POST", () => `/api/clients/${A.clientId}/link/rotate`],
+  ["revoke client link", "DELETE", () => `/api/clients/${A.clientId}/link`],
   ["create board for client", "POST", () => "/api/boards", () => ({ name: "pwned", client_id: A.clientId })],
   ["link own board to client", "PATCH", () => `/api/boards/${B.boardId}`, () => ({ client_id: A.clientId })],
   ["start Pomodoro on task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],
@@ -70,6 +79,7 @@ const probes: Probe[] = [
   ["unlink A's task", "DELETE", () => `/api/tasks/${A.taskId}/links?task_id=${B.taskId}`],
   ["unlink own task from A's", "DELETE", () => `/api/tasks/${B.taskId}/links?task_id=${A.taskId}`],
   ["discard voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/discard`],
+  ["sign out A's session", "DELETE", () => `/api/account/sessions/${aSessionId}`],
   ["structure voice note", "POST", () => `/api/voice-notes/${A.voiceNoteId}/structure`, () => ({ board_id: B.boardId })],
   [
     "apply voice note",
@@ -126,6 +136,7 @@ describe("lists and searches never include another account's data", () => {
     ["API keys", () => "/api/api-keys"],
     ["me", () => "/api/auth/me"],
     ["people", () => "/api/account/people"],
+    ["team timers", () => "/api/timer/team"],
     ["people of own board", () => `/api/account/people?board_id=${B.boardId}`],
     ["tasks assigned to A's owner", () => `/api/tasks/search?assignee=${A.owner.id}`],
     ["tasks assigned to me", () => "/api/tasks/search?assignee=me"],
@@ -145,6 +156,14 @@ describe("lists and searches never include another account's data", () => {
     const r = await api(`/api/tasks/search?q=${encodeURIComponent(A.marker)}`, { as: B.owner });
     expect(r.status).toBe(200);
     expect(r.body.tasks).toEqual([]);
+  });
+
+  it("POST search (the app's) by another account's marker or board finds nothing", async () => {
+    const byText = await api("/api/tasks/search", { method: "POST", as: B.owner, body: { q: A.marker } });
+    expect(byText.status).toBe(200);
+    expect(byText.body.tasks).toEqual([]);
+    const byBoard = await api("/api/tasks/search", { method: "POST", as: B.owner, body: { q: "Task", board_id: A.boardId } });
+    expect(JSON.stringify(byBoard.body)).not.toContain(A.marker);
   });
 
   it("task search scoped to another account's board finds nothing", async () => {

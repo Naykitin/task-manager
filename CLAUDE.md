@@ -56,6 +56,11 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   reject it so a typo cannot pass silently.
 - Outbound `fetch` is mocked to throw in these tests: a missed ownership check
   must fail, not call Anthropic.
+- The operator CLI (`scripts/admin`) runs under plain Node and imports Worker
+  code (`routes/members.ts`, `routes/accountData.ts`). Those modules must not
+  import `cloudflare:workers` at runtime (e.g. via `hub.ts`); `npm test` also
+  loads the CLI modules under Node (`scripts/check-admin-import.mjs`) because
+  workerd tests cannot catch it.
 
 ## Rules
 
@@ -67,6 +72,12 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 - `private/` is local-only (excluded via `.git/info/exclude`; the repo is
   public). Never `git add -f` anything from it. Backups `backup-*.sql` are
   gitignored and must stay out of git.
+- **Features with a legal angle** (other people's data, money, public links, files,
+  monitoring of people, a new third-party service) get a row in
+  `private/legal-review-register.md` *before* they are built. Nothing in that
+  register ships in a public launch (Pro, payments, domain) until its status is
+  verified by a lawyer or gestor. Never claim "no legal problems": state what was
+  researched and that a professional must confirm.
 - License is **AGPL-3.0-only** (v1.9.0+). Outside code needs a CLA.
 
 ## Security model (read before touching `worker/`)
@@ -132,6 +143,10 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   (the test fails until it is). Deleted login ids go to `deleted_accounts`.
   The operator CLI (`scripts/admin`) records and reuses these same functions,
   so it needs no change; keep them free of reads that decide what to delete.
+- `tasks.tracked_seconds` and `tasks.pomodoro_total` are kept by triggers on
+  `time_entries` and `pomodoro_done` (migration `0029`). Never write them by hand;
+  a dump must create triggers after the rows (`lib/backup.ts` does), or a restore
+  counts time twice. `test/task-totals.test.ts` checks them against a live sum.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 

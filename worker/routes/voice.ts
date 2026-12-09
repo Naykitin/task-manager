@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { visibleBoards } from "../permissions.ts";
-import { hasFeature } from "../plan.ts";
+import { hasFeature, isTaskLimitViolation, taskLimitError, taskQuota, VOICE_NOTE_LIMIT } from "../plan.ts";
 import type { ApplyLinkInput, ApplyNewTaskInput, VoiceNote } from "../../shared/types.ts";
 import { buildInsertTaskStmt, getProjectSnapshot, loadTask } from "./tasks.ts";
 import { structureTranscript } from "../lib/structuring.ts";
@@ -31,17 +31,31 @@ export async function createVoiceNote(
   const userId = who.accountId;
   const body = await readJson<{ transcript?: string; audio_url?: string }>(req);
   const transcript = requireString(body.transcript, "transcript", { max: 20_000 });
+  // Only a short http(s) link is kept (it is never fetched by the server).
   const audioUrl =
     typeof body.audio_url === "string" && body.audio_url.trim()
       ? body.audio_url.trim()
       : null;
+  if (audioUrl && (audioUrl.length > 2000 || !/^https?:\/\//i.test(audioUrl))) {
+    throw new HttpError(400, "audio_url must be an http(s) link of at most 2000 characters");
+  }
 
   const id = newId();
-  await env.DB.prepare(
-    "INSERT INTO voice_notes (id, user_id, audio_url, transcript, status, author_id) VALUES (?, ?, ?, ?, 'pending', ?)",
+  // A cap per account, checked inside the insert (see VOICE_NOTE_LIMIT).
+  const limit = VOICE_NOTE_LIMIT[who.plan];
+  const stored = await env.DB.prepare(
+    `INSERT INTO voice_notes (id, user_id, audio_url, transcript, status, author_id)
+     SELECT ?, ?, ?, ?, 'pending', ? WHERE (SELECT COUNT(*) FROM voice_notes WHERE user_id = ?) < ?`,
   )
-    .bind(id, userId, audioUrl, transcript, who.actorId)
+    .bind(id, userId, audioUrl, transcript, who.actorId, userId, limit)
     .run();
+  if (!stored.meta.changes) {
+    throw new HttpError(
+      403,
+      `An account can keep at most ${limit.toLocaleString("en")} voice notes. Delete old ones first.`,
+      "voice_note_limit",
+    );
+  }
 
   const note = await env.DB.prepare(
     `SELECT id, user_id, audio_url, transcript, status, created_at, reviewed_at
@@ -119,11 +133,13 @@ export async function discardVoiceNote(
   env: Env,
 ): Promise<Response> {
   await assertVoiceNoteOwner(env, who, noteId);
-  await env.DB.prepare(
-    "UPDATE voice_notes SET status = 'discarded', reviewed_at = ? WHERE id = ?",
+  // Only a pending note, like apply: one decision per note.
+  const res = await env.DB.prepare(
+    "UPDATE voice_notes SET status = 'discarded', reviewed_at = ? WHERE id = ? AND status = 'pending'",
   )
     .bind(nowIso(), noteId)
     .run();
+  if (!res.meta.changes) throw new HttpError(409, "This note was already applied or discarded");
   return json({ ok: true });
 }
 
@@ -244,7 +260,7 @@ function validateApplyNewTask(input: unknown): ApplyNewTaskInput {
     throw new HttpError(400, "Each entry in new_tasks must be an object");
   }
   const t = input as Record<string, unknown>;
-  const title = requireString(t.title, "title", { max: 500 });
+  const title = requireString(t.title, "title", { max: 500 , line: true });
   const description =
     typeof t.description === "string" && t.description.trim() ? t.description.trim() : undefined;
   const columnId = requireString(t.column_id, "column_id");
@@ -269,7 +285,16 @@ export async function applyVoiceNote(
   if (!Array.isArray(body.new_tasks) || body.new_tasks.length === 0) {
     throw new HttpError(400, "new_tasks must be a non-empty array");
   }
-  const newTasks = body.new_tasks.map(validateApplyNewTask);
+  // Same caps as bulk_create_tasks over MCP: one request cannot write without bound.
+  if (body.new_tasks.length > 50) throw new HttpError(400, "At most 50 new tasks at once");
+  if (body.new_tasks.some((t) => Array.isArray((t as { links?: unknown })?.links) && (t as { links: unknown[] }).links.length > 20)) {
+    throw new HttpError(400, "At most 20 links per task");
+  }
+  // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
+  // The same list is checked below and written further down, so nothing unchecked is written.
+  const newTasks = body.new_tasks
+    .map(validateApplyNewTask)
+    .map((t) => ({ ...t, links: hasFeature(who, "links") ? (t.links ?? []) : [] }));
 
   // Verify ownership of every target column, resolve which board each one
   // belongs to, and — critically — verify every linked existing task
@@ -283,8 +308,7 @@ export async function applyVoiceNote(
   }
   for (const t of newTasks) {
     const targetBoardId = boardIdByColumn.get(t.column_id)!;
-    // Linking tasks is Pro: on Free the proposed tasks are created, their links are not.
-    for (const link of hasFeature(who, "links") ? (t.links ?? []) : []) {
+    for (const link of t.links) {
       const linkedTaskBoardId = await getTaskBoardId(env, who, link.task_id);
       if (linkedTaskBoardId !== targetBoardId) {
         throw new HttpError(
@@ -309,6 +333,7 @@ export async function applyVoiceNote(
 
   const stmts: D1PreparedStatement[] = [];
   const createdTaskIds: string[] = [];
+  const quota = taskQuota(who, newTasks.length);
 
   for (const t of newTasks) {
     const id = newId();
@@ -325,28 +350,44 @@ export async function applyVoiceNote(
         position,
         source: "ai_voice",
         originVoiceNoteId: noteId,
+        quota: createdTaskIds.length === 1 ? quota : undefined,
       }),
     );
 
-    for (const link of t.links ?? []) {
+    for (const link of t.links) {
       const [fromTaskId, toTaskId] =
         link.direction === "that_blocks_this" ? [link.task_id, id] : [id, link.task_id];
       stmts.push(
         env.DB.prepare(
-          "INSERT INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
+          // OR IGNORE: the same link proposed twice is one link, not a 500.
+          "INSERT OR IGNORE INTO task_links (id, from_task_id, to_task_id, relation_type) VALUES (?, ?, ?, ?)",
         ).bind(newId(), fromTaskId, toTaskId, link.relation_type),
       );
     }
   }
 
-  stmts.push(
-    env.DB.prepare("UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ?").bind(
-      nowIso(),
-      noteId,
-    ),
-  );
-
-  await env.DB.batch(stmts);
+  // Claim the note first: only a pending note is applied, once. A second apply (double
+  // click, two tabs) finds it reviewed and creates nothing.
+  const claimedAt = nowIso();
+  const claimed = await env.DB.prepare(
+    "UPDATE voice_notes SET status = 'reviewed', reviewed_at = ? WHERE id = ? AND status = 'pending'",
+  )
+    .bind(claimedAt, noteId)
+    .run();
+  if (!claimed.meta.changes) throw new HttpError(409, "This note was already applied or discarded");
+  try {
+    await env.DB.batch(stmts);
+  } catch (e) {
+    // Nothing of the batch was written: give the note back to the inbox.
+    // Only our own claim, untouched since.
+    await env.DB.prepare(
+      "UPDATE voice_notes SET status = 'pending', reviewed_at = NULL WHERE id = ? AND status = 'reviewed' AND reviewed_at = ?",
+    )
+      .bind(noteId, claimedAt)
+      .run();
+    if (isTaskLimitViolation(e)) throw taskLimitError(who);
+    throw e;
+  }
 
   const tasks = await Promise.all(createdTaskIds.map((id) => loadTask(env, id, null, who)));
   return json({ tasks });

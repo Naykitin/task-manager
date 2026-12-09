@@ -21,33 +21,39 @@ const HIDDEN = `(b.private = 1
                           OR b.client_id NOT IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = u.id))))`;
 
 /**
- * Is `boardId` visible to `userId`? Owners always see their boards; anyone else
+ * SQL: login `u` may see board `b`: it is a board of their account, and they own the
+ * account or it is not hidden from them. With `track`, they must also be able to track
+ * time (the owner or a member, not a viewer): a role change racing a timer start.
+ */
+const SEES = (track: boolean) => `(b.user_id = COALESCE(u.account_id, u.id)
+               AND (u.account_id IS NULL OR (NOT ${HIDDEN}${track ? " AND u.role = 'member'" : ""})))`;
+
+/**
+ * Is `boardId` visible to `userId`? Owners see their own boards; anyone else
  * needs a shared board whose client is in their list when they are limited.
  * Used where only an actor id is at hand (a Pomodoro session that outlived a
- * change of scope).
+ * change of scope). `track`: also able to track time there.
  */
-export async function boardInScope(env: Env, userId: string, boardId: string): Promise<boolean> {
+export async function boardInScope(env: Env, userId: string, boardId: string, opts: { track?: boolean } = {}): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 FROM users u
       WHERE u.id = ?1
-        AND (u.account_id IS NULL
-             OR EXISTS (SELECT 1 FROM boards b WHERE b.id = ?2 AND NOT ${HIDDEN}))`,
+        AND EXISTS (SELECT 1 FROM boards b WHERE b.id = ?2 AND ${SEES(!!opts.track)})`,
   )
     .bind(userId, boardId)
     .first();
   return row !== null;
 }
 
-/** Is the task on a board `userId` may see? (owners: always, within their account). */
-export async function taskInScope(env: Env, userId: string, taskId: string): Promise<boolean> {
+/** Is the task on a board `userId` may see (and, with `track`, track time on)? */
+export async function taskInScope(env: Env, userId: string, taskId: string, opts: { track?: boolean } = {}): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 FROM users u
       WHERE u.id = ?1
-        AND (u.account_id IS NULL
-             OR EXISTS (SELECT 1 FROM tasks t
-                          JOIN columns c ON c.id = t.column_id
-                          JOIN boards b ON b.id = c.board_id
-                         WHERE t.id = ?2 AND NOT ${HIDDEN}))`,
+        AND EXISTS (SELECT 1 FROM tasks t
+                      JOIN columns c ON c.id = t.column_id
+                      JOIN boards b ON b.id = c.board_id
+                     WHERE t.id = ?2 AND ${SEES(!!opts.track)})`,
   )
     .bind(userId, taskId)
     .first();
@@ -61,6 +67,8 @@ export async function taskInScope(env: Env, userId: string, taskId: string): Pro
  * not keep ticking on something hidden from them. Stops every such timer in the
  * account (or only `onlyUserId`'s) and drops their Pomodoro session, like
  * removing a member does. Time entries stay, they just end.
+ *
+ * A viewer's timer stops too: a viewer cannot track time (a demotion racing a start).
  *
  * For the same reason it unassigns tasks from people who can no longer see
  * them, or who became viewers (a viewer cannot work on a task).
@@ -81,7 +89,7 @@ export async function stopTimersOutsideScope(
       WHERE te.ended_at IS NULL
         AND u.account_id = ?1
         ${onlyUserId ? "AND u.id = ?2" : ""}
-        AND ${HIDDEN}`,
+        AND (u.role IS NOT 'member' OR ${HIDDEN})`,
   )
     .bind(...binds)
     .all<{ user_id: string }>();
@@ -101,7 +109,7 @@ export async function stopTimersOutsideScope(
             JOIN columns c ON c.id = t.column_id
             JOIN boards b ON b.id = c.board_id
             JOIN users u ON u.id = pomodoro_sessions.user_id
-           WHERE t.id = pomodoro_sessions.task_id AND ${HIDDEN})`,
+           WHERE t.id = pomodoro_sessions.task_id AND (u.role IS NOT 'member' OR ${HIDDEN}))`,
   )
     .bind(...binds)
     .run();

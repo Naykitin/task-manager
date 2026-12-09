@@ -11,6 +11,7 @@ import {
   grantPlan,
   ok,
   register,
+  seedAnthropicKey,
   snapshot,
   toolNames,
   type Session,
@@ -86,6 +87,42 @@ describe("Free account", () => {
     expect(r.body.code).toBe("plan_required");
   });
 
+  it("voice apply on Free creates the tasks but writes none of their links, not even unchecked ones", async () => {
+    const board = await ok(`/api/boards/${firstBoard}`, { as: free });
+    const columnId = board.board.columns[0].id;
+    const own = (await ok("/api/tasks", { method: "POST", as: free, body: { column_id: columnId, title: "own" } })).task.id;
+    // A task of another account: its id must never end up in a link row.
+    const other = await register("free-voice-other@example.test");
+    const otherBoard = await ok(`/api/boards/${await boardId(other)}`, { as: other });
+    const foreign = (await ok("/api/tasks", { method: "POST", as: other, body: { column_id: otherBoard.board.columns[0].id, title: "foreign" } })).task.id;
+
+    await seedAnthropicKey(free.id);
+    await ok("/api/settings", { method: "PATCH", as: free, body: { voice_enabled: true } });
+    const note = (await ok("/api/voice-notes", { method: "POST", as: free, body: { transcript: "free voice note" } })).note.id;
+    const r = await api(`/api/voice-notes/${note}/apply`, {
+      method: "POST",
+      as: free,
+      body: {
+        new_tasks: [
+          {
+            title: "from voice",
+            column_id: columnId,
+            links: [
+              { task_id: foreign, relation_type: "related", direction: "this_blocks_that" },
+              { task_id: own, relation_type: "related", direction: "this_blocks_that" },
+              { task_id: own, relation_type: "related", direction: "this_blocks_that" },
+            ],
+          },
+        ],
+      },
+    });
+    expect(r.status, r.text).toBeLessThan(300);
+    const links = await env.DB.prepare("SELECT COUNT(*) n FROM task_links WHERE from_task_id IN (?, ?) OR to_task_id IN (?, ?)")
+      .bind(foreign, own, foreign, own)
+      .first<{ n: number }>();
+    expect(links?.n).toBe(0);
+  });
+
   it("may still clear a budget (null)", async () => {
     await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { budget: null } });
   });
@@ -151,6 +188,24 @@ describe("Free account", () => {
       expect(r.isError, `${tool}: ${r.text}`).toBe(true);
       expect(r.text, tool).toMatch(/Pro/);
       expect(await snapshot(free.id), tool).toEqual(before);
+    }
+  });
+
+  it("is refused a client link with plan_required, changing nothing; may still see and revoke one", async () => {
+    const clients = (await ok("/api/clients", { as: free })).clients;
+    if (clients.length === 0) await ok("/api/clients", { method: "POST", as: free, body: { name: "First" } });
+    const clientId = (await ok("/api/clients", { as: free })).clients[0].id;
+    expect((await ok(`/api/clients/${clientId}/link`, { as: free })).link).toBeNull();
+    expect((await api(`/api/clients/${clientId}/link`, { method: "DELETE", as: free })).status).toBe(200);
+    for (const [method, path] of [
+      ["PUT", `/api/clients/${clientId}/link`],
+      ["POST", `/api/clients/${clientId}/link/rotate`],
+    ]) {
+      const before = await snapshot(free.id);
+      const r = await api(path, { method, as: free, body: method === "GET" ? undefined : {} });
+      expect(r.status, path).toBe(403);
+      expect(r.body.code).toBe("plan_required");
+      expect(await snapshot(free.id)).toEqual(before);
     }
   });
 

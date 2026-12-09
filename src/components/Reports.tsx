@@ -27,7 +27,7 @@ export function Reports() {
   const [clients, setClients] = useState<Client[]>([]);
   const [data, setData] = useState<ReportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [by, setBy] = useState<"clients" | "boards">("clients");
+  const [by, setBy] = useState<"clients" | "boards" | "people">("clients");
   const seq = useRef(0);
   const args = useRef({ start, end, clientId });
   args.current = { start, end, clientId };
@@ -44,7 +44,7 @@ export function Reports() {
     }
   }, []);
 
-  useLive(() => void load(true));
+  useLive(() => void load(true), ["time", "board", "account"]); // people's names too
   useEffect(() => {
     void load();
     api.listClients().then((r) => setClients(r.clients)).catch(() => {});
@@ -52,7 +52,8 @@ export function Reports() {
 
   const total = data?.totals.seconds ?? 0;
   const billable = data?.totals.billable_seconds ?? 0;
-  const rows = by === "clients" ? data?.clients ?? [] : data?.boards ?? [];
+  const hasPeople = (data?.people.length ?? 0) > 0;
+  const rows = by === "people" && hasPeople ? data?.people ?? [] : by === "boards" ? data?.boards ?? [] : data?.clients ?? [];
 
   return (
     <div className="report">
@@ -132,6 +133,7 @@ export function Reports() {
                 options={[
                   { id: "clients", label: "Clients" },
                   { id: "boards", label: "Boards" },
+                  ...(hasPeople ? [{ id: "people" as const, label: "People" }] : []),
                 ]}
                 onChange={setBy}
               />
@@ -143,7 +145,7 @@ export function Reports() {
               </div>
             ) : (
               <div className="report-split">
-                <Ring rows={data.clients} total={total} />
+                <Ring rows={rows} total={total} label={`Share of time by ${by === "people" && hasPeople ? "person" : by === "boards" ? "board" : "client"}`} />
                 <ReportTable rows={rows} money={canSeeMoney} total={total} />
               </div>
             )}
@@ -159,12 +161,12 @@ function colorOf(row: ReportRow, i: number): string {
 }
 
 /** Share of time per client as a ring (inline SVG, no chart library). */
-function Ring({ rows, total }: { rows: ReportRow[]; total: number }) {
+function Ring({ rows, total, label }: { rows: ReportRow[]; total: number; label: string }) {
   const r = 52;
   const c = 2 * Math.PI * r;
   let offset = 0;
   return (
-    <svg className="report-ring" viewBox="0 0 140 140" role="img" aria-label="Share of time by client">
+    <svg className="report-ring" viewBox="0 0 140 140" role="img" aria-label={label}>
       <circle cx="70" cy="70" r={r} className="report-ring-track" />
       {rows.map((row, i) => {
         const len = (row.seconds / total) * c;

@@ -1,20 +1,59 @@
+import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
-import { createSessionToken, hashPassword, sessionCookie, verifyPassword } from "../auth.ts";
-import { HttpError, json, readJson, requireString } from "../util.ts";
+import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
+import { HttpError, json, readBodyText, readJson, requireString } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
 
-async function invalidateOtherSessions(env: Env, userId: string): Promise<Response> {
-  await env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?")
-    .bind(new Date().toISOString(), userId)
-    .run();
-  // The current device gets a fresh session; every older one stops working.
-  const token = await createSessionToken(userId, env);
-  return json({ ok: true }, { headers: { "Set-Cookie": sessionCookie(token) } });
+/**
+ * Ends every other way in for this login: older sessions, AI apps connected over OAuth
+ * (they ask to sign in again) and, unless the person keeps them, API keys. Someone who
+ * learned the password could have created a key or connected an app; changing the
+ * password must cut that too.
+ */
+async function invalidateOtherSessions(
+  req: Request,
+  env: Env,
+  userId: string,
+  revokeApiKeys: boolean,
+  /** A new password hash, written in the same batch: the cut happens with it or not at all. */
+  newPasswordHash?: string,
+): Promise<Response> {
+  const now = new Date().toISOString();
+  const [, oauth, keys] = await env.DB.batch([
+    newPasswordHash
+      ? env.DB.prepare("UPDATE users SET sessions_valid_after = ?, password_hash = ? WHERE id = ?").bind(now, newPasswordHash, userId)
+      : env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(now, userId),
+    env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
+    revokeApiKeys
+      ? env.DB.prepare("UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId)
+      : env.DB.prepare("SELECT 1 WHERE 0"),
+    // An app approved but not yet exchanged would get fresh tokens after the cut.
+    env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
+    // Every browser session, this one too: this device gets a new one below.
+    env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
+  ]);
+  // Live sockets of the old sessions close; this device's tab reconnects with its new cookie.
+  const owner = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ account: string }>();
+  if (owner) await closeActorSockets(env, owner.account, userId);
+  // The current device gets a fresh session, dated after the cut (see resolveSession).
+  const token = await createSessionToken(userId, env, {
+    issuedAt: Math.floor(Date.parse(now) / 1000) + 1,
+    userAgent: req.headers.get("user-agent"),
+  });
+  return json(
+    { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0 } },
+    { headers: { "Set-Cookie": sessionCookie(token) } },
+  );
 }
+
+/** `revoke_api_keys` defaults to true: only an explicit false keeps the keys. */
+const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_keys !== false;
 
 /** POST /api/account/password - { current_password, new_password } */
 export async function changePassword(req: Request, userId: string, env: Env): Promise<Response> {
-  const body = await readJson<{ current_password?: unknown; new_password?: unknown }>(req);
+  const body = await readJson<{ current_password?: unknown; new_password?: unknown; revoke_api_keys?: unknown }>(req);
   const current = requireString(body.current_password, "current_password", { max: 200 });
   const next = requireString(body.new_password, "new_password", { min: 8, max: 200 });
 
@@ -26,15 +65,47 @@ export async function changePassword(req: Request, userId: string, env: Env): Pr
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  await env.DB.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
-    .bind(await hashPassword(next), userId)
-    .run();
-  return invalidateOtherSessions(env, userId);
+  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
 }
 
-/** POST /api/account/sign-out-everywhere - ends sessions on all other devices. */
-export async function signOutEverywhere(userId: string, env: Env): Promise<Response> {
-  return invalidateOtherSessions(env, userId);
+/** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */
+export async function signOutEverywhere(req: Request, userId: string, env: Env): Promise<Response> {
+  const text = await readBodyText(req);
+  let body: { revoke_api_keys?: unknown } = {};
+  if (text.trim()) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new HttpError(400, "Invalid JSON body");
+    }
+  }
+  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body ?? {}));
+}
+
+/** GET /api/account/sessions - this login's signed-in devices (browser sessions). */
+export async function listSessions(who: Identity, env: Env): Promise<Response> {
+  const since = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
+  const { results } = await env.DB.prepare(
+    `SELECT id, created_at, last_seen_at, user_agent FROM sessions
+      WHERE user_id = ? AND revoked_at IS NULL AND created_at > ?
+      ORDER BY COALESCE(last_seen_at, created_at) DESC LIMIT 50`,
+  )
+    .bind(who.actorId, since)
+    .all<{ id: string; created_at: string; last_seen_at: string | null; user_agent: string | null }>();
+  return json({ sessions: results.map((s) => ({ ...s, current: s.id === who.sessionId })) });
+}
+
+/** DELETE /api/account/sessions/:id - signs that device out (only this login's own). */
+export async function revokeSession(sessionId: string, who: Identity, env: Env): Promise<Response> {
+  const res = await env.DB.prepare(
+    "UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+  )
+    .bind(new Date().toISOString(), sessionId, who.actorId)
+    .run();
+  if (!res.meta.changes) throw new HttpError(404, "Session not found");
+  // That device's live socket closes; this login's other tabs reconnect with valid cookies.
+  await closeActorSockets(env, who.accountId, who.actorId);
+  return json({ ok: true });
 }
 
 /**

@@ -13,6 +13,11 @@ export interface Env {
    */
   SETTINGS_ENCRYPTION_KEY?: string;
   /**
+   * The previous SETTINGS_ENCRYPTION_KEY during a rotation: saved keys made with it still
+   * open and are re-encrypted with the current one when next used (lib/secretbox.ts).
+   */
+  SETTINGS_ENCRYPTION_KEY_PREVIOUS?: string;
+  /**
    * Optional comma-separated browser Origins allowed to call /mcp (e.g.
    * "https://claude.ai"). Requests without an Origin header (CLI/server
    * clients) are always allowed once authenticated.
@@ -33,6 +38,21 @@ export interface Env {
   SENTRY_ENVIRONMENT?: string;
   /** Private EU R2 bucket for the daily D1 backup (worker/lib/backup.ts); optional. */
   BACKUPS?: R2Bucket;
+  /**
+   * Encrypts every backup (lib/backupCrypto.ts), at least 32 characters. Without it no
+   * backup is written. Losing it means the backups cannot be read.
+   */
+  BACKUP_ENCRYPTION_KEY?: string;
+  /**
+   * "1" turns on the read-only client link (routes/share.ts). Off in production until
+   * its legal review (private/legal-review-register.md item 12); on in staging and tests.
+   */
+  CLIENT_LINKS?: string;
+  /**
+   * "1" turns on colleagues' activity: who is tracking now and People in the report
+   * (lib/flags.ts). Off in production until its legal review (register item 14).
+   */
+  TEAM_ACTIVITY?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

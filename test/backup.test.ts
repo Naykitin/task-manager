@@ -5,6 +5,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BACKUP_PREFIX, runBackup } from "../worker/lib/backup.ts";
+import { decryptBackup } from "../worker/lib/backupCrypto.ts";
 import { addMember, ok, seedAccount } from "./helpers.ts";
 
 async function tables(): Promise<string[]> {
@@ -25,7 +26,9 @@ async function dumpRows(): Promise<Record<string, string[]>> {
 
 async function indexes(): Promise<string[]> {
   const { results } = await env.DB.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+    // Triggers too: the task totals (migrations/0029) must come back, after the rows, so
+    // the restored totals are not counted twice (dumpRows compares them).
+    "SELECT type || ':' || name AS name FROM sqlite_master WHERE type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name",
   ).all<{ name: string }>();
   return results.map((r) => r.name);
 }
@@ -51,6 +54,12 @@ function splitSql(sql: string): string[] {
     }
     if (ch === "'" || ch === '"') quote = ch;
     if (ch === ";") {
+      // A trigger body holds statements of its own: it ends at "END;" (as in sqlite3_complete,
+      // which `wrangler d1 execute` follows).
+      if (/^\s*CREATE\s+(TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(cur) && !/\bEND\s*$/i.test(cur)) {
+        cur += ch;
+        continue;
+      }
       if (cur.trim()) out.push(cur.trim());
       cur = "";
       continue;
@@ -92,16 +101,47 @@ describe("retention", () => {
       put(`${BACKUP_PREFIX}2026-10-01.sql.gz`),
       put(`${BACKUP_PREFIX}2026-11-02.sql.gz`),
       put(`${BACKUP_PREFIX}2026-11-20.sql.gz`),
+      put(`${BACKUP_PREFIX}2026-10-05.sql.gz.enc`),
       put("elsewhere/2020-01-01.sql.gz"),
     ]);
     const r = await runBackup(env, new Date("2026-12-03T03:17:00.000Z"));
-    expect(r.deleted.sort()).toEqual([`${BACKUP_PREFIX}2026-10-01.sql.gz`, `${BACKUP_PREFIX}2026-11-02.sql.gz`]);
+    expect(r.deleted.sort()).toEqual([`${BACKUP_PREFIX}2026-10-01.sql.gz`, `${BACKUP_PREFIX}2026-10-05.sql.gz.enc`, `${BACKUP_PREFIX}2026-11-02.sql.gz`]);
     const keys = (await env.BACKUPS!.list()).objects.map((o) => o.key).sort();
     expect(keys).toEqual([
       `${BACKUP_PREFIX}2026-11-20.sql.gz`,
-      `${BACKUP_PREFIX}2026-12-03.sql.gz`,
+      `${BACKUP_PREFIX}2026-12-03.sql.gz.enc`,
       "elsewhere/2020-01-01.sql.gz",
     ]);
+  });
+});
+
+describe("encryption", () => {
+  it("refuses to write a backup without BACKUP_ENCRYPTION_KEY", async () => {
+    await expect(runBackup({ ...env, BACKUP_ENCRYPTION_KEY: undefined }, new Date("2026-12-05T03:17:00.000Z"))).rejects.toThrow(
+      /BACKUP_ENCRYPTION_KEY/,
+    );
+    expect(await env.BACKUPS!.get(`${BACKUP_PREFIX}2026-12-05.sql.gz.enc`)).toBeNull();
+  });
+
+  it("refuses a key shorter than 32 characters before reading the database", async () => {
+    await expect(runBackup({ ...env, BACKUP_ENCRYPTION_KEY: "short" }, new Date("2026-12-07T03:17:00.000Z"))).rejects.toThrow(/32/);
+  });
+
+  it("a changed header fails like a changed body", async () => {
+    const r = await runBackup(env, new Date("2026-12-08T03:17:00.000Z"));
+    const file = new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer());
+    const tampered = file.slice();
+    tampered[10] ^= 1; // inside the IV, part of the authenticated header
+    await expect(decryptBackup(env.BACKUP_ENCRYPTION_KEY!, tampered)).rejects.toThrow(/damaged/);
+  });
+
+  it("a backup opens only with its own key, and not after a change", async () => {
+    const r = await runBackup(env, new Date("2026-12-06T03:17:00.000Z"));
+    const file = new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer());
+    await expect(decryptBackup("another-backup-key-of-32-characters!!", file)).rejects.toThrow(/different/);
+    const tampered = file.slice();
+    tampered[tampered.length - 1] ^= 1;
+    await expect(decryptBackup(env.BACKUP_ENCRYPTION_KEY!, tampered)).rejects.toThrow(/damaged/);
   });
 });
 
@@ -120,12 +160,16 @@ describe("restore", () => {
     const before = await dumpRows();
     const indexesBefore = await indexes();
     const r = await runBackup(env, new Date("2026-12-04T03:17:00.000Z"));
-    expect(r.key).toBe(`${BACKUP_PREFIX}2026-12-04.sql.gz`);
+    expect(r.key).toBe(`${BACKUP_PREFIX}2026-12-04.sql.gz.enc`);
     expect(r.rows).toBeGreaterThan(20);
 
     const obj = await env.BACKUPS!.get(r.key);
     expect(obj?.customMetadata?.rows).toBe(String(r.rows));
-    const sql = await gunzip(await obj!.arrayBuffer());
+    const file = new Uint8Array(await obj!.arrayBuffer());
+    // Encrypted at rest: no gzip header, no readable SQL.
+    expect([file[0], file[1]]).not.toEqual([0x1f, 0x8b]);
+    expect(new TextDecoder().decode(file)).not.toContain("CREATE TABLE");
+    const sql = await gunzip(await decryptBackup(env.BACKUP_ENCRYPTION_KEY!, file));
 
     // Wipe: drop every table, children first.
     for (let pass = 0; pass < 5 && (await tables()).length; pass++) {
@@ -150,7 +194,7 @@ describe("a dump taken while the app is being written to", () => {
     // Simulate it: drop the boards rows from a real dump, so columns and tasks
     // point to boards that are not in the file.
     const r = await runBackup(env, new Date("2026-12-05T03:17:00.000Z"));
-    const sql = await gunzip(await (await env.BACKUPS!.get(r.key))!.arrayBuffer());
+    const sql = await gunzip(await decryptBackup(env.BACKUP_ENCRYPTION_KEY!, new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer())));
     const torn = splitSql(sql).filter((s) => !/^INSERT INTO "boards"/.test(s));
     const tablesBefore = await tables();
 
