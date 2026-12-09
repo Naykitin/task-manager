@@ -175,7 +175,14 @@ describe("switched off (TEAM_ACTIVITY unset, as in production until its legal re
       const log = await ok(`/api/tasks/${A.taskId}/time-entries`, { as: A.owner });
       expect(log.entries.some((e: { ended_at: string | null; user_id: string }) => e.ended_at === null && e.user_id !== A.owner.id)).toBe(false);
       const viaMcp = await callTool(key, "get_task", { task_id: A.taskId });
-      expect(viaMcp.text).not.toContain(member.id);
+      // Any object in the answer that is the member's open entry (finished ones may appear).
+      const openOfMember = (v: unknown): boolean =>
+        Array.isArray(v)
+          ? v.some(openOfMember)
+          : !!v && typeof v === "object" &&
+            (((v as { user_id?: string; ended_at?: unknown }).user_id === member.id && (v as { ended_at?: unknown }).ended_at === null) ||
+              Object.values(v).some(openOfMember));
+      expect(openOfMember(JSON.parse(viaMcp.text))).toBe(false);
       // ...and the timesheet does not count it as in progress.
       const ts = await ok("/api/timesheet?start=2026-01-01&end=2026-12-31", { as: A.owner });
       expect(ts.in_progress_seconds ?? 0).toBe(0);
