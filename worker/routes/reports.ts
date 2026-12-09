@@ -5,6 +5,7 @@ import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { isNarrowed, ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from "./timesheet.ts";
 
 // GET /api/reports?start=&end=&tzOffset=&client_id= (client_id: an id, or "none").
@@ -153,7 +154,7 @@ async function peopleRows(
   byPerson: Map<string, Acc>,
   bySecs: (a: ReportRow, b: ReportRow) => number,
 ): Promise<ReportRow[]> {
-  if (!who.seesActivity) return [];
+  if (!teamActivityEnabled(env) || !who.seesActivity) return [];
   const { results: users } = await env.DB.prepare(
     `SELECT id, email, display_name FROM users WHERE (id = ?1 OR account_id = ?1) AND (?2 = 1 OR account_id IS NULL OR COALESCE(role, 'viewer') <> 'viewer')`,
   )

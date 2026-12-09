@@ -280,6 +280,11 @@ shows through a client's budget. MCP: `get_report`, and `budget` on
 `update_client` / `update_board`; the `plan_my_day` prompt mentions budgets at
 80% or more.
 
+**Features held back from production** (`worker/lib/flags.ts`, until their legal
+review): `CLIENT_LINKS=1` (the client link below) and `TEAM_ACTIVITY=1` (who is
+tracking now: `GET /api/timer/team`, MCP `get_team_timers`, the marker on task cards;
+and People in the report). Staging and the tests set both; production sets neither.
+
 **Client link (Pro, owner only; off unless `CLIENT_LINKS=1`).** Settings → Clients
 → Client link makes a read-only page for one client at `/share#<token>`
 (`share.html`, its own small bundle): the client's boards that are not private,

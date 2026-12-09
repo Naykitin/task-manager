@@ -778,7 +778,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
   return (
     <PeopleProvider value={peopleValue}>
-    <PresenceProvider enabled={features.team}>
+    <PresenceProvider enabled={features.team && user?.team_activity === true}>
     <div className="board-wrap">
       <div className="board-head">
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />

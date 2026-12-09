@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { isTaskLimitViolation, taskLimitError, taskQuota } from "../plan.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
@@ -44,6 +45,8 @@ export interface Tool {
   scope: Scope;
   /** The role-level permission (permissions.ts) the tool needs on top of the key scope. */
   action?: Action;
+  /** A feature switch (lib/flags.ts): while it is off the tool is not listed or callable. */
+  enabled?: (env: Env) => boolean;
   inputSchema: Record<string, unknown>;
   annotations?: Record<string, unknown>;
   handler: (args: Args, ctx: ToolContext) => Promise<unknown>;
@@ -365,6 +368,7 @@ export const TOOLS: Tool[] = [
   },
   {
     name: "get_team_timers",
+    enabled: teamActivityEnabled,
     description:
       "Who else in the account is tracking time right now: person, task, board, client and elapsed seconds. Only boards you may see; empty when you work alone and for read-only (viewer) logins. Your own timer is get_active_timer.",
     scope: "read",

@@ -1,0 +1,20 @@
+import type { Env } from "../env.ts";
+
+// Features that are built but held back from production until their legal review
+// (private/legal-review-register.md). Each is on when its variable is "1": staging and
+// tests set them (wrangler.jsonc env.staging vars, vitest.config.ts), local dev through
+// .dev.vars; production leaves them unset.
+
+/** The read-only client link (routes/share.ts). Register item 12. */
+export function clientLinksEnabled(env: Env): boolean {
+  return env.CLIENT_LINKS === "1";
+}
+
+/**
+ * Colleagues' activity (register item 14): who is tracking now (GET /api/timer/team, MCP
+ * get_team_timers, the marker on task cards) and the People grouping of the report.
+ * The owner's members_see_activity switch still applies on top when it is on.
+ */
+export function teamActivityEnabled(env: Env): boolean {
+  return env.TEAM_ACTIVITY === "1";
+}

@@ -151,3 +151,28 @@ describe("a solo account", () => {
     expect(await running(solo.owner)).toEqual([]);
   });
 });
+
+describe("switched off (TEAM_ACTIVITY unset, as in production until its legal review)", () => {
+  it("hides who is tracking and People in the report, and says so to the app", async () => {
+    const { toolNames } = await import("./helpers.ts");
+    const key = await createApiKey(A.owner, ["read"]);
+    await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: member });
+    const saved = env.TEAM_ACTIVITY;
+    (env as { TEAM_ACTIVITY?: string }).TEAM_ACTIVITY = undefined;
+    try {
+      const r = await api("/api/timer/team", { as: A.owner });
+      expect(r.status).toBe(404);
+      expect(await toolNames(key)).not.toContain("get_team_timers");
+      const called = await callTool(key, "get_team_timers", {});
+      expect(called.isError).toBe(true);
+      const report = await ok("/api/reports?start=2026-01-01&end=2026-12-31", { as: A.owner });
+      expect(report.people).toEqual([]);
+      expect((await ok("/api/auth/me", { as: A.owner })).user.team_activity).toBeUndefined();
+    } finally {
+      (env as { TEAM_ACTIVITY?: string }).TEAM_ACTIVITY = saved;
+      await ok(`/api/tasks/${A.taskId}/timer/stop`, { method: "POST", as: member });
+    }
+    expect((await ok("/api/timer/team", { as: A.owner })).running).toEqual([]);
+    expect((await ok("/api/auth/me", { as: A.owner })).user.team_activity).toBe(true);
+  });
+});

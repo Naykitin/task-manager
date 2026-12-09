@@ -91,6 +91,7 @@
         "SENTRY_ENVIRONMENT": "staging",
         "TERMS_VERSION": "staging-test-1",
         "CLIENT_LINKS": "1",
+        "TEAM_ACTIVITY": "1",
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
       }
     }

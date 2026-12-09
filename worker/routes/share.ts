@@ -29,10 +29,8 @@ import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../
 import { Money } from "./timesheet.ts";
 import { monthStart } from "./reports.ts";
 
-/** The feature switch: on in local dev, tests and staging; off in production for now. */
-export function clientLinksEnabled(env: Env): boolean {
-  return env.CLIENT_LINKS === "1";
-}
+import { clientLinksEnabled } from "../lib/flags.ts";
+export { clientLinksEnabled };
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 /** The page lists at most this many tasks (a Pro account can hold 50,000). */

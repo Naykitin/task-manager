@@ -8,6 +8,7 @@ import { autoStopExpired, cappedEnd, getAutoStopHours } from "../lib/autostop.ts
 import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
+import { teamActivityEnabled } from "../lib/flags.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -201,7 +202,7 @@ export interface TeamTimer {
  * members while the owner has switched members_see_activity off.
  */
 export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer[]> {
-  if (!who.seesActivity) return [];
+  if (!teamActivityEnabled(env) || !who.seesActivity) return [];
   // Auto-stop is lazy (it runs when a timer is read): apply each colleague's own
   // limit first, so a forgotten timer is not shown as still running.
   const open = await env.DB.prepare(
@@ -236,8 +237,9 @@ export async function findTeamTimers(env: Env, who: Identity): Promise<TeamTimer
   }));
 }
 
-/** GET /api/timer/team */
+/** GET /api/timer/team (404 while TEAM_ACTIVITY is off, like a route that does not exist) */
 export async function getTeamTimers(who: Identity, env: Env): Promise<Response> {
+  if (!teamActivityEnabled(env)) throw new HttpError(404, "Not found");
   return json({ running: await findTeamTimers(env, who) });
 }
 

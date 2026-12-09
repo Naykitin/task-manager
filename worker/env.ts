@@ -48,6 +48,11 @@ export interface Env {
    * its legal review (private/legal-review-register.md item 12); on in staging and tests.
    */
   CLIENT_LINKS?: string;
+  /**
+   * "1" turns on colleagues' activity: who is tracking now and People in the report
+   * (lib/flags.ts). Off in production until its legal review (register item 14).
+   */
+  TEAM_ACTIVITY?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

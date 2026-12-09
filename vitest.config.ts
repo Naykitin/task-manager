@@ -21,6 +21,8 @@ export default defineConfig({
           TERMS_VERSION: "test-terms-1",
           // The read-only client link (off in production until its legal review).
           CLIENT_LINKS: "1",
+          // Colleagues' activity: who is tracking now, People in the report (register item 14).
+          TEAM_ACTIVITY: "1",
         },
       },
     })),
