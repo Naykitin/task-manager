@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
 import { api, type AppSettings, type DeletionSummary, type DeviceSession, type MemberInput, type SignOutResult } from "../api.ts";
-import { formatDate, formatDateTime } from "../format.ts";
+import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
@@ -1329,7 +1329,7 @@ function DeviceList() {
                   {deviceLabel(s.user_agent)}
                   {s.current && <span className="muted"> · this device</span>}
                 </td>
-                <td>{formatDate(s.created_at)}</td>
+                <td>{formatDateTime(s.created_at)}</td>
                 <td>{s.last_seen_at ? formatDateTime(s.last_seen_at) : "—"}</td>
                 <td>
                   {!s.current && (
