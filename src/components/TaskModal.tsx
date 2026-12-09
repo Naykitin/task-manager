@@ -8,6 +8,7 @@ import { formatDuration } from "../format.ts";
 import { Markdown } from "./Markdown.tsx";
 import { Popover } from "./Popover.tsx";
 import { Avatar, personLabel } from "../people.tsx";
+import { useWorkingOn, WorkingFaces, workingLabel } from "../presence.tsx";
 import { usePerms } from "../permissions.ts";
 import { useFeatures } from "../features.ts";
 import { ProBadge } from "./ProGate.tsx";
@@ -61,6 +62,13 @@ export function TaskModal({
 }: Props) {
   const [assignee, setAssignee] = useState<string>(initial?.assignee_id ?? "");
   const assigneePerson = people.find((p) => p.id === initial?.assignee_id);
+  const working = useWorkingOn(initial?.id);
+  const workingLine = working.length > 0 && (
+    <p className="task-working">
+      <WorkingFaces workers={working} />
+      <span aria-hidden="true">{workingLabel(working)}</span>
+    </p>
+  );
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [busy, setBusy] = useState(false);
@@ -191,6 +199,7 @@ export function TaskModal({
       <Modal title="Task" onClose={onCancel}>
         <div className="task-view">
           <h4 className="task-view-title">{task.title}</h4>
+          {workingLine}
           {assigneePerson && (
             <div className="task-props">
               <span className="prop-chip static">
@@ -267,6 +276,7 @@ export function TaskModal({
           onChange={(e) => setTitle(e.target.value)}
           maxLength={500}
         />
+        {workingLine}
         {(people.length > 0 || initial) && (
           <div className="task-props">
             {people.length > 0 && (

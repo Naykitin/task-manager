@@ -4185,64 +4185,54 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 }
 
 
-/* "Who is tracking now": a chip with colleagues' faces; a panel lists the timers. */
-.team-now-btn {
+/* "Who is working on this": colleagues' faces with a live dot, on the card and in the task window. */
+.card-people {
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 42px;
-  padding: 0 12px 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-elev);
-  color: var(--text);
-  cursor: pointer;
+  gap: 6px;
 }
-.team-now-dot {
-  width: 8px;
-  height: 8px;
+.card-people .card-assignee {
+  margin-left: 0;
+}
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.working-face {
+  position: relative;
+  display: inline-flex;
+}
+/* A live ring, so "working on it now" never reads as "assigned to". */
+.working-face .avatar {
+  box-shadow: 0 0 0 2px var(--bg-elev), 0 0 0 3.5px var(--live);
+}
+.working .working-face + .working-face {
+  margin-left: 4px;
+}
+.working-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--bg-elev);
   border-radius: 50%;
   background: var(--live);
 }
-.team-now-faces {
-  display: inline-flex;
-  gap: 2px;
-}
-.team-now-count {
-  font-size: 12px;
+.working-more {
+  font-size: 11px;
+  color: var(--text-faint);
   font-variant-numeric: tabular-nums;
 }
-.team-now-panel {
-  min-width: 280px;
-}
-.team-now-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-}
-.team-now-list li {
+.task-working {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-.team-now-what {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.team-now-what span {
-  overflow: hidden;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
   color: var(--text-faint);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.team-now-time {
-  font-variant-numeric: tabular-nums;
 }
 
 /* Edit conflict in the task form: a colleague changed the same field meanwhile. */

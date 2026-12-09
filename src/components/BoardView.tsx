@@ -24,6 +24,7 @@ import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
 import { PRO_NOTE } from "./ProGate.tsx";
 import { useFeatures } from "../features.ts";
 import { PeopleProvider, type PeopleValue } from "../people.tsx";
+import { PresenceProvider } from "../presence.tsx";
 import { useAuth } from "../auth.tsx";
 import type { Person } from "../../shared/types.ts";
 import { useLive } from "../live.ts";
@@ -777,6 +778,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
 
   return (
     <PeopleProvider value={peopleValue}>
+    <PresenceProvider enabled={features.team}>
     <div className="board-wrap">
       <div className="board-head">
         <BoardSwitcher groups={boardGroups} current={currentBoard} onSelect={(id) => void switchBoard(id)} />
@@ -1090,6 +1092,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
         />
       )}
     </div>
+    </PresenceProvider>
     </PeopleProvider>
   );
 }

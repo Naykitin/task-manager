@@ -705,7 +705,7 @@ function MembersSection() {
         <span>
           <strong>Members can see what colleagues are working on</strong>
           <small>
-            Shows who is tracking now, on which task, and each person&apos;s hours in the Timesheet and Report, so
+            Shows a colleague&apos;s face on the task they are tracking now and each person&apos;s hours in the Timesheet and Report, so
             two people do not pick up the same task. You always see it; viewers never do. Your members are told
             about this when they join.
           </small>
