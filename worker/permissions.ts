@@ -23,6 +23,7 @@ export type Action =
   | "board:delete"
   | "board:private" // make a board private (owner only) or shared again
   | "client:manage" // create/edit/archive/delete clients, change rates
+  | "client:share" // the read-only client link (owner only: it shows the account's work outside)
   | "budget:manage" // set budgets on clients and boards (money: owner only)
   | "time:track" // own timer, Pomodoro, manual entries, CSV import
   | "time:edit_any" // edit/delete other people's time entries
@@ -36,6 +37,7 @@ const ALLOWED: Record<Role, ReadonlySet<Action>> = {
     "board:delete",
     "board:private",
     "client:manage",
+    "client:share",
     "budget:manage",
     "time:track",
     "time:edit_any",

@@ -55,12 +55,39 @@ function minifyLanding(): Plugin {
   };
 }
 
+/** Dev server: /share is the client page (share.html), as Workers assets serve it in production. */
+function sharePage(): Plugin {
+  return {
+    name: "share-page",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === "/share" || req.url?.startsWith("/share?")) req.url = "/share.html";
+        next();
+      });
+    },
+  };
+}
+
 const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as {
   version: string;
 };
 
 export default defineConfig({
-  plugins: [legalPages(), minifyLanding(), react(), cloudflare()],
+  plugins: [legalPages(), minifyLanding(), sharePage(), react(), cloudflare()],
+  // Two pages: the app, and the public client page (no sign-in, its own small bundle).
+  // Client environment only: the Worker build has its own entry.
+  environments: {
+    client: {
+      build: {
+        rollupOptions: {
+          input: {
+            main: fileURLToPath(new URL("./index.html", import.meta.url)),
+            share: fileURLToPath(new URL("./share.html", import.meta.url)),
+          },
+        },
+      },
+    },
+  },
   // App version for error reports (Sentry release), in the client and the Worker.
   define: { __APP_VERSION__: JSON.stringify(version) },
 });

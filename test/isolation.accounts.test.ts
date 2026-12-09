@@ -20,6 +20,8 @@ beforeAll(async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     throw new Error("outbound fetch is not allowed in isolation tests");
   });
+  // A's client has a link, so rotate and revoke have something to hit.
+  await api(`/api/clients/${A.clientId}/link`, { method: "PUT", as: A.owner, body: {} });
   before = await snapshot(A.owner.id);
 });
 
@@ -63,6 +65,10 @@ const probes: Probe[] = [
   ["delete checklist item", "DELETE", () => `/api/checklist/${A.checklistItemId}`],
   ["edit client", "PATCH", () => `/api/clients/${A.clientId}`, () => ({ rate_minor: 1 })],
   ["delete client", "DELETE", () => `/api/clients/${A.clientId}`],
+  ["read client link", "GET", () => `/api/clients/${A.clientId}/link`],
+  ["create client link", "PUT", () => `/api/clients/${A.clientId}/link`, () => ({ show_money: true })],
+  ["rotate client link", "POST", () => `/api/clients/${A.clientId}/link/rotate`],
+  ["revoke client link", "DELETE", () => `/api/clients/${A.clientId}/link`],
   ["create board for client", "POST", () => "/api/boards", () => ({ name: "pwned", client_id: A.clientId })],
   ["link own board to client", "PATCH", () => `/api/boards/${B.boardId}`, () => ({ client_id: A.clientId })],
   ["start Pomodoro on task", "POST", () => "/api/pomodoro/start", () => ({ task_id: A.taskId })],

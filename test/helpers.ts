@@ -323,6 +323,9 @@ export async function snapshot(accountId: string): Promise<Record<string, unknow
     clients: await q(
       "SELECT COUNT(*) n, group_concat(name || ':' || ifnull(rate_minor, '') || ':' || ifnull(archived_at, ''), '|') v FROM (SELECT name, rate_minor, archived_at FROM clients WHERE user_id = ? ORDER BY id)",
     ),
+    client_links: await q(
+      "SELECT COUNT(*) n, group_concat(token_hash || ':' || show_money || show_people || show_descriptions || ':' || ifnull(expires_at, ''), '|') v FROM (SELECT * FROM client_links WHERE account_id = ? ORDER BY id)",
+    ),
     voice: await q("SELECT COUNT(*) n, group_concat(status, '|') v FROM (SELECT status FROM voice_notes WHERE user_id = ? ORDER BY id)"),
   };
 }

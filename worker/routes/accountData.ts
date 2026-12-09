@@ -55,6 +55,12 @@ async function exportWholeAccount(env: Env, accountId: string) {
       a,
     ),
     viewer_clients: await rows(env, `SELECT user_id, client_id FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS})`, a),
+    // The options only: the link itself (hash, encrypted copy) is a credential.
+    client_links: await rows(
+      env,
+      "SELECT client_id, show_money, show_people, show_descriptions, expires_at, created_at FROM client_links WHERE account_id = ?1 ORDER BY created_at",
+      a,
+    ),
     boards: await rows(
       env,
       "SELECT id, name, client_id, pomodoro_enabled, private, budget_kind, budget_amount, budget_period, created_at FROM boards WHERE user_id = ?1 ORDER BY created_at",
@@ -234,6 +240,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM columns WHERE board_id IN (${ACCOUNT_BOARDS})`),
     s("DELETE FROM boards WHERE user_id = ?1"),
     s(`DELETE FROM viewer_clients WHERE user_id IN (${ACCOUNT_USERS}) OR client_id IN (${ACCOUNT_CLIENTS})`),
+    s("DELETE FROM client_links WHERE account_id = ?1"),
     s("DELETE FROM clients WHERE user_id = ?1"),
     s(`DELETE FROM voice_notes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM api_keys WHERE user_id IN (${ACCOUNT_USERS})`),

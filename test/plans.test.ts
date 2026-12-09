@@ -191,6 +191,23 @@ describe("Free account", () => {
     }
   });
 
+  it("is refused a client link with plan_required, changing nothing", async () => {
+    const clients = (await ok("/api/clients", { as: free })).clients;
+    if (clients.length === 0) await ok("/api/clients", { method: "POST", as: free, body: { name: "First" } });
+    const clientId = (await ok("/api/clients", { as: free })).clients[0].id;
+    for (const [method, path] of [
+      ["PUT", `/api/clients/${clientId}/link`],
+      ["GET", `/api/clients/${clientId}/link`],
+      ["POST", `/api/clients/${clientId}/link/rotate`],
+    ]) {
+      const before = await snapshot(free.id);
+      const r = await api(path, { method, as: free, body: method === "GET" ? undefined : {} });
+      expect(r.status, path).toBe(403);
+      expect(r.body.code).toBe("plan_required");
+      expect(await snapshot(free.id)).toEqual(before);
+    }
+  });
+
   it("MCP get_report is refused", async () => {
     const key = await createApiKey(free, ["read"]);
     const r = await callTool(key, "get_report", { start: "2026-11-01", end: "2026-11-30" });

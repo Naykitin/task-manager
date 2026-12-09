@@ -32,6 +32,8 @@ export interface User {
    * the app asks before anything else (POST /api/account/terms). Absent: nothing to do.
    */
   terms_pending?: string;
+  /** The read-only client link is switched on on this server (CLIENT_LINKS). */
+  client_links?: boolean;
   /** True until this login finishes or skips the welcome steps (POST /api/account/onboarding). */
   onboarding_pending?: boolean;
 }
@@ -398,4 +400,51 @@ export interface Person {
   avatar_tone: string | null;
   /** With ?board_id=: may be assigned tasks on that board. */
   assignable?: boolean;
+}
+
+/**
+ * A client's read-only link as its owner sees it (GET/PUT /api/clients/:id/link).
+ * `url` is null when the link cannot be shown again (no encryption key on the
+ * server, or the key changed): the owner then makes a new link.
+ */
+export interface ClientLink {
+  url: string | null;
+  show_money: boolean;
+  show_people: boolean;
+  show_descriptions: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
+
+/** One task on the public client page. */
+export interface SharedTask {
+  title: string;
+  /** Only when the owner chose to show descriptions. */
+  description?: string | null;
+  /** Finished tracked time, all time. */
+  seconds: number;
+  steps_done: number;
+  steps_total: number;
+  /** The assignee's display name, only when the owner chose to show people. */
+  assignee?: string | null;
+}
+
+/** What the public client page shows (POST /api/share). Private boards never appear. */
+export interface SharedView {
+  client: { name: string; color: string | null };
+  generated_at: string;
+  /** Start of the current month in the viewer's time zone (month figures count from here). */
+  month_start: string;
+  totals: {
+    seconds: number;
+    month_seconds: number;
+    /** Only when the owner chose to show money: billable amounts per currency. */
+    amounts?: MoneyAmount[];
+    month_amounts?: MoneyAmount[];
+  };
+  /** The client's budget; a money budget only when money is shown. */
+  budget: { kind: "hours" | "money"; period: "total" | "month"; limit: number; spent: number; currency?: string } | null;
+  boards: { name: string; columns: { name: string; tasks: SharedTask[] }[] }[];
+  /** More tasks exist than the page lists. */
+  truncated: boolean;
 }

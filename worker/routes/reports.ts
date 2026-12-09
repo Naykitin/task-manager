@@ -177,7 +177,7 @@ async function peopleRows(
 const MAX_BUDGETS = 100;
 
 /** First moment of the current local month, as a UTC ISO string. */
-function monthStart(tzOffsetMin: number): string {
+export function monthStart(tzOffsetMin: number): string {
   const local = new Date(Date.now() + tzOffsetMin * 60_000);
   return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - tzOffsetMin * 60_000).toISOString();
 }

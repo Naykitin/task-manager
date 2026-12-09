@@ -29,7 +29,8 @@ export type Feature =
   | "members" // members and viewers
   | "reports" // Time -> Report, get_report
   | "budgets" // budgets on clients and boards
-  | "links"; // linking tasks (by hand, over MCP, or from Voice inbox proposals)
+  | "links" // linking tasks (by hand, over MCP, or from Voice inbox proposals)
+  | "client_links"; // the read-only client link (routes/share.ts)
 
 const RANK: Record<Plan, number> = { free: 0, pro: 1, team: 2 };
 
@@ -40,6 +41,7 @@ const NEEDS: Record<Feature, Plan> = {
   reports: "pro",
   budgets: "pro",
   links: "pro",
+  client_links: "pro",
 };
 
 export const FREE_BOARD_LIMIT = 1;
@@ -54,6 +56,7 @@ const LABEL: Record<Feature, string> = {
   reports: "Reports",
   budgets: "Budgets",
   links: "Linking tasks",
+  client_links: "Client links",
 };
 
 /**

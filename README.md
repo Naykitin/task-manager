@@ -280,6 +280,18 @@ shows through a client's budget. MCP: `get_report`, and `budget` on
 `update_client` / `update_board`; the `plan_my_day` prompt mentions budgets at
 80% or more.
 
+**Client link (Pro, owner only; off unless `CLIENT_LINKS=1`).** Settings → Clients
+→ Client link makes a read-only page for one client at `/share#<token>`
+(`share.html`, its own small bundle): the client's boards that are not private,
+their tasks, steps and finished hours, this month and in total, and the client's
+budget. Amounts (and a money budget), assignees' display names and task
+descriptions are off unless ticked for the link. `GET/PUT/DELETE
+/api/clients/:id/link`, `POST /api/clients/:id/link/rotate`; the page posts the
+token to `POST /api/share` (no sign-in, no cookie). Only a SHA-256 of the token is
+looked up; an encrypted copy (`SETTINGS_ENCRYPTION_KEY`) lets the owner copy it
+again. Revoked, expired, a deleted client or an account without Pro all answer the
+same 404. Migration `0028_client_links.sql`. Not over MCP.
+
 **Known limitation:** the owner cannot reset a member's password (the member
 changes it themselves, or the owner removes and re-adds them).
 

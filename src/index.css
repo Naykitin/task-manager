@@ -4252,3 +4252,162 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---- Public client page (share.html) ---- */
+.share-page {
+  min-height: 100%;
+  overflow-y: auto;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.share-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.share-brand {
+  font-family: var(--display);
+  font-weight: 600;
+}
+.share-ro {
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.share-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.share-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.share-title h1 {
+  margin: 0;
+  font-size: 26px;
+}
+.share-title + p {
+  margin: -8px 0 0;
+}
+.share-budget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.share-board h2 {
+  margin: 8px 0 10px;
+  font-size: 18px;
+}
+.share-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.share-column {
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.share-column h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.share-column ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.share-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-elev);
+  overflow-wrap: anywhere;
+}
+.share-task-desc {
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.share-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.share-empty {
+  max-width: 480px;
+  margin: 10vh auto 0;
+  text-align: center;
+}
+.share-foot {
+  padding: 16px 24px 24px;
+  text-align: center;
+}
+@media (max-width: 600px) {
+  .share-main { padding: 16px; }
+  .share-head { padding: 12px 16px; }
+}
+
+/* Client link window (Settings -> Clients). */
+.client-link {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.client-link > p { margin: 0; }
+.client-link-url {
+  display: flex;
+  gap: 8px;
+}
+.client-link-url input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.client-link-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.client-link-options legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.client-link-expiry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+@media (max-width: 600px) {
+  .client-link-url { flex-wrap: wrap; }
+  .client-link-url input { flex-basis: 100%; }
+}
