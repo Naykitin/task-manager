@@ -131,7 +131,8 @@ async function route(
 
   // One-click unsubscribe (RFC 8058): mail providers post from another site with no
   // cookie, so this one path and method is answered before the CSRF check. The token
-  // alone decides (routes/emailPrefs.ts); no session is read.
+  // alone decides (routes/emailPrefs.ts); no session is read. Limited per token inside;
+  // per IP only loosely here (Gmail and Yahoo post from shared addresses).
   if (isOneClickUnsubscribe(req, url)) {
     if (!(await allow(env.MCP_LIMITER, `unsub:${clientIp(req)}`))) return tooManyRequests();
     return emailPrefs.unsubscribeOneClick(req, url, env);
@@ -380,7 +381,7 @@ async function authedRoute(
   }
   if (a === "account" && b === "members" && c && !d) {
     if (method === "PATCH") return members.updateMember(req, c, who, env, ctx);
-    if (method === "DELETE") return members.deleteMember(c, who, env, ctx);
+    if (method === "DELETE") return members.deleteMember(req, c, who, env, ctx);
   }
   if (a === "account" && b === "profile" && !c && method === "PATCH") {
     return account.updateProfile(req, actorId, env);

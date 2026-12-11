@@ -152,8 +152,8 @@ export function activeProvider(env: Env): string | null {
 // A safety net against abuse and cost, on top of the per-login and per-address limits
 // of routes/email.ts: at most EMAIL_DAILY_LIMIT emails of each kind per UTC day go to
 // the provider. Each kind has its own budget, so a flood of sign-ups (verify) cannot
-// use up the password resets; the total is at most 4x the limit (1000 a day by default,
-// about EUR 0.25 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
+// use up the password resets; the total is at most 5x the limit (1250 a day by default,
+// about EUR 0.31 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
 // migration 0031; no personal data). Every attempt handed to a provider takes a slot,
 // even when the provider then fails; nothing is counted while sending is off.
 
@@ -161,12 +161,13 @@ export function activeProvider(env: Env): string | null {
  * The kinds of email; each has its own daily budget (email_send_counts.kind):
  *   reset     password reset links
  *   verify    email verification links
- *   security  service emails about the account: password changed, account deleted,
- *             membership added/changed/removed, new sign-in, new AI app, new API key
+ *   service   always-sent emails about the account: password changed, account or
+ *             login deleted, membership added/changed/removed
+ *   security  switchable security alerts: new sign-in, new AI app, new API key
  *   notify    reminders the person can switch off: timer still running
  * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
  */
-export type EmailKind = "reset" | "verify" | "security" | "notify";
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /** Count rows older than this are pruned as emails go out. */

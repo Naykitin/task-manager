@@ -18,7 +18,7 @@ import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, allowLoginAttempt, clientIp } from "./ratelimit.ts";
 import { PLAN_SQL, parsePlan } from "./plan.ts";
-import { inBackground, notifyOAuthGrant } from "./lib/notifications.ts";
+import { inBackground, notifyOAuthGrant, recordSignIn } from "./lib/notifications.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -479,7 +479,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
   return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env) });
 }
 
-async function authorizePost(req: Request, env: Env): Promise<Response> {
+async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   // CSRF defence in depth (session cookie is also SameSite=Lax).
   const origin = req.headers.get("Origin");
   if (origin !== originOf(req)) {
@@ -608,6 +608,9 @@ async function authorizePost(req: Request, env: Env): Promise<Response> {
       if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
       throw e;
     }
+    // A password sign-in here is a sign-in like the app's: a new device is an alert.
+    const signedIn = userId;
+    await inBackground(ctx, () => recordSignIn(env, signedIn, req.headers.get("user-agent"), req));
   }
   return redirectTo(authz.ru, { code, state: authz.st }, issuer, cookie);
 }
@@ -868,7 +871,7 @@ export async function handleOAuth(
     if (req.method === "POST") {
       if (path === "/oauth/register") return await register(req, env);
       if (path === "/oauth/token") return await token(req, env, ctx);
-      if (path === "/oauth/authorize") return await authorizePost(req, env);
+      if (path === "/oauth/authorize") return await authorizePost(req, env, ctx);
     }
   } catch (e) {
     if (e instanceof HttpError) return oauthError("server_error", e.message, e.status);

@@ -407,19 +407,21 @@ CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpos
 -- account data (not deleted or exported with one).
 CREATE TABLE IF NOT EXISTS email_send_counts (
   day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
-  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'security', 'notify')),
+  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify')),
   count        INTEGER NOT NULL,
   cap_reported INTEGER NOT NULL DEFAULT 0 CHECK (cap_reported IN (0, 1)),
   PRIMARY KEY (day, kind)
 );
 
 -- Service emails (migrations/0032_email_notifications.sql, worker/lib/notifications.ts).
--- Per-login switches for the switchable emails; no row = the defaults.
+-- Per-login switches for the switchable emails; no row = the defaults. unsub_version
+-- is in the HMAC of the unsubscribe links: bumping it ends the links already sent.
 CREATE TABLE IF NOT EXISTS email_prefs (
   user_id         TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   security_alerts INTEGER NOT NULL DEFAULT 1 CHECK (security_alerts IN (0, 1)),
   timer_running   INTEGER NOT NULL DEFAULT 1 CHECK (timer_running IN (0, 1)),
-  timer_hours     INTEGER NOT NULL DEFAULT 3 CHECK (timer_hours BETWEEN 1 AND 12),
+  timer_hours     INTEGER NOT NULL DEFAULT 4 CHECK (timer_hours BETWEEN 1 AND 12),
+  unsub_version   INTEGER NOT NULL DEFAULT 0,
   updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 -- Devices a login signed in from: SHA-256 of "browser family + OS" (no IP, no raw UA).
@@ -430,15 +432,16 @@ CREATE TABLE IF NOT EXISTS login_devices (
   last_seen_at  TEXT NOT NULL,
   PRIMARY KEY (user_id, device_hash)
 );
--- Per-recipient daily cap per topic of email (a rate-limit counter; not exported).
-CREATE TABLE IF NOT EXISTS email_login_counts (
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  topic   TEXT NOT NULL,
-  day     TEXT NOT NULL,                        -- UTC 'YYYY-MM-DD'
-  count   INTEGER NOT NULL,
-  PRIMARY KEY (user_id, topic, day)
+-- Per-recipient-address daily cap per topic of email (SHA-256 of the address; a
+-- rate-limit counter pruned after two days: not account data, survives a deletion).
+CREATE TABLE IF NOT EXISTS email_recipient_counts (
+  address_hash TEXT NOT NULL,                   -- SHA-256 hex of lower(trim(address))
+  topic        TEXT NOT NULL,
+  day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
+  count        INTEGER NOT NULL,
+  PRIMARY KEY (address_hash, topic, day)
 );
-CREATE INDEX IF NOT EXISTS idx_email_login_counts_day ON email_login_counts(day);
+CREATE INDEX IF NOT EXISTS idx_email_recipient_counts_day ON email_recipient_counts(day);
 
 -- Task totals (migrations/0029_task_totals.sql): every write of time or Pomodoros keeps
 -- tasks.tracked_seconds and tasks.pomodoro_total right, whatever code path made it.

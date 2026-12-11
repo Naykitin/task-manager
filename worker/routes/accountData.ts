@@ -271,10 +271,10 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM sessions WHERE user_id IN (${ACCOUNT_USERS})`),
     // Reset and verification links: credentials, never exported.
     s(`DELETE FROM email_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
-    // Email switches, known sign-in devices and per-login email counters.
+    // Email switches and known sign-in devices. (email_recipient_counts is keyed by an
+    // address hash, holds no login id and expires in two days: it must survive this.)
     s(`DELETE FROM email_prefs WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM login_devices WHERE user_id IN (${ACCOUNT_USERS})`),
-    s(`DELETE FROM email_login_counts WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),

@@ -279,6 +279,7 @@ export async function updateMember(
  * next request because requireAuth no longer finds the user.
  */
 export async function deleteMember(
+  req: Request,
   memberId: string,
   who: Identity,
   env: Env,
@@ -294,7 +295,7 @@ export async function deleteMember(
   // Read before the login goes: the address to tell, and whose account it was.
   const info = await memberLoginInfo(env, memberId, who.accountId);
   await removeMemberLogin(env, memberId, who.accountId);
-  if (info) await inBackground(ctx, () => notifyMemberLoginGone(env, info, "removed"));
+  if (info) await inBackground(ctx, () => notifyMemberLoginGone(env, info, "removed", req));
   return json({ ok: true });
 }
 
@@ -349,7 +350,6 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM login_devices WHERE user_id = ?").bind(memberId),
-    env.DB.prepare("DELETE FROM email_login_counts WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),

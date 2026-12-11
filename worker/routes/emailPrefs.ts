@@ -23,6 +23,8 @@ import {
   type EmailPrefs,
 } from "../lib/notifications.ts";
 import { HttpError, json, readBodyText, readJson } from "../util.ts";
+import { allow, tooManyRequests } from "../ratelimit.ts";
+import { sha256Hex } from "../apikeys.ts";
 
 /** GET /api/account/email-prefs */
 export async function getPrefs(who: Identity, env: Env): Promise<Response> {
@@ -77,6 +79,8 @@ export async function unsubscribeOneClick(req: Request, url: URL, env: Env): Pro
     }
   }
   if (!token || token.length > 200) throw new HttpError(400, INVALID);
+  // Per token (its hash in the key): mail providers share IPs, a token is one person's.
+  if (!(await allow(env.AUTH_LIMITER, `unsub-token:${(await sha256Hex(token)).slice(0, 32)}`))) return tooManyRequests();
   const target = await readUnsubscribeToken(env, token);
   if (!target) throw new HttpError(400, INVALID);
   await unsubscribe(env, target.userId, target.type);

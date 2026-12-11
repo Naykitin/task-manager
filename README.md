@@ -624,15 +624,15 @@ tracking:
 | `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
 | `EMAIL_PROJECT_ID` | var | Scaleway project id |
 | `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
-| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `security`, `notify`) (default `250` when unset or not a whole number; `0` stops all email). |
+| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `service`, `security`, `notify`) (default `250` when unset or not a whole number; `0` stops all email). |
 
 A global daily cap is the safety net against abuse and cost: every email handed to
 the provider first takes a slot in `email_send_counts` (one row per UTC day and kind,
 no personal data, migration `0031_email_send_counts.sql`; rows older than 40 days are
 pruned as emails go out), in one atomic statement, so parallel sends never pass the
 limit. Each kind has its own budget, so a flood of sign-ups cannot use up the
-password resets; the total is at most 4× the limit (1000 a day by default, about
-€0.25 at €0.25 per 1000). Past it nothing is sent: a reset request still answers the
+password resets; the total is at most 5× the limit (1250 a day by default, about
+€0.31 at €0.25 per 1000). Past it nothing is sent: a reset request still answers the
 same 200, a verification resend answers the same 503 as when the provider fails. The
 link of an email that did not go out stops working at once: when the cap refused it
 (no slot taken) it is deleted, so it counts toward neither the one-a-minute nor the
@@ -658,20 +658,34 @@ when `SITE_HOST` is set, else the app's `/legal/privacy`). Code:
 
 | Email | When | To | Switchable | Default | Kind (daily cap) |
 |---|---|---|---|---|---|
-| Password changed | after a change in Settings or a reset link | the login | no | always | `security` |
-| Account deleted | the owner deleted the whole account | the owner, and each member/viewer it had | no | always | `security` |
-| Login deleted | a member/viewer deleted their own login | that login | no | always | `security` |
-| Added to an account | the owner created a member/viewer (who added them, role, where to sign in; never the password) | the new login | no | always | `security` |
-| Role changed | the owner changed member ↔ viewer (a client-list change alone sends nothing) | that login | no | always | `security` |
-| Removed from an account | the owner removed a member/viewer | that login | no | always | `security` |
+| Password changed | after a change in Settings or a reset link | the login | no | always | `service` |
+| Account deleted | the owner deleted the whole account | the owner, and each member/viewer it had | no | always | `service` |
+| Login deleted | a member/viewer deleted their own login | that login | no | always | `service` |
+| Added to an account | the owner created a member/viewer (who added them, role, where to sign in; never the password) | the new login | no | always | `service` |
+| Role changed | the owner changed member ↔ viewer (a client-list change alone sends nothing) | that login | no | always | `service` |
+| Removed from an account | the owner removed a member/viewer | that login | no | always | `service` |
 | New sign-in | sign-in from a device (browser family + OS) this login has not used; never the first device of a login; at most one per device a day | the login | `security_alerts` | on | `security` |
 | AI app connected | an OAuth app got its first tokens (not a re-approval of an app still connected) | the login | `security_alerts` | on | `security` |
 | New API key | the login created an API key (prefix and scopes, never the key) | the login | `security_alerts` | on | `security` |
-| Timer still running | the login's own timer ran past its threshold (1–12 h, default 3); once per time entry; not when the auto-stop limit already ends it | the login that tracks the time | `timer_running` | on, 3 h | `notify` |
+| Timer still running | the login's own timer ran past its threshold (1–12 h, default 4); once per time entry; not when the auto-stop limit already ends it | the login that tracks the time | `timer_running` | on, 4 h | `notify` |
 
-Besides the global cap per kind, each recipient login gets at most 5 emails of one
-topic a day (`email_login_counts`). Emails go out after the answer
-(`ctx.waitUntil`) and never fail or slow the request.
+Always-sent emails (`service`) and switchable alerts (`security`) have separate daily
+budgets, so a flood of alerts cannot stop a "password changed". Besides the global
+cap per kind, each recipient **address** gets at most 5 emails of one topic a day
+(`email_recipient_counts`, keyed by a SHA-256 of the trimmed, lower-case address):
+creating and deleting member logins on one address does not reset it. Emails go out
+after the answer (`ctx.waitUntil`) and never fail or slow the request.
+
+Switchable emails (alerts and timer reminders) go only to logins whose address is
+confirmed (`email_verified_at`). A member or viewer login is created by the owner,
+who typed the address: it gets the always-sent emails about that access, but no
+switchable ones until the person confirms the address (the "Confirm your email"
+strip, or a password reset, which counts as confirming).
+
+The owner's display name appears in members' emails cleaned to letters, digits,
+spaces and `. - '` (at most 40 characters; a dot before a letter or digit becomes a
+space, so a name cannot look like a domain), always next to the owner's email:
+`Ann Smith (ann@example.com)`, or just the email.
 
 - `GET /api/account/email-prefs` → `{ prefs: { security_alerts, timer_running, timer_hours } }`
   and `PATCH` with any of those (booleans; `timer_hours` a whole number 1–12; unknown
@@ -687,15 +701,22 @@ topic a day (`email_login_counts`). Emails go out after the answer
   Scaleway `additional_headers`). `POST /api/email/unsubscribe` (token in `?t=` or a
   JSON `{ token }`) needs no sign-in and reads no cookie; it is the one path exempt
   from the cross-site write check (mail providers post from their own origin), is
-  limited per IP, idempotent, and answers 200 without a redirect; a malformed or
+  limited per token (10 a minute; mail providers post from shared IPs) with a loose
+  per-IP backstop, idempotent, and answers 200 without a redirect; a malformed or
   forged token gets one neutral 400. `GET` on it only redirects to the page. The
-  token is `<type>.<login id>.<HMAC-SHA256(JWT_SECRET, "email-unsubscribe-v1|login|type")>`:
-  nothing stored, no expiry, it can only switch that type off for that login.
-  Rotating `JWT_SECRET` ends the links in emails already sent (Settings still works).
+  token is `<type>.<login id>.<HMAC-SHA256(K, "email-unsubscribe-v1|login|type|version")>`
+  with `K = HKDF-SHA256(JWT_SECRET, info "email-unsubscribe-v1")` and `version` =
+  `email_prefs.unsub_version` (0 without a row): nothing else stored, no expiry, it
+  can only switch that type off for that login. The token is in a query string, so it
+  can reach request logs: to end the links already sent to one login, bump its
+  version (`UPDATE email_prefs SET unsub_version = unsub_version + 1 WHERE user_id = ?`,
+  or insert a row with `unsub_version = 1`). Rotating `JWT_SECRET` ends every link
+  (Settings still works).
   The unsubscribe route works whatever the flag, so a link always does what it says.
 - **New-device check**: `login_devices` keeps a SHA-256 of "browser family + OS"
   per login (no IP, no raw User-Agent), with first/last seen; devices unused for a
-  year are forgotten. Nothing is recorded while the flag is off.
+  year are forgotten. Checked on app sign-in and on a password sign-in in the OAuth
+  consent form. Nothing is recorded while the flag is off.
 - **Timer job**: cron `7 * * * *` (hourly; `wrangler.jsonc` `triggers`, production
   and staging). `scheduled()` dispatches by the cron string: `7 * * * *` runs the
   email job only while `EMAIL_FLOWS=1` (production: does nothing today), `17 3 * * *`
@@ -703,10 +724,11 @@ topic a day (`email_login_counts`). Emails go out after the answer
   marks the entry (`time_entries.long_run_notified_at`); entries started more than a
   week ago are skipped.
 - Data: migration `0032_email_notifications.sql` (`email_prefs`, `login_devices`,
-  `email_login_counts`, `time_entries.long_run_notified_at`, and the new kinds in
+  `email_recipient_counts`, `time_entries.long_run_notified_at`, and the new kinds in
   `email_send_counts`). Prefs and devices are deleted with the login or account and
-  are in the login's own export (the owner's in the account export); the counters
-  are deleted too but not exported (rate limits).
+  are in the login's own export (the owner's in the account export). The per-address
+  counters hold no login id, are pruned after two days and are neither deleted with
+  an account nor exported (like `email_send_counts`): a deletion must not reset them.
 
 ## Error reporting (optional)
 

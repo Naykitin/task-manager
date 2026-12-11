@@ -2,7 +2,7 @@
 // anything: every email is about the account itself, plain text, short, English, with
 // a fixed subject (no personal data) and a footer that says why it was sent.
 //
-// Always sent (no opt-out; kind "security"):
+// Always sent (no opt-out; kind "service", its own daily budget):
 //   password_changed   after a password change or a reset
 //   account_deleted    to the owner after the whole account is deleted, to each of its
 //                      members, and to a member or viewer who deleted their own login
@@ -13,16 +13,22 @@
 //   security_alerts    new sign-in from a new device, new AI app (OAuth), new API key;
 //                      kind "security"; default on
 //   timer_running      the timer still runs after the login's threshold (1-12 h,
-//                      default 3); hourly cron; kind "notify"; default on
+//                      default 4); hourly cron; kind "notify"; default on
+// Switchable emails go only to logins whose address is confirmed (email_verified_at):
+// an address someone else typed (a squatted sign-up, or a member login the owner
+// created: "address given by the owner") gets the always-sent emails about that
+// access, but no alerts until its owner proves the mailbox (verify link or reset).
 // Each switchable email carries a one-click unsubscribe for its type: a link to the
 // /unsubscribe page and the RFC 8058 headers List-Unsubscribe / List-Unsubscribe-Post
 // (both point at POST /api/email/unsubscribe, routes/emailPrefs.ts). Always-sent emails
 // never carry them.
 //
-// Caps: the global per-kind daily cap (lib/email.ts) and, per recipient login, at most
-// LOGIN_TOPIC_DAILY_CAP emails of one topic per UTC day (email_login_counts), so an
-// owner toggling a role or a script creating API keys cannot mailbomb one address.
-// A new-device alert is at most one per device per day.
+// Caps: the global per-kind daily cap (lib/email.ts) and, per recipient ADDRESS, at
+// most RECIPIENT_TOPIC_DAILY_CAP emails of one topic per UTC day
+// (email_recipient_counts, keyed by a SHA-256 of the address), so an owner creating
+// and deleting member logins on one address, toggling a role, or a script creating
+// API keys cannot mailbomb it; deleting a login does not reset the count. A
+// new-device alert is at most one per device per day.
 //
 // Every function here is quiet: it never throws into the request that triggered it,
 // and logs only a message (never an address, a name or a token).
@@ -43,7 +49,7 @@ export interface EmailPrefs {
   timer_hours: number;
 }
 
-export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 3 };
+export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4 };
 export const TIMER_HOURS_MIN = 1;
 export const TIMER_HOURS_MAX = 12;
 
@@ -73,13 +79,18 @@ export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs
 }
 
 // ---- Unsubscribe tokens ----------------------------------------------------------
-// token = <type code>.<login id>.<HMAC-SHA256(JWT_SECRET, "email-unsubscribe-v1|<login>|<type>")>
-// Stateless: nothing is stored, it never expires (an unsubscribe link must work a month
-// later), it can be used any number of times (idempotent) and it can only switch that
-// one type off for that one login. The HMAC input has a fixed prefix that no JWT
-// signing input (base64url "eyJ...") can have, so the shared secret cannot be abused
-// across the two. Rotating JWT_SECRET ends the links in emails already sent (the
-// Settings switch still works).
+// token = <type code>.<login id>.<HMAC-SHA256(K, "email-unsubscribe-v1|<login>|<type>|<version>")>
+// K = HKDF-SHA256(JWT_SECRET, salt "", info "email-unsubscribe-v1"): a key of its own,
+// never the session-signing key itself. <version> = email_prefs.unsub_version (0 when
+// the login has no row). Nothing else is stored, it never expires (an unsubscribe link
+// must work a month later), it can be used any number of times (idempotent) and it can
+// only switch that one type off for that one login.
+// The token travels in a query string (RFC 8058 needs it in the List-Unsubscribe URL),
+// so it can end up in request logs. To end the links of one login without rotating
+// JWT_SECRET, bump its version:
+//   UPDATE email_prefs SET unsub_version = unsub_version + 1 WHERE user_id = ?
+//   (INSERT a row with unsub_version = 1 when it has none)
+// Rotating JWT_SECRET ends every link (the Settings switch still works).
 
 const TYPE_CODE: Record<SwitchableType, string> = { security_alerts: "sec", timer_running: "timer" };
 const CODE_TYPE: Record<string, SwitchableType> = { sec: "security_alerts", timer: "timer_running" };
@@ -98,16 +109,29 @@ function fromB64url(s: string): Uint8Array {
 
 async function unsubscribeKey(env: Env): Promise<CryptoKey> {
   if (!env.JWT_SECRET) throw new Error("JWT_SECRET is not set");
-  return crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-    "verify",
-  ]);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode("email-unsubscribe-v1") },
+    base,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    false,
+    ["sign", "verify"],
+  );
 }
 
-const macInput = (userId: string, type: SwitchableType) => new TextEncoder().encode(`email-unsubscribe-v1|${userId}|${type}`);
+/** The login's current link version (0 without a prefs row). */
+async function unsubVersion(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT unsub_version FROM email_prefs WHERE user_id = ?")
+    .bind(userId)
+    .first<{ unsub_version: number }>();
+  return row?.unsub_version ?? 0;
+}
+
+const macInput = (userId: string, type: SwitchableType, version: number) =>
+  new TextEncoder().encode(`email-unsubscribe-v1|${userId}|${type}|${version}`);
 
 export async function unsubscribeToken(env: Env, userId: string, type: SwitchableType): Promise<string> {
-  const mac = await crypto.subtle.sign("HMAC", await unsubscribeKey(env), macInput(userId, type));
+  const mac = await crypto.subtle.sign("HMAC", await unsubscribeKey(env), macInput(userId, type, await unsubVersion(env, userId)));
   return `${TYPE_CODE[type]}.${userId}.${b64url(new Uint8Array(mac))}`;
 }
 
@@ -124,7 +148,7 @@ export async function readUnsubscribeToken(env: Env, token: string): Promise<{ u
     return null;
   }
   if (mac.length !== 32) return null;
-  const ok = await crypto.subtle.verify("HMAC", await unsubscribeKey(env), mac, macInput(userId, type));
+  const ok = await crypto.subtle.verify("HMAC", await unsubscribeKey(env), mac, macInput(userId, type, await unsubVersion(env, userId)));
   return ok ? { userId, type } : null;
 }
 
@@ -169,23 +193,30 @@ export function privacyUrl(env: Env, origin: string): string {
 
 // ---- Building and sending --------------------------------------------------------
 
-/** At most this many emails of one topic per recipient login per UTC day. */
-export const LOGIN_TOPIC_DAILY_CAP = 5;
+/** At most this many emails of one topic per recipient address per UTC day. */
+export const RECIPIENT_TOPIC_DAILY_CAP = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
+/** SHA-256 hex of the trimmed, lower-case address: the key of the per-address cap. */
+export async function addressHash(address: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address.trim().toLowerCase()));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * Takes one of the login's slots for a topic today, or false when `max` went out
- * already. One statement, so racing requests cannot pass it together.
+ * Takes one of the address's slots for a topic today, or false when `max` went out
+ * already. One statement, so racing requests cannot pass it together. Rows older than
+ * two days are pruned in the same batch.
  */
-async function claimLoginSlot(env: Env, userId: string, topic: string, max = LOGIN_TOPIC_DAILY_CAP): Promise<boolean> {
+async function claimRecipientSlot(env: Env, address: string, topic: string, max = RECIPIENT_TOPIC_DAILY_CAP): Promise<boolean> {
   const now = Date.now();
   const [, claim] = await env.DB.batch([
-    env.DB.prepare("DELETE FROM email_login_counts WHERE day < ?").bind(utcDay(now - 2 * DAY_MS)),
+    env.DB.prepare("DELETE FROM email_recipient_counts WHERE day < ?").bind(utcDay(now - 2 * DAY_MS)),
     env.DB.prepare(
-      `INSERT INTO email_login_counts (user_id, topic, day, count) VALUES (?1, ?2, ?3, 1)
-       ON CONFLICT(user_id, topic, day) DO UPDATE SET count = count + 1 WHERE count < ?4`,
-    ).bind(userId, topic, utcDay(now), max),
+      `INSERT INTO email_recipient_counts (address_hash, topic, day, count) VALUES (?1, ?2, ?3, 1)
+       ON CONFLICT(address_hash, topic, day) DO UPDATE SET count = count + 1 WHERE count < ?4`,
+    ).bind(await addressHash(address), topic, utcDay(now), max),
   ]);
   return claim.meta.changes > 0;
 }
@@ -221,18 +252,18 @@ function compose(env: Env, origin: string, to: string, subject: string, body: st
 }
 
 /**
- * Sends one service email: only while EMAIL_FLOWS is on, within the recipient's
- * per-topic cap when the recipient still has a login (`capUserId`). Never throws.
+ * Sends one service email: only while EMAIL_FLOWS is on, and within the recipient
+ * address's per-topic cap. Never throws.
  */
 async function deliver(
   env: Env,
   kind: EmailKind,
   msg: EmailMessage,
-  cap: { userId: string; topic: string; max?: number } | null,
+  cap: { topic: string; max?: number },
 ): Promise<SendOutcome | "skipped"> {
   try {
     if (!emailFlowsEnabled(env)) return "skipped";
-    if (cap && !(await claimLoginSlot(env, cap.userId, cap.topic, cap.max))) return "skipped";
+    if (!(await claimRecipientSlot(env, msg.to, cap.topic, cap.max))) return "skipped";
     return await sendEmailQuietly(env, msg, kind);
   } catch (e) {
     console.error("service email not sent:", e instanceof Error ? e.message : "unknown error");
@@ -259,15 +290,35 @@ export function inBackground(ctx: ExecutionContext | undefined, work: () => Prom
 interface LoginRow {
   id: string;
   email: string;
+  email_verified_at?: string | null;
 }
 
 async function loadLogin(env: Env, userId: string): Promise<LoginRow | null> {
-  return env.DB.prepare("SELECT id, email FROM users WHERE id = ?").bind(userId).first<LoginRow>();
+  return env.DB.prepare("SELECT id, email, email_verified_at FROM users WHERE id = ?").bind(userId).first<LoginRow>();
 }
 
-/** "Ana (ana@example.com)" or "ana@example.com". */
+/**
+ * A display name fit for an email: letters, digits, spaces and . - ' only, at most 40
+ * characters. A dot followed by a letter or digit becomes a space, so a name cannot
+ * look like a domain or a link ("Verify at evil.example now" -> "Verify at evil
+ * example now"); "J. Smith" and "Smith Ltd." keep theirs. Null when nothing is left.
+ */
+export function safePersonName(name: string | null | undefined): string | null {
+  const clean = (name ?? "")
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N} .'-]+/gu, " ")
+    .replace(/\.(?=[\p{L}\p{N}])/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40)
+    .trim();
+  return /[\p{L}\p{N}]/u.test(clean) ? clean : null;
+}
+
+/** "Ann Smith (ann@example.com)" or "ann@example.com". */
 function personLabel(name: string | null | undefined, email: string): string {
-  return name ? `${name} (${email})` : email;
+  const safe = safePersonName(name);
+  return safe ? `${safe} (${email})` : email;
 }
 
 /** The account owner as members see them. */
@@ -306,7 +357,7 @@ export async function notifyPasswordChanged(env: Env, userId: string, how: "chan
     ],
     { reason: "the password of your Naykit login changed" },
   );
-  await deliver(env, "security", msg, { userId, topic: "password" });
+  await deliver(env, "service", msg, { topic: "password" });
 }
 
 /** People to tell when a whole account is deleted, read BEFORE the deletion. */
@@ -329,7 +380,7 @@ export async function notifyAccountDeleted(
   const when = utcTime(Date.now());
   await deliver(
     env,
-    "security",
+    "service",
     compose(
       env,
       origin,
@@ -343,12 +394,12 @@ export async function notifyAccountDeleted(
       ],
       { reason: "your Naykit account was deleted (this is the last email about it)" },
     ),
-    null,
+    { topic: "account" },
   );
   for (const m of who.members) {
     await deliver(
       env,
-      "security",
+      "service",
       compose(
         env,
         origin,
@@ -360,7 +411,7 @@ export async function notifyAccountDeleted(
         ],
         { reason: "you had a login in that Naykit account (this is the last email about it)" },
       ),
-      null,
+      { topic: "membership" },
     );
   }
 }
@@ -413,7 +464,7 @@ export async function notifyMemberLoginGone(
           ],
           { reason: "the owner of a Naykit account removed your login (this is the last email about it)" },
         );
-  await deliver(env, "security", msg, null);
+  await deliver(env, "service", msg, { topic: "membership" });
 }
 
 /** To a member or viewer the owner just created (the password is never in the email). */
@@ -438,7 +489,7 @@ export async function notifyMemberAdded(env: Env, memberId: string, accountId: s
     ],
     { reason: "the owner of a Naykit account created a login for you" },
   );
-  await deliver(env, "security", msg, { userId: memberId, topic: "membership" });
+  await deliver(env, "service", msg, { topic: "membership" });
 }
 
 /** To a member or viewer whose role the owner changed. */
@@ -467,7 +518,7 @@ export async function notifyMemberRoleChanged(
     ],
     { reason: "the owner of the Naykit account you belong to changed your role" },
   );
-  await deliver(env, "security", msg, { userId: memberId, topic: "membership" });
+  await deliver(env, "service", msg, { topic: "membership" });
 }
 
 // ---- Switchable: security alerts -------------------------------------------------
@@ -484,14 +535,15 @@ async function securityAlert(
   if (!emailFlowsEnabled(env)) return;
   const origin = appOrigin(env, req);
   const user = await loadLogin(env, userId);
-  if (!origin || !user) return;
+  // Alerts only to a confirmed address (see the top of this file).
+  if (!origin || !user || !user.email_verified_at) return;
   if (!(await getEmailPrefs(env, userId)).security_alerts) return;
   const token = await unsubscribeToken(env, userId, "security_alerts");
   const msg = compose(env, origin, user.email, subject, body(user.email, origin), {
     reason: "security alerts are on for your Naykit login",
     unsubscribe: { type: "security_alerts", token },
   });
-  await deliver(env, "security", msg, { userId, topic, max });
+  await deliver(env, "security", msg, { topic, max });
 }
 
 const IF_NOT_YOU = (origin: string) => [
@@ -659,6 +711,7 @@ export async function runTimerReminders(env: Env, now = Date.now()): Promise<num
        LEFT JOIN email_prefs p ON p.user_id = e.user_id
        LEFT JOIN user_settings s ON s.user_id = e.user_id
       WHERE e.ended_at IS NULL AND e.long_run_notified_at IS NULL
+        AND u.email_verified_at IS NOT NULL
         AND COALESCE(p.timer_running, 1) = 1
         AND e.started_at <= strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-' || COALESCE(p.timer_hours, ?3) || ' hours')
         AND e.started_at > strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-' || ?2 || ' hours')
@@ -693,7 +746,7 @@ export async function runTimerReminders(env: Env, now = Date.now()): Promise<num
       ],
       { reason: "timer reminders are on for your Naykit login", unsubscribe: { type: "timer_running", token } },
     );
-    const outcome = await deliver(env, "notify", msg, { userId: e.user_id, topic: "timer" });
+    const outcome = await deliver(env, "notify", msg, { topic: "timer" });
     if (outcome === "sent") sent += 1;
     // The global cap refused it: try again on the next run.
     if (outcome === "capped") {

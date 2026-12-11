@@ -35,8 +35,8 @@ const KNOWN_TABLES = [
   "columns",
   "d1_migrations",
   "deleted_accounts",
-  "email_login_counts",
   "email_prefs",
+  "email_recipient_counts",
   "email_send_counts",
   "email_tokens",
   "mcp_audit_log",
@@ -60,8 +60,18 @@ const KNOWN_TABLES = [
 ];
 
 /** Not user data: app-level registrations (e.g. "Claude"), the deletion log, the
- * operator log (ids only) and the global email count per day (no ids at all). */
-const NOT_ACCOUNT_DATA = new Set(["admin_audit", "deleted_accounts", "email_send_counts", "oauth_clients", "d1_migrations"]);
+ * operator log (ids only), the global email count per day (no ids at all) and the
+ * short-lived per-address email cap. */
+const NOT_ACCOUNT_DATA = new Set([
+  "admin_audit",
+  "deleted_accounts",
+  "email_send_counts",
+  // Per-address email cap: an address hash, no login id, pruned after two days; it must
+  // outlive a deletion, or deleting and re-creating a login would reset it.
+  "email_recipient_counts",
+  "oauth_clients",
+  "d1_migrations",
+]);
 
 async function tables(): Promise<string[]> {
   const { results } = await env.DB.prepare(
@@ -147,14 +157,13 @@ async function enrich(A: AccountData, member: Session, viewer: Session): Promise
       .run();
   }
 
-  // Email switches, known sign-in devices and per-login email counters for every login.
+  // Email switches and known sign-in devices for every login.
   for (const who of [A.owner, member, viewer]) {
     await ok("/api/account/email-prefs", { method: "PATCH", as: who, body: { timer_hours: 5 } });
     await env.DB.batch([
       env.DB.prepare(
         "INSERT OR IGNORE INTO login_devices (user_id, device_hash, first_seen_at, last_seen_at) VALUES (?, 'test-device', '2026-11-06T09:00:00.000Z', '2026-11-06T09:00:00.000Z')",
       ).bind(who.id),
-      env.DB.prepare("INSERT OR IGNORE INTO email_login_counts (user_id, topic, day, count) VALUES (?, 'test', '2026-11-06', 1)").bind(who.id),
     ]);
   }
 
@@ -203,7 +212,6 @@ describe("schema guard", () => {
     // Content belongs to the account; these tables hold rows of the login itself.
     const perLogin = [
       "api_keys",
-      "email_login_counts",
       "email_prefs",
       "email_tokens",
       "login_devices",

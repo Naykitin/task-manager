@@ -5,8 +5,10 @@ import { env, exports } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { capturedEmails, type EmailMessage } from "../worker/lib/email.ts";
 import {
+  addressHash,
   deviceHash,
   notifyPasswordChanged,
+  safePersonName,
   recordSignIn,
   runTimerReminders,
   unsubscribeToken,
@@ -115,6 +117,10 @@ async function oneClick(query: string, opts: { origin?: string; body?: string; c
   return { status: res.status, text: await res.text(), headers: res.headers };
 }
 
+/** Marks the login's address confirmed (a member proves it with a verify link or a reset). */
+const verify = (id: string) =>
+  env.DB.prepare("UPDATE users SET email_verified_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+
 const prefsOf = async (s: Session) => (await ok("/api/account/email-prefs", { as: s })).prefs;
 
 const hoursAgo = (h: number, from = Date.now()) => new Date(from - h * 3_600_000).toISOString();
@@ -122,9 +128,9 @@ const hoursAgo = (h: number, from = Date.now()) => new Date(from - h * 3_600_000
 // ---------------------------------------------------------------------------------
 
 describe("email preferences", () => {
-  it("default to security alerts and timer reminders on at 3 hours", async () => {
+  it("default to security alerts and timer reminders on at 4 hours", async () => {
     const s = await register("prefs-default@example.test");
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 3 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
   });
 
   it("validate every field and refuse unknown ones", async () => {
@@ -145,7 +151,7 @@ describe("email preferences", () => {
       const r = await api("/api/account/email-prefs", { method: "PATCH", as: s, body });
       expect(r.status, JSON.stringify(body)).toBe(400);
     }
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 3 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
     const r = await ok("/api/account/email-prefs", { method: "PATCH", as: s, body: { timer_hours: 12, security_alerts: false } });
     expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 12 });
     expect(await prefsOf(s)).toEqual(r.prefs);
@@ -158,8 +164,8 @@ describe("email preferences", () => {
     await ok("/api/account/email-prefs", { method: "PATCH", as: owner, body: { security_alerts: false } });
     await ok("/api/account/email-prefs", { method: "PATCH", as: viewer, body: { timer_running: false } });
     expect((await prefsOf(owner)).security_alerts).toBe(false);
-    expect(await prefsOf(member)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 3 });
-    expect(await prefsOf(viewer)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 3 });
+    expect(await prefsOf(member)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(viewer)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4 });
   });
 
   it("need a session", async () => {
@@ -326,12 +332,105 @@ describe("new sign-in alerts", () => {
       as: owner,
       body: { email: "device-team-m@example.test", password: PASSWORD, role: "member" },
     });
-    await signIn("device-team-m@example.test", UA_CHROME_WIN);
+    const m = await signIn("device-team-m@example.test", UA_CHROME_WIN);
     await settle();
     expect(sentTo("device-team-m@example.test", "New sign-in to your Naykit account")).toEqual([]);
+    // An address the owner typed gets no alerts until its owner confirms it.
     await signIn("device-team-m@example.test", UA_SAFARI_MAC);
+    await settle();
+    expect(sentTo("device-team-m@example.test", "New sign-in to your Naykit account")).toEqual([]);
+    await verify(m.id);
+    await signIn("device-team-m@example.test", UA_FIREFOX_LINUX);
     await waitFor("device-team-m@example.test", "New sign-in to your Naykit account");
     expect(sentTo(owner.email, "New sign-in to your Naykit account")).toEqual([]);
+  });
+});
+
+describe("alerts need a confirmed address", () => {
+  it("an unconfirmed owner gets no security alert", async () => {
+    const s = await register("unverified-alert@example.test", { verified: false });
+    await createApiKey(s, ["read"]);
+    await signIn(s.email, UA_SAFARI_MAC);
+    await settle();
+    expect(sentTo(s.email).filter((m) => SWITCHABLE_SUBJECTS.has(m.subject))).toEqual([]);
+  });
+
+  it("an unconfirmed member still gets the always-sent emails", async () => {
+    const owner = await register("unverified-owner@example.test");
+    await ok("/api/account/members", {
+      method: "POST",
+      as: owner,
+      body: { email: "unverified-member@example.test", password: PASSWORD, role: "member" },
+    });
+    await waitFor("unverified-member@example.test", "You were added to a Naykit account");
+  });
+});
+
+describe("caps", () => {
+  it("creating and deleting a member on one address stops at the per-address cap", async () => {
+    const owner = await register("loop-owner@example.test");
+    const address = "loop-target@example.test";
+    for (let i = 0; i < 4; i++) {
+      const r = await ok("/api/account/members", { method: "POST", as: owner, body: { email: address, password: PASSWORD, role: "viewer" } });
+      await ok(`/api/account/members/${r.member.id}`, { method: "DELETE", as: owner });
+    }
+    await settle();
+    // 4 x (added + removed) = 8 emails asked for, 5 sent: deleting the login did not reset the count.
+    expect(sentTo(address)).toHaveLength(5);
+    const row = await env.DB.prepare("SELECT count FROM email_recipient_counts WHERE address_hash = ? AND topic = 'membership'")
+      .bind(await addressHash(" Loop-Target@Example.test "))
+      .first<{ count: number }>();
+    expect(row?.count).toBe(5);
+  });
+
+  it("a used-up security budget does not stop the always-sent emails", async () => {
+    const s = await register("budget-split@example.test");
+    const today = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare(
+      `INSERT INTO email_send_counts (day, kind, count, cap_reported) VALUES (?, 'security', 1000000, 1)
+       ON CONFLICT(day, kind) DO UPDATE SET count = 1000000, cap_reported = 1`,
+    )
+      .bind(today)
+      .run();
+    try {
+      await createApiKey(s, ["read"]);
+      const r = await api("/api/account/password", {
+        method: "POST",
+        as: s,
+        body: { current_password: PASSWORD, new_password: "budget split passphrase 1" },
+      });
+      expect(r.status, r.text).toBe(200);
+      await waitFor(s.email, "Your Naykit password was changed");
+      expect(sentTo(s.email, "A new API key was created for your Naykit account")).toEqual([]);
+    } finally {
+      await env.DB.prepare("DELETE FROM email_send_counts WHERE day = ? AND kind = 'security'").bind(today).run();
+    }
+  });
+});
+
+describe("the owner's name in emails", () => {
+  it("keeps letters, digits, spaces and . - ' and never a domain shape", () => {
+    expect(safePersonName("Verify at evil.example now")).toBe("Verify at evil example now");
+    expect(safePersonName("J. O'Brien-Smith")).toBe("J. O'Brien-Smith");
+    expect(safePersonName("Smith Ltd.")).toBe("Smith Ltd.");
+    expect(safePersonName("https://evil.example/login")).toBe("https evil example login");
+    expect(safePersonName("<b>Ann</b>")).toBe("b Ann b");
+    expect(safePersonName("...")).toBeNull();
+    expect(safePersonName("   ")).toBeNull();
+    expect(safePersonName("a".repeat(60))).toHaveLength(40);
+  });
+
+  it("is shown cleaned, next to the owner's email", async () => {
+    const owner = await register("name-owner@example.test");
+    await ok("/api/account/profile", { method: "PATCH", as: owner, body: { display_name: "Verify at evil.example now" } });
+    await ok("/api/account/members", {
+      method: "POST",
+      as: owner,
+      body: { email: "name-member@example.test", password: PASSWORD, role: "member" },
+    });
+    const m = await waitFor("name-member@example.test", "You were added to a Naykit account");
+    expect(m.text).toContain("Verify at evil example now (name-owner@example.test) added you");
+    expect(m.text).not.toContain("evil.example");
   });
 });
 
@@ -432,13 +531,14 @@ describe("timer still running (hourly job)", () => {
   it("emails the person tracking, once per entry, after their threshold", async () => {
     const owner = await register("timer-owner@example.test");
     const member = await addMember(owner, "timer-member@example.test", "member");
+    await verify(member.id);
     await ok("/api/account/email-prefs", { method: "PATCH", as: member, body: { timer_hours: 6 } });
-    const ownerEntry = await runningTimer(owner, 3.5);
+    const ownerEntry = await runningTimer(owner, 4.5);
     await runningTimer(member, 4);
 
     await runScheduled(NOTIFY_CRON, env);
     const m = await waitFor(owner.email, "Your Naykit timer is still running");
-    expect(m.text).toContain("more than 3 hours");
+    expect(m.text).toContain("more than 4 hours");
     expect(header(m, "List-Unsubscribe")).toContain("t=timer.");
     expect(m.text).toMatch(/\/unsubscribe#timer\./);
     // The member's 6-hour threshold is not reached; nobody gets mail about another's timer.
@@ -456,15 +556,18 @@ describe("timer still running (hourly job)", () => {
     expect(sentTo(member.email, "Your Naykit timer is still running")).toHaveLength(1);
   });
 
-  it("respects the switch and the auto-stop limit", async () => {
+  it("respects the switch, the auto-stop limit and an unconfirmed address", async () => {
     const off = await register("timer-off@example.test");
     await ok("/api/account/email-prefs", { method: "PATCH", as: off, body: { timer_running: false } });
     await runningTimer(off, 5);
     const auto = await register("timer-auto@example.test");
     await ok("/api/settings", { method: "PATCH", as: auto, body: { auto_stop_hours: 4 } });
     await runningTimer(auto, 5);
+    const unconfirmed = await register("timer-unverified@example.test", { verified: false });
+    await runningTimer(unconfirmed, 5);
     await runScheduled(NOTIFY_CRON, env);
     await settle();
+    expect(sentTo(unconfirmed.email, "Your Naykit timer is still running")).toEqual([]);
     expect(sentTo(off.email, "Your Naykit timer is still running")).toEqual([]);
     expect(sentTo(auto.email, "Your Naykit timer is still running")).toEqual([]);
   });
@@ -502,7 +605,7 @@ describe("one-click unsubscribe", () => {
     expect((await prefsOf(s)).security_alerts).toBe(false);
     const again = await oneClick(`?t=${token}`, { origin: "https://mail.yahoo.com" });
     expect(again.status).toBe(200);
-    expect(await prefsOf(s)).toEqual({ security_alerts: false, timer_running: true, timer_hours: 3 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: false, timer_running: true, timer_hours: 4 });
   });
 
   it("the /unsubscribe page posts the token in the body; GET only redirects to the page", async () => {
@@ -515,7 +618,7 @@ describe("one-click unsubscribe", () => {
     const r = await api("/api/email/unsubscribe", { method: "POST", body: { token } });
     expect(r.status, r.text).toBe(200);
     expect(r.body).toEqual({ ok: true, type: "timer_running" });
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 3 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4 });
   });
 
   it("garbage and forged tokens get the same 400 and change nothing", async () => {
@@ -532,11 +635,37 @@ describe("one-click unsubscribe", () => {
     for (const r of answers) expect(r.status).toBe(400);
     expect(new Set(answers.map((r) => r.text)).size).toBe(1);
     expect(answers[0].text).not.toContain(a.email);
-    expect(await prefsOf(a)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 3 });
-    expect(await prefsOf(b)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 3 });
+    expect(await prefsOf(a)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(b)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
     // A signed-in cookie does not turn a bad token into anything.
     const withCookie = await oneClick(`?t=${forged}`, { cookie: a.cookie });
     expect(withCookie.status).toBe(400);
+  });
+
+  it("bumping the login's link version ends the links already sent", async () => {
+    const s = await register("unsub-version@example.test");
+    const old = await unsubscribeToken(env, s.id, "security_alerts");
+    await env.DB.prepare(
+      `INSERT INTO email_prefs (user_id, unsub_version) VALUES (?, 1)
+       ON CONFLICT(user_id) DO UPDATE SET unsub_version = unsub_version + 1`,
+    )
+      .bind(s.id)
+      .run();
+    expect((await oneClick(`?t=${old}`, { origin: "https://mail.google.com" })).status).toBe(400);
+    expect((await prefsOf(s)).security_alerts).toBe(true);
+    const fresh = await unsubscribeToken(env, s.id, "security_alerts");
+    expect(fresh).not.toBe(old);
+    expect((await oneClick(`?t=${fresh}`, { origin: "https://mail.google.com" })).status).toBe(200);
+    expect((await prefsOf(s)).security_alerts).toBe(false);
+  });
+
+  it("is limited per token, not only per IP", async () => {
+    const s = await register("unsub-limit@example.test");
+    const token = await unsubscribeToken(env, s.id, "timer_running");
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) statuses.push((await oneClick(`?t=${token}`, { origin: "https://mail.google.com" })).status);
+    expect(statuses.slice(0, 10).every((x) => x === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
   });
 
   it("one login's token only ever changes that login", async () => {
