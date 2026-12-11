@@ -22,28 +22,7 @@ import { PomodoroSettings } from "./PomodoroSettings.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
 
-type Section =
-  | "account"
-  | "members"
-  | "time"
-  | "pomodoro"
-  | "notifications"
-  | "clients"
-  | "appearance"
-  | "data"
-  | "integrations";
-
-const SECTIONS: { id: Section; label: string }[] = [
-  { id: "account", label: "Account" },
-  { id: "members", label: "Members" },
-  { id: "time", label: "Time tracking" },
-  { id: "pomodoro", label: "Pomodoro" },
-  { id: "notifications", label: "Notifications" },
-  { id: "clients", label: "Clients" },
-  { id: "appearance", label: "Appearance" },
-  { id: "data", label: "Data" },
-  { id: "integrations", label: "Integrations" },
-];
+import { visibleSections, type Section } from "../settingsSections.ts";
 
 // The raccoon under the section list takes a pose that fits the section.
 const SECTION_POSE: Record<Section, RaccoonPose> = {
@@ -1215,18 +1194,13 @@ function DataSection() {
 // AGPL-3.0 section 13: users of the hosted service get a link to the source.
 const SOURCE_URL = "https://github.com/Naykitin/task-manager";
 
-export function Settings() {
+/** The open section is kept by the app, so the account menu can open Settings at one. */
+export function Settings({ section, onSection }: { section: Section; onSection: (s: Section) => void }) {
   const { user } = useAuth();
   const perms = usePerms();
   const features = useFeatures();
-  const [section, setSection] = useState<Section>("account");
-  // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
-  const sections = SECTIONS.filter((s) => {
-    if (s.id === "members") return features.membersTab;
-    // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
-    if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
-    return true;
-  });
+  const setSection = onSection;
+  const sections = visibleSections(user, features);
   // The role may change while Settings is open: fall back to a section that still exists.
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (

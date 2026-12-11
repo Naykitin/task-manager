@@ -538,6 +538,24 @@ select {
   font-weight: 700;
   letter-spacing: 0.01em;
 }
+/* The logo in the top bar is a button back to the board. */
+.brand-btn {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  border-radius: var(--ctl-radius);
+}
+.brand-btn:hover {
+  background: var(--bg-elev);
+}
+.brand-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 /* Segmented control: a pill with a thumb that slides under the active option. */
 .seg {
   position: relative;
@@ -1320,6 +1338,11 @@ select {
 .menu-item.danger {
   color: var(--rose);
 }
+.menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-soft);
+}
 :root[data-theme="light"] .menu-item.danger {
   color: #b3202d;
 }
@@ -2071,7 +2094,6 @@ select {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
   gap: 32px;
-  max-width: 980px;
 }
 .settings-side {
   display: flex;
@@ -3127,6 +3149,8 @@ select {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  margin: 0;
+  padding: 0;
 }
 .topbar-phone .brand-logo {
   width: 30px;
