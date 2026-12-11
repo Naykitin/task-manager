@@ -18,3 +18,9 @@ BACKUP_ENCRYPTION_KEY=replace-with-another-long-random-string-of-32-plus
 # wrangler.jsonc vars, which would redirect localhost to app.naykit.com. Blank = off.
 APP_HOST=
 SITE_HOST=
+
+# Password reset and email verification (worker/routes/email.ts), off unless "1".
+# Without EMAIL_PROVIDER nothing is sent (the routes answer the same). To send for
+# real: EMAIL_PROVIDER=scaleway, EMAIL_FROM, EMAIL_PROJECT_ID, EMAIL_API_KEY
+# (EMAIL_REPLY_TO optional); see README.
+EMAIL_FLOWS=1

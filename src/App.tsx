@@ -3,6 +3,8 @@ import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
+import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
+import { VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
@@ -93,6 +95,10 @@ export function App() {
   const signedIn = Boolean(user);
   useEffect(() => (signedIn ? startLive() : undefined), [signedIn]);
 
+  // /reset#token and /verify#token from an email: their own page, signed in or not.
+  const linkKind = emailLinkKind();
+  if (linkKind) return <EmailLinkPage kind={linkKind} />;
+
   if (loading) {
     return (
       <div className="center-screen">
@@ -164,6 +170,8 @@ export function App() {
           </button>
         </div>
       )}
+
+      {user.email_verified === false && <VerifyEmailBanner />}
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}

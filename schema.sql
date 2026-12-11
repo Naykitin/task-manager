@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS users (
   -- Profile others in the account see (migrations/0022_profile.sql); all optional.
   display_name  TEXT CHECK (display_name IS NULL OR length(display_name) BETWEEN 1 AND 40),
   avatar        TEXT CHECK (avatar IS NULL OR length(avatar) <= 20),  -- key from shared/avatars.ts
-  avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f'))
+  avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f')),
+  -- When the login proved it reads its mailbox; NULL = not yet (migrations/0030_email_tokens.sql).
+  email_verified_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -386,6 +388,17 @@ CREATE TABLE IF NOT EXISTS client_links (
   created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS idx_client_links_account ON client_links(account_id);
+
+-- Password reset and email verification links (migrations/0030_email_tokens.sql).
+-- Only a SHA-256 of the link is stored; single-use, short-lived.
+CREATE TABLE IF NOT EXISTS email_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose    TEXT NOT NULL CHECK (purpose IN ('reset', 'verify')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpose);
 
 -- Task totals (migrations/0029_task_totals.sql): every write of time or Pomodoros keeps
 -- tasks.tracked_seconds and tasks.pomodoro_total right, whatever code path made it.

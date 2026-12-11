@@ -27,6 +27,17 @@
   X-Robots-Tag: noindex, nofollow
   Referrer-Policy: no-referrer
 
+# Password reset and email verification pages (worker/routes/email.ts): the token is in
+# the fragment and dropped from the address bar on load; never indexed, no Referer.
+/reset
+  ! Referrer-Policy
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+/verify
+  ! Referrer-Policy
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+
 # Landing media: cache in the browser for a week (files are sometimes replaced
 # under the same name, so not immutable). Fonts change even less often.
 /landing/media/*

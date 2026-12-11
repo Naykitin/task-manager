@@ -4,11 +4,12 @@ import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
+import { emailFlowsEnabled } from "../lib/flags.ts";
 
 // Account members: extra logins that work inside the owner's account, as a
 // member (works on the boards they may see) or a viewer (read-only). Either can
@@ -113,6 +114,25 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
 }
 
 /**
+ * While email flows are on, an owner adds logins only after confirming their own
+ * address: someone who registered with another person's email (a squatted account)
+ * cannot build a team under it. 403 code "email_unverified".
+ */
+async function requireVerifiedOwner(env: Env, who: Identity): Promise<void> {
+  if (!emailFlowsEnabled(env)) return;
+  const row = await env.DB.prepare("SELECT email_verified_at FROM users WHERE id = ?")
+    .bind(who.accountId)
+    .first<{ email_verified_at: string | null }>();
+  if (!row?.email_verified_at) {
+    throw new HttpError(
+      403,
+      "Confirm your email address before adding people: open the link we sent you, or use Resend link at the top of the app.",
+      "email_unverified",
+    );
+  }
+}
+
+/**
  * POST /api/account/members - { email, password, role?, viewer_scope?, client_ids? }.
  * role defaults to "member". A viewer gets viewer_scope "all" or "selected"
  * (default "selected", which with no client_ids sees nothing).
@@ -120,6 +140,7 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
 export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
   requireCan(who, "account:manage");
   requirePlan(who, "members");
+  await requireVerifiedOwner(env, who);
   const body = await readJson<{
     email?: string;
     password?: string;
@@ -128,7 +149,7 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     client_ids?: unknown;
   }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
-  const password = requireString(body.password, "password", { min: 8, max: 200 });
+  const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
   if (!EMAIL_RE.test(email)) throw new HttpError(400, "Please enter a valid email address");
   const role = body.role === undefined ? "member" : parseRole(body.role);
   // A viewer defaults to "selected" (nothing until clients are listed), a member to "all".
@@ -308,6 +329,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),

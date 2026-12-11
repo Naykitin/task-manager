@@ -4,6 +4,7 @@
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type AccountData, seedAccount, seedAnthropicKey, snapshot } from "./helpers.ts";
+import { capturedEmails } from "../worker/lib/email.ts";
 
 let A: AccountData;
 let B: AccountData;
@@ -109,6 +110,23 @@ describe("another account's resources answer 404", () => {
   });
 
   it("left account A's data untouched", async () => {
+    expect(await snapshot(A.owner.id)).toEqual(before);
+  });
+});
+
+describe("email flows stay within the login", () => {
+  it("resend and a reset request for A's address change nothing in A and mail only B", async () => {
+    capturedEmails().length = 0;
+    // B has not confirmed its address yet, and its sign-up link is past the cooldown.
+    await env.DB.prepare("UPDATE users SET email_verified_at = NULL WHERE id = ?").bind(B.owner.id).run();
+    await env.DB.prepare("UPDATE email_tokens SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").bind(B.owner.id).run();
+    const r = await api("/api/account/verify-email/resend", { method: "POST", as: B.owner });
+    expect(r.status, r.text).toBe(200);
+    expect(capturedEmails().map((m) => m.to)).toEqual([B.owner.email]);
+    expect(r.text).not.toContain(A.marker);
+    // Anyone may ask for a reset of any address; it changes nothing in A's data.
+    const reset = await api("/api/auth/password-reset/request", { method: "POST", as: B.owner, body: { email: A.owner.email } });
+    expect(reset.status).toBe(200);
     expect(await snapshot(A.owner.id)).toEqual(before);
   });
 });

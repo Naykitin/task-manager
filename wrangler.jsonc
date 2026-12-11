@@ -108,6 +108,9 @@
         "TERMS_VERSION": "staging-test-1",
         "CLIENT_LINKS": "1",
         "TEAM_ACTIVITY": "1",
+        // Password reset and email verification (worker/routes/email.ts). Without
+        // EMAIL_PROVIDER nothing is sent (a warning without the link is logged).
+        "EMAIL_FLOWS": "1",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",
         // Host split as production will have it (worker/hosts.ts): the app, and the

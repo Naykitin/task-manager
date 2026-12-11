@@ -1,5 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { encryptSecret } from "../worker/lib/secretbox.ts";
+import { capturedEmails, type EmailMessage } from "../worker/lib/email.ts";
 
 export const BASE = "https://naykit.test";
 
@@ -72,14 +73,37 @@ function cookieFrom(res: ApiResult): string {
   return raw.split(";")[0];
 }
 
+/** Polls the test email capture until `match` finds a message (emails are sent in the background). */
+export async function waitForEmail(match: (m: EmailMessage) => boolean, what = "email", timeoutMs = 3000): Promise<EmailMessage> {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const found = capturedEmails().filter(match).at(-1);
+    if (found) return found;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 /**
  * Registers an owner. Most tests exercise roles and isolation, not plans, so
  * the account gets a Pro grant unless `plan: "free"` is asked for (plans.test.ts).
+ * With email flows on, it waits for the verification email (sent in the background,
+ * so it cannot land after a snapshot) and then marks the email confirmed, as adding
+ * members needs it; `verified: false` leaves it unconfirmed (test/email.test.ts).
  */
-export async function register(email: string, opts: { plan?: "free" | "pro" | "team" } = {}): Promise<Session> {
+export async function register(
+  email: string,
+  opts: { plan?: "free" | "pro" | "team"; verified?: boolean } = {},
+): Promise<Session> {
   const r = await api("/api/auth/register", { method: "POST", body: { email, password: PASSWORD, terms_version: TERMS } });
   if (r.status !== 201) throw new Error(`register ${email} -> ${r.status}: ${r.text}`);
   const id: string = r.body.user.id;
+  if (env.EMAIL_FLOWS === "1" && env.EMAIL_PROVIDER === "test") {
+    await waitForEmail((m) => m.to === email && m.subject.startsWith("Confirm"), `verification email to ${email}`);
+    if (opts.verified !== false) {
+      await env.DB.prepare("UPDATE users SET email_verified_at = ? WHERE id = ?").bind(new Date().toISOString(), id).run();
+    }
+  }
   const plan = opts.plan ?? "pro";
   if (plan !== "free") await grantPlan(id, plan);
   return { id, email, cookie: cookieFrom(r) };

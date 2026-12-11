@@ -7,7 +7,10 @@ import { TurnstileWidget } from "./TurnstileWidget.tsx";
 
 export function AuthPage() {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+  // "Forgot password?" exists only while the server has email flows on.
+  const [emailFlows, setEmailFlows] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +32,7 @@ export function AuthPage() {
         if (!live) return;
         setTermsVersion(c.terms_version);
         setSiteKey(c.turnstile_site_key);
+        setEmailFlows(c.email_flows === true);
       })
       .catch(() => {
         /* the server still checks; a missing value shows its error on submit */
@@ -43,7 +47,11 @@ export function AuthPage() {
     setError(null);
     setBusy(true);
     try {
-      if (mode === "login") {
+      if (mode === "forgot") {
+        const r = await api.requestPasswordReset(email, token);
+        setResetKey((k) => k + 1);
+        setSent(r.message);
+      } else if (mode === "login") {
         await login(email, password, token);
       } else {
         await register(email, password, termsVersion && accepted ? termsVersion : null, token);
@@ -65,12 +73,14 @@ export function AuthPage() {
           <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
         </div>
         <h1 className="auth-title">
-          {mode === "login" ? "Welcome back" : "Create your account"}
+          {mode === "login" ? "Welcome back" : mode === "forgot" ? "Reset your password" : "Create your account"}
         </h1>
         <p className="auth-sub">
           {mode === "login"
             ? "Log in to your private board."
-            : "Sign up with your email and a password."}
+            : mode === "forgot"
+              ? "Enter your email and we will send you a link to choose a new password."
+              : "Sign up with your email and a password."}
         </p>
 
         <label className="field">
@@ -84,16 +94,34 @@ export function AuthPage() {
           />
         </label>
 
-        <label className="field">
-          <span>Password</span>
-          <PasswordInput
-            value={password}
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            required
-            minLength={8}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        {mode !== "forgot" && (
+          <label className="field">
+            <span>Password</span>
+            <PasswordInput
+              value={password}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={8}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+
+        {mode === "login" && emailFlows && (
+          <div className="auth-forgot">
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMode("forgot");
+                setError(null);
+                setSent(null);
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
+        )}
 
         {mode === "register" && termsVersion && (
           <label className="auth-consent">
@@ -117,21 +145,40 @@ export function AuthPage() {
         )}
 
         {siteKey && (
-          <TurnstileWidget siteKey={siteKey} action={mode} resetKey={resetKey} onToken={setToken} />
+          <TurnstileWidget siteKey={siteKey} action={mode === "forgot" ? "reset" : mode} resetKey={resetKey} onToken={setToken} />
         )}
 
         {error && <div className="auth-error">{error}</div>}
+        {mode === "forgot" && sent && (
+          <div className="auth-info" role="status">
+            {sent}
+          </div>
+        )}
 
         <button className="btn primary block" type="submit" disabled={busy || (Boolean(siteKey) && !token)}>
           {busy
             ? "Please wait…"
             : mode === "login"
               ? "Log in"
-              : "Create account"}
+              : mode === "forgot"
+                ? "Send link"
+                : "Create account"}
         </button>
 
         <div className="auth-switch">
-          {mode === "login" ? (
+          {mode === "forgot" ? (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMode("login");
+                setError(null);
+                setSent(null);
+              }}
+            >
+              Back to log in
+            </button>
+          ) : mode === "login" ? (
             <>
               No account?{" "}
               <button

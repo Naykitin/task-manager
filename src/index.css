@@ -445,6 +445,37 @@ select {
   margin-bottom: 14px;
   font-size: 13px;
 }
+.auth-info {
+  background: rgba(109, 139, 255, 0.1);
+  border: 1px solid rgba(109, 139, 255, 0.35);
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.auth-forgot {
+  margin: -6px 0 14px;
+  text-align: right;
+  font-size: 13px;
+}
+/* "Confirm your email" (src/components/VerifyEmailBanner.tsx): a quiet strip above the main view. */
+.verify-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.verify-banner .verify-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .auth-consent {
   display: flex;
   gap: 8px;

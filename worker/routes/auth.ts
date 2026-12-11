@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
-import { clientLinksEnabled, teamActivityEnabled } from "../lib/flags.ts";
+import { clientLinksEnabled, emailFlowsEnabled, teamActivityEnabled } from "../lib/flags.ts";
+import { linkOrigin, sendVerificationQuietly } from "./email.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
@@ -13,7 +14,7 @@ import {
   verifyPassword,
   type IdentityRow,
 } from "../auth.ts";
-import { HttpError, isUniqueViolation, json, newId, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
@@ -92,6 +93,7 @@ interface UserRow extends IdentityRow {
   created_at: string;
   owner_email: string | null;
   onboarded_at: string | null;
+  email_verified_at: string | null;
 }
 
 /** The user as the client sees it: role, whether money is visible, viewer scope. */
@@ -116,6 +118,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   if (!row.onboarded_at) user.onboarding_pending = true;
   if (clientLinksEnabled(env)) user.client_links = true;
   if (teamActivityEnabled(env)) user.team_activity = true;
+  if (emailFlowsEnabled(env)) user.email_verified = Boolean(row.email_verified_at);
   const pending = await pendingTerms(env, row.id);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {
@@ -132,7 +135,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   return user;
 }
 
-const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
+const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, u.email_verified_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id`;
 
 /** The user plus their role, read from the database (never from the JWT). */
@@ -142,7 +145,7 @@ async function loadUser(env: Env, id: string): Promise<User> {
   return toUser(env, row);
 }
 
-export async function register(req: Request, env: Env): Promise<Response> {
+export async function register(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
@@ -152,7 +155,7 @@ export async function register(req: Request, env: Env): Promise<Response> {
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
-  const password = requireString(body.password, "password", { min: 8, max: 200 });
+  const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
 
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
@@ -185,6 +188,14 @@ export async function register(req: Request, env: Env): Promise<Response> {
     throw e;
   }
 
+  // A link to confirm the address, sent after the answer (the provider's response time is
+  // not the sign-up's); it never fails the sign-up.
+  const origin = emailFlowsEnabled(env) ? linkOrigin(env, req) : null;
+  if (origin) {
+    const sending = sendVerificationQuietly(env, id, origin);
+    if (ctx) ctx.waitUntil(sending);
+    else await sending;
+  }
 
   const user: User = { ...(await loadUser(env, id)) };
 
@@ -206,7 +217,7 @@ export async function login(req: Request, env: Env): Promise<Response> {
   }
 
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
+    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.email_verified_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id
       WHERE u.email = ?`,
   )
@@ -252,10 +263,15 @@ export async function me(userId: string, env: Env): Promise<Response> {
 
 /**
  * Public settings the sign-in and sign-up forms need: the Terms version to
- * accept and the Turnstile site key (each null when that feature is off).
+ * accept and the Turnstile site key (each null when that feature is off), and
+ * whether "Forgot password?" is available (EMAIL_FLOWS).
  */
 export function authConfig(env: Env): Response {
-  return json({ terms_version: currentTermsVersion(env), turnstile_site_key: turnstileSiteKey(env) });
+  return json({
+    terms_version: currentTermsVersion(env),
+    turnstile_site_key: turnstileSiteKey(env),
+    email_flows: emailFlowsEnabled(env),
+  });
 }
 
 /** The signed-in login accepts the current Terms (any role, including viewers). */
