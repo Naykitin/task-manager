@@ -38,7 +38,8 @@
           <li class="menu__item"><a class="menu__link" href="#agents"><small>02</small>AI agents<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#pricing"><small>03</small>pricing<span class="arrow">&rarr;</span></a></li>
           <li class="menu__item"><a class="menu__link" href="#faq"><small>04</small>faq<span class="arrow">&rarr;</span></a></li>
-          <li class="menu__item"><a class="menu__link" href="/"><small>05</small>sign in<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="#contact"><small>05</small>contact<span class="arrow">&rarr;</span></a></li>
+          <li class="menu__item"><a class="menu__link" href="/"><small>06</small>sign in<span class="arrow">&rarr;</span></a></li>
         </ul>
         <div class="menu__foot">
           <a class="cta" href="/">start free <i aria-hidden="true">&rarr;</i></a>
@@ -51,8 +52,9 @@
       <header class="nav">
         <nav class="nav__links" aria-label="Sections">
           <a href="#story">how it works</a>
-          <a href="#agents">agents</a>
+          <a class="hide-sm" href="#agents">agents</a>
           <a class="hide-sm" href="#pricing">pricing</a>
+          <a href="#contact">contact</a>
         </nav>
         <div class="brand">
           <span class="brand__logo"><img src="/favicon.svg" alt="" width="26" height="26" /></span>
@@ -376,6 +378,49 @@
         <summary>Is it open source?</summary>
         <p>Yes, under AGPL-3.0. The code is on GitHub.</p>
       </details>
+    </section>
+
+    <!-- ============ CONTACT: the form needs JS and the server's go-ahead
+         (GET /api/contact/config); without either, the direct address stays. ============ -->
+    <section class="contact" id="contact" aria-labelledby="contact-title">
+      <div class="contact__intro">
+        <p class="eyebrow">07 / talk to us</p>
+        <h2 id="contact-title">Questions, ideas,<br /><span class="mark">a bug?</span></h2>
+        <p class="contact__lede">A person reads every message, usually within a day.</p>
+        <p class="contact__direct">Or write directly: <a href="mailto:hello@naykit.com">hello@naykit.com</a></p>
+        <img class="contact__raccoon" src="/icons/raccoon-laptop.svg" alt="" width="150" height="150" loading="lazy" decoding="async" />
+      </div>
+
+      <div class="contact__card">
+        <form class="contact__form" novalidate hidden>
+          <div class="field">
+            <label for="contact-email">Email <span class="req" aria-hidden="true">*</span></label>
+            <input id="contact-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="contact-status" />
+          </div>
+          <div class="field">
+            <label for="contact-message">Message <span class="req" aria-hidden="true">*</span></label>
+            <textarea id="contact-message" name="message" rows="5" minlength="10" maxlength="5000" required aria-describedby="contact-status"></textarea>
+          </div>
+          <div class="field">
+            <label for="contact-name">Name <span class="opt">(optional)</span></label>
+            <input id="contact-name" name="name" type="text" autocomplete="name" maxlength="80" />
+          </div>
+          <div class="contact__turnstile" hidden></div>
+          <p class="contact__status" id="contact-status" role="status" aria-live="polite"></p>
+          <button class="cta contact__send" type="submit">send message <i aria-hidden="true">&rarr;</i></button>
+          <p class="contact__note">We use your email only to answer you. <a href="/legal/privacy">Privacy</a></p>
+        </form>
+
+        <div class="contact__done" hidden>
+          <img src="/icons/raccoon-celebrate.svg" alt="" width="120" height="120" loading="lazy" decoding="async" />
+          <p class="contact__thanks" tabindex="-1">Thanks! We'll reply to <b class="contact__to"></b>.</p>
+          <button class="contact__again" type="button">write another message</button>
+        </div>
+
+        <div class="contact__off">
+          <p>Write to <a href="mailto:hello@naykit.com">hello@naykit.com</a>, and a person will answer, usually within a day.</p>
+        </div>
+      </div>
     </section>
 
     <footer class="foot">

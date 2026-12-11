@@ -328,7 +328,7 @@ a { color: inherit; }
   font-size: 14px;
   letter-spacing: 0.01em;
 }
-.nav__links a { color: var(--ink); text-decoration: none; opacity: 0.95; transition: opacity 0.2s; }
+.nav__links a { color: var(--ink); text-decoration: none; white-space: nowrap; opacity: 0.95; transition: opacity 0.2s; }
 .nav__links a:hover { opacity: 0.7; }
 
 .brand {
@@ -452,6 +452,7 @@ a { color: inherit; }
 .chrome.is-menu-open .menu__item:nth-child(3) .menu__link { transition-delay: 0.44s, 0s; }
 .chrome.is-menu-open .menu__item:nth-child(4) .menu__link { transition-delay: 0.5s, 0s; }
 .chrome.is-menu-open .menu__item:nth-child(5) .menu__link { transition-delay: 0.56s, 0s; }
+.chrome.is-menu-open .menu__item:nth-child(6) .menu__link { transition-delay: 0.62s, 0s; }
 .menu__link:hover { color: var(--accent); }
 .menu__link small { font-size: 11px; letter-spacing: 0.12em; color: var(--scarf); transform: translateY(-14px); }
 .menu__link .arrow { margin-left: auto; font-size: 20px; opacity: 0; transform: translateX(-10px); transition: opacity 0.3s, transform 0.4s var(--ease-out); }
@@ -497,7 +498,8 @@ a { color: inherit; }
   text-transform: uppercase;
 }
 .pricing h2,
-.faq h2 {
+.faq h2,
+.contact h2 {
   font-family: var(--body);
   font-weight: 850;
   font-size: clamp(30px, 3.6vw, 54px);
@@ -897,6 +899,93 @@ a { color: inherit; }
 .faq summary::after { content: "+"; color: var(--scarf); transition: transform 0.3s var(--ease-out); }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { margin-top: 12px; max-width: 720px; font-size: 17px; line-height: 1.5; color: #4a4f5a; }
+
+/* ---------------- Contact: copy left, form card right (stacked on phones) ---------------- */
+.contact {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 56px;
+  align-items: start;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 80px 20px 40px;
+  scroll-margin-top: 40px;
+}
+.contact__lede { margin-top: 18px; max-width: 420px; font-size: 18px; line-height: 1.45; color: #4a4f5a; }
+.contact__direct { margin-top: 14px; font-size: 16px; color: #4a4f5a; }
+.contact a { color: var(--orange-ink); text-underline-offset: 3px; }
+.contact a:hover { color: var(--ink); }
+.contact__raccoon { display: block; width: 150px; height: auto; margin-top: 28px; }
+
+.contact__card {
+  padding: 30px;
+  border-radius: 18px;
+  background: var(--white);
+  border: 1px solid rgba(11, 11, 11, 0.08);
+  box-shadow: 0 18px 50px rgba(26, 29, 36, 0.06);
+}
+.contact__form { display: grid; gap: 18px; }
+.contact__form[hidden], .contact__done[hidden], .contact__off[hidden], .contact__turnstile[hidden] { display: none; }
+.field { display: grid; gap: 7px; }
+.field label { font-family: var(--display); font-size: 14px; letter-spacing: 0.01em; color: #3b404a; }
+.field .req { color: var(--orange-ink); }
+.field .opt { color: #7a756d; }
+.field input,
+.field textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid rgba(26, 29, 36, 0.16);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.4 var(--body);
+  transition: border-color 0.2s, background 0.2s;
+}
+.field textarea { min-height: 136px; resize: vertical; }
+.field input:hover,
+.field textarea:hover { border-color: rgba(26, 29, 36, 0.32); }
+.field input:focus-visible,
+.field textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; background: var(--white); }
+.field [aria-invalid="true"] { border-color: #c2410c; background: #fff7f2; }
+.contact__turnstile { min-height: 65px; }
+.contact__status { font-size: 15px; line-height: 1.45; color: #4a4f5a; }
+.contact__status:empty { display: none; }
+.contact__status.is-error { color: #b42318; }
+.contact__send { justify-self: start; border: 0; cursor: pointer; }
+.contact__send:focus-visible,
+.contact__again:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.contact__send:disabled { cursor: progress; opacity: 0.6; }
+.contact__send:disabled i { transform: none; }
+.contact__note { font-size: 13px; color: #6f6a62; }
+
+.contact__done { display: grid; justify-items: center; gap: 14px; padding: 18px 0 8px; text-align: center; }
+.contact__done img { width: 120px; height: auto; }
+.contact__thanks { font-family: var(--display); font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
+.contact__thanks:focus { outline: none; }
+.contact__thanks b { font-weight: 400; color: var(--orange-ink); }
+.contact__again {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid rgba(26, 29, 36, 0.16);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: 15px var(--display);
+  cursor: pointer;
+}
+.contact__again:hover { background: rgba(26, 29, 36, 0.05); }
+.contact__off p { font-size: 18px; line-height: 1.5; color: #3b404a; }
+
+@media (max-width: 720px) {
+  .contact { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 60px 16px 24px; }
+  .contact__lede { font-size: 16.5px; }
+  /* The raccoon sits beside the eyebrow and heading, so the form starts sooner. */
+  .contact__intro { position: relative; }
+  .contact__raccoon { position: absolute; top: -18px; right: -6px; width: 92px; margin: 0; }
+  .contact__card { padding: 22px 18px; }
+  .contact__send { justify-self: stretch; justify-content: space-between; height: 50px; }
+}
 
 /* Taller than the screen with a sticky inside, like the other scenes: the
    raccoon falls asleep over about half a screen of scrolling and the clip
