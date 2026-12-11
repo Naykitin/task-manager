@@ -7,6 +7,7 @@
 //                                clients and OAuth grants made on it still work
 //   /api, /mcp, /oauth, /.well-known on SITE_HOST redirect (308) to APP_HOST: one
 //   place for sessions, OAuth issuer and MCP
+//   /.well-known/security.txt (GET/HEAD) answers directly on every host
 //
 // Both unset (local dev, tests, staging before its domain): nothing changes,
 // every host serves everything as before. APP_HOST alone: the landing is not
@@ -15,6 +16,7 @@
 // Pages reach the Worker through assets.run_worker_first in wrangler.jsonc
 // ("/*" minus the big static folders).
 import type { Env } from "./env.ts";
+import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
 
 /**
  * The only paths the site host serves (an allowlist: with the SPA fallback any
@@ -51,6 +53,14 @@ export async function routeByHost(req: Request, env: Env, url: URL, api: boolean
   const { app, site } = hosts(env);
   const host = url.hostname.toLowerCase();
   const path = url.pathname;
+
+  // RFC 9116: the security contact answers on every host, before any redirect.
+  if (path === SECURITY_TXT_PATH && (req.method === "GET" || req.method === "HEAD")) {
+    const body = securityTxt([site, app].filter((h): h is string => !!h), url.origin);
+    return new Response(req.method === "HEAD" ? null : body, {
+      headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400" },
+    });
+  }
 
   // Search engines: only the public site is indexed, never the app (its pages are
   // sign-in screens) or a NOINDEX deployment such as staging.
