@@ -1,4 +1,5 @@
-// Sending email (password reset and verification links, routes/email.ts).
+// Sending email (password reset and verification links, routes/email.ts; service
+// emails, lib/notifications.ts; the landing's contact form, routes/contact.ts).
 //
 // Provider-agnostic: sendEmail() picks a provider by EMAIL_PROVIDER.
 //   unset       sending is off: nothing leaves the Worker, the routes answer the same.
@@ -9,7 +10,7 @@
 //               anywhere else "test" counts as unset.
 //   "scaleway"  Scaleway Transactional Email (fr-par): EMAIL_API_KEY (secret),
 //               EMAIL_PROJECT_ID, EMAIL_FROM ("Naykit <no-reply@naykit.com>"),
-//               EMAIL_REPLY_TO (optional).
+//               EMAIL_REPLY_TO (optional; a message's own replyTo wins).
 // Each provider is one small adapter; swapping one (Cloudflare Email Sending is the
 // fallback) means adding an entry to PROVIDERS.
 //
@@ -32,6 +33,25 @@ export interface EmailMessage {
    * List-Unsubscribe and List-Unsubscribe-Post (RFC 8058, lib/notifications.ts).
    */
   headers?: { key: string; value: string }[];
+  /**
+   * Reply-To for this message only, instead of EMAIL_REPLY_TO (the contact form: the
+   * visitor's address). Must pass isHeaderSafeAddress, or sendEmail refuses the message.
+   */
+  replyTo?: string;
+}
+
+/**
+ * A bare address safe to put in a header: ASCII atext local part, dot-separated LDH
+ * labels, at most 254 characters. No spaces, CR/LF, quotes, angle brackets, commas or
+ * semicolons, so it can never add a header or a second address (header injection).
+ * Stricter than the sign-up check (routes/auth.ts EMAIL_RE): internationalized
+ * addresses are refused here.
+ */
+const HEADER_SAFE_ADDRESS =
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
+
+export function isHeaderSafeAddress(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 254 && HEADER_SAFE_ADDRESS.test(value);
 }
 
 const OUTBOX_KEY = "__naykitEmailOutbox";
@@ -88,7 +108,7 @@ function checkScaleway(env: Env, msg: EmailMessage): void {
 
 /** The JSON body of a Scaleway send request. */
 function scalewayBody(env: Env, msg: EmailMessage): Record<string, unknown> {
-  const replyTo = env.EMAIL_REPLY_TO?.trim();
+  const replyTo = msg.replyTo ?? env.EMAIL_REPLY_TO?.trim();
   const headers = [...(replyTo ? [{ key: "Reply-To", value: replyTo }] : []), ...(msg.headers ?? [])];
   return {
     project_id: env.EMAIL_PROJECT_ID,
@@ -165,11 +185,19 @@ export function activeProvider(env: Env): string | null {
  *             login deleted, membership added/changed/removed
  *   security  switchable security alerts: new sign-in, new AI app, new API key
  *   notify    reminders the person can switch off: timer still running
+ *   contact   the landing's contact form, to our own inbox (CONTACT_EMAIL); its budget
+ *             is the lower of EMAIL_DAILY_LIMIT and CONTACT_DAILY_LIMIT
  * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
  */
-export type EmailKind = "reset" | "verify" | "service" | "security" | "notify";
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
+/**
+ * The contact form's own ceiling per UTC day: messages to one inbox that a person reads,
+ * so far fewer than the account emails; past it the form answers 503 and the landing
+ * shows the address to write to directly.
+ */
+export const CONTACT_DAILY_LIMIT = 100;
 /** Count rows older than this are pruned as emails go out. */
 export const SEND_COUNT_RETENTION_DAYS = 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -179,6 +207,12 @@ export function emailDailyLimit(env: Env): number {
   const raw = env.EMAIL_DAILY_LIMIT?.trim() ?? "";
   if (!/^\d{1,9}$/.test(raw)) return DEFAULT_EMAIL_DAILY_LIMIT;
   return Number(raw);
+}
+
+/** Today's budget of one kind: EMAIL_DAILY_LIMIT, and at most CONTACT_DAILY_LIMIT for contact. */
+export function kindDailyLimit(env: Env, kind: EmailKind): number {
+  const limit = emailDailyLimit(env);
+  return kind === "contact" ? Math.min(limit, CONTACT_DAILY_LIMIT) : limit;
 }
 
 /** Thrown by sendEmail when today's cap is used up (already logged; nothing was sent). */
@@ -241,9 +275,10 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
   }
   const provider = PROVIDERS[name];
   if (!provider) throw new Error(`email: unknown EMAIL_PROVIDER "${name}"`);
+  if (msg.replyTo !== undefined && !isHeaderSafeAddress(msg.replyTo)) throw new Error("email: the Reply-To address is not valid");
   provider.check?.(env, msg);
   const now = Date.now();
-  if (!(await claimSendSlot(env, kind, emailDailyLimit(env), now))) {
+  if (!(await claimSendSlot(env, kind, kindDailyLimit(env, kind), now))) {
     await capReached(env, kind, now);
     throw new EmailCapReached();
   }

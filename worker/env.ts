@@ -68,13 +68,19 @@ export interface Env {
   EMAIL_FROM?: string;
   /** Optional Reply-To, e.g. "support@naykit.com" (wrangler vars). */
   EMAIL_REPLY_TO?: string;
+  /**
+   * Where the landing's contact form sends messages (routes/contact.ts). Unset or blank:
+   * "hello@naykit.com". Not a plain address (no name, one address): the form is off.
+   */
+  CONTACT_EMAIL?: string;
   /** The provider's API key (wrangler secret). */
   EMAIL_API_KEY?: string;
   /** Scaleway project id (wrangler vars). */
   EMAIL_PROJECT_ID?: string;
   /**
-   * At most this many emails of each kind (reset, verify, service, security, notify) per UTC day leave the Worker
-   * (lib/email.ts claimSendSlot). Whole number; "0" stops all email. Unset or invalid: 250.
+   * At most this many emails of each kind (reset, verify, service, security, notify, contact) per UTC day leave
+   * the Worker (lib/email.ts claimSendSlot); contact at most 100 whatever this says. Whole number; "0" stops all
+   * email. Unset or invalid: 250.
    */
   EMAIL_DAILY_LIMIT?: string;
   /** Tests only (vitest.config.ts): "1" lets EMAIL_PROVIDER "test" keep emails in memory. */

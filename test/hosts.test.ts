@@ -204,6 +204,20 @@ describe("routeByHost: site host", () => {
     expectRedirect(await route(e, `https://${SITE}/api/tasks`, "POST"), 308, `https://${APP}/api/tasks`);
   });
 
+  it("answers the landing's contact form itself (SITE_API), and nothing next to it", async () => {
+    const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
+    expect(await route(e, `https://${SITE}/api/contact`, "POST")).toBeNull();
+    expect(await route(e, `https://${SITE}/api/contact/config`)).toBeNull();
+    // Only those exact paths: anything else under /api still goes to the app host.
+    for (const p of ["/api/contact/", "/api/contact/x", "/api/contacts", "/api/contact/config/x", "/api/auth/config"]) {
+      expectRedirect(await route(e, `https://${SITE}${p}`, "POST"), 308, `https://${APP}${p}`);
+    }
+    // On the app host and other hosts they answer as any API path.
+    expect(await route(e, `https://${APP}/api/contact`, "POST")).toBeNull();
+    expect(await route(e, `https://${OTHER}/api/contact/config`)).toBeNull();
+    expect(seen).toEqual([]);
+  });
+
   it("matches the site host case-insensitively", async () => {
     const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: "NAYKIT.Test" });
     const res = await route(e, `https://NayKit.TEST/`);

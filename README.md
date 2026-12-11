@@ -116,6 +116,8 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET  | `/api/tasks/search?q=&board_id=&limit=` | text search over task titles/descriptions |
 | GET / POST | `/api/api-keys` | list / create MCP API keys `{ name, scopes? }` (session cookie only; plaintext key returned once) |
 | DELETE | `/api/api-keys/:id` | revoke a key |
+| GET  | `/api/contact/config` | `{ enabled, turnstile_site_key }` for the landing's contact form; no sign-in (see [Contact form](#contact-form-landing-same-flag)) |
+| POST | `/api/contact` | `{ email, message, name?, turnstile_token? }`: one email to `CONTACT_EMAIL`; no sign-in, no cookie; also answered on `SITE_HOST` |
 | POST | `/mcp` | **MCP server** (Streamable HTTP, API-key auth) — see below |
 
 Anyone but the owner calling an `/api/account/members` route gets `403`.
@@ -568,19 +570,51 @@ Free, 50,000 and 5,000 on Pro/Team, so one account cannot fill the shared databa
 What each plan allows is in `worker/plan.ts`; losing a plan never deletes data (an
 account over a cap keeps everything, it just cannot add more). Needs Node 24+.
 
+### Contact form (landing, same flag)
+
+The landing's last section (`#contact`) sends one plain-text email per message to
+`CONTACT_EMAIL` (`worker/routes/contact.ts`), From `EMAIL_FROM`, **Reply-To the
+visitor's address**, a fixed subject ("Naykit contact form message"), with the name,
+the address, the page's host and the message in the body. Nothing is stored but
+counters without content.
+
+- `GET /api/contact/config` → `{ enabled, turnstile_site_key }`. `enabled` needs
+  `EMAIL_FLOWS=1`, an `EMAIL_PROVIDER` and a valid `CONTACT_EMAIL`. The landing loads
+  it (and the Turnstile script, only with a site key) when the section is about a
+  screen away; disabled, the card shows only the address to write to.
+- `POST /api/contact` `{ email, message, name?, turnstile_token? }`: the address
+  must pass the sign-up check and a strict header-safe check (ASCII, no spaces,
+  quotes, angle brackets, commas, semicolons or line breaks: it becomes a header),
+  at most 254 characters; the message 10–5000 characters after control and invisible
+  characters are removed (line breaks kept); the name at most 80, cleaned like
+  display names in service emails. Answers: `200 {ok:true}`; `400` for a field or the
+  bot check; `429 code: "rate_limited"` past 10 a minute per IP (`AUTH_LIMITER`, key
+  `contact:<ip>`) or 5 messages a day per visitor address (`email_recipient_counts`,
+  topic `contact`, an HMAC of the address; claimed after the bot check); `503 code:
+  "contact_unavailable"` when the form is off, today's `contact` budget (at most 100)
+  is used up, or the provider failed, and the landing then offers the mailto link.
+- Public: no sign-in, no cookie. On `SITE_HOST` the two paths are answered there
+  (`hosts.ts` `SITE_API`) instead of redirecting to the app, so the landing posts to
+  its own origin and the cross-site write check applies as everywhere else.
+- Logs never carry the visitor's address, name or message. Data: migration
+  `0033_email_contact_kind.sql` (the `contact` kind in `email_send_counts`).
+
 ## Bot check (optional)
 
 Cloudflare Turnstile guards registration and password sign-in (the app and the
-OAuth sign-in form for MCP clients). Off unless both are set:
+OAuth sign-in form for MCP clients), password reset requests and the landing's
+contact form. Off unless both are set:
 
 1. Cloudflare dashboard → Turnstile → Add widget, mode **Managed**, hostnames:
-   the Worker's (and staging's) hostname.
+   the Worker's (and staging's) hostname, and the site host (`SITE_HOST`) for the
+   contact form.
 2. `"TURNSTILE_SITE_KEY": "<site key>"` in `vars` in `wrangler.jsonc` (public;
    under `env.staging.vars` for staging).
 3. `npx wrangler secret put TURNSTILE_SECRET` (and `--env staging`).
 
 Tokens are verified server-side for the hostname and the form (`register` /
-`login` / `reset` for a password reset request); if Turnstile is unreachable, sign-ins wait rather than open up. For
+`login` / `reset` for a password reset request / `contact`, whose token may also
+come from `SITE_HOST`); if Turnstile is unreachable, sign-ins wait rather than open up. For
 local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
 `1x0000000000000000000000000000000AA`) always pass.
 
@@ -624,7 +658,8 @@ tracking:
 | `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
 | `EMAIL_PROJECT_ID` | var | Scaleway project id |
 | `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
-| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `service`, `security`, `notify`) (default `250` when unset or not a whole number; `0` stops all email). |
+| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `service`, `security`, `notify`, `contact`) (default `250` when unset or not a whole number; `0` stops all email). `contact` is also capped at 100 whatever this says. |
+| `CONTACT_EMAIL` | var, optional | Inbox of the landing's contact form (default `hello@naykit.com`); a bare address, otherwise the form is off. |
 
 A global daily cap is the safety net against abuse and cost: every email handed to
 the provider first takes a slot in `email_send_counts` (one row per UTC day and kind,

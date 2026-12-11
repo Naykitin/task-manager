@@ -132,6 +132,23 @@ describe("email flows stay within the login", () => {
   });
 });
 
+describe("the landing's contact form touches no account", () => {
+  it("a message (signed in or not) naming A's address mails only our inbox and changes nothing in A", async () => {
+    capturedEmails().length = 0;
+    const message = "Hello, a question about pricing please.";
+    for (const as of [B.owner, null]) {
+      const r = await api("/api/contact", { method: "POST", as, body: { email: A.owner.email, message } });
+      expect(r.status, r.text).toBe(200);
+      expect(r.body).toEqual({ ok: true });
+      expect(r.text).not.toContain(A.marker);
+      expect(r.headers.get("set-cookie")).toBeNull();
+    }
+    expect(capturedEmails().map((m) => m.to)).toEqual(["hello@naykit.com", "hello@naykit.com"]);
+    expect(capturedEmails().some((m) => m.text.includes(A.marker))).toBe(false);
+    expect(await snapshot(A.owner.id)).toEqual(before);
+  });
+});
+
 describe("email preferences and unsubscribe stay within the login", () => {
   /** The one-click endpoint, posted cross-site with no cookie, as a mail provider does. */
   async function oneClick(token: string) {
