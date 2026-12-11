@@ -9,7 +9,7 @@ export const SECURITY_TXT_PATH = "/.well-known/security.txt";
  * MUST be renewed before then: test/security-txt.test.ts fails once it is less
  * than 30 days away.
  */
-export const SECURITY_TXT_EXPIRES = "2027-12-31T23:00:00.000Z";
+export const SECURITY_TXT_EXPIRES = "2027-11-30T23:00:00.000Z";
 
 /**
  * The file for `hosts` (the configured public hosts, site first, then app), or for

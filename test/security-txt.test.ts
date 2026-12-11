@@ -37,7 +37,7 @@ describe("security.txt", () => {
     expect(Number.isNaN(expires)).toBe(false);
     expect(expires - Date.now()).toBeGreaterThan(30 * 24 * 3600 * 1000);
     // RFC 9116 recommends less than a year ahead; keep it within ~13 months.
-    expect(expires - Date.now()).toBeLessThan(400 * 24 * 3600 * 1000);
+    expect(expires - Date.now()).toBeLessThan(365 * 24 * 3600 * 1000);
   });
 
   it("the whole Worker serves it with content, type and headers", async () => {
