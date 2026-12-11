@@ -71,6 +71,8 @@ export interface Env {
   EMAIL_API_KEY?: string;
   /** Scaleway project id (wrangler vars). */
   EMAIL_PROJECT_ID?: string;
+  /** Tests only (vitest.config.ts): "1" lets EMAIL_PROVIDER "test" keep emails in memory. */
+  EMAIL_TEST_CAPTURE?: string;
   /**
    * The app's own host, e.g. "app.naykit.com" (wrangler.jsonc vars). Set: pages on any
    * other host (workers.dev) redirect there. Unset: every host serves the app. See hosts.ts.

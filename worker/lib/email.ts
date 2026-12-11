@@ -4,7 +4,9 @@
 //   unset       sending is off: nothing leaves the Worker, the routes answer the same.
 //               A warning is logged WITHOUT the body (it holds a single-use link that
 //               would reset a password) and without the address.
-//   "test"      tests only (vitest.config.ts): messages go to an in-memory capture.
+//   "test"      tests only: messages go to an in-memory capture. Works only together
+//               with the test-only binding EMAIL_TEST_CAPTURE=1 (vitest.config.ts);
+//               anywhere else "test" counts as unset.
 //   "scaleway"  Scaleway Transactional Email (fr-par): EMAIL_API_KEY (secret),
 //               EMAIL_PROJECT_ID, EMAIL_FROM ("Naykit <no-reply@naykit.com>"),
 //               EMAIL_REPLY_TO (optional).
@@ -74,9 +76,15 @@ const scalewayProvider: Provider = async (env, msg) => {
 
 const PROVIDERS: Record<string, Provider> = { test: testProvider, scaleway: scalewayProvider };
 
-/** True when a provider is configured (EMAIL_PROVIDER set). */
-export function emailSendingConfigured(env: Env): boolean {
-  return Boolean(env.EMAIL_PROVIDER?.trim());
+/**
+ * The provider in use, or null when sending is off: EMAIL_PROVIDER unset, or "test"
+ * without the test-only EMAIL_TEST_CAPTURE binding.
+ */
+export function activeProvider(env: Env): string | null {
+  const name = env.EMAIL_PROVIDER?.trim() ?? "";
+  if (!name) return null;
+  if (name === "test" && env.EMAIL_TEST_CAPTURE !== "1") return null;
+  return name;
 }
 
 /**
@@ -85,7 +93,7 @@ export function emailSendingConfigured(env: Env): boolean {
  * routes use sendEmailQuietly (the answer must not depend on it).
  */
 export async function sendEmail(env: Env, msg: EmailMessage): Promise<void> {
-  const name = env.EMAIL_PROVIDER?.trim() ?? "";
+  const name = activeProvider(env);
   if (!name) {
     console.warn(`email not sent (EMAIL_PROVIDER is not set): "${msg.subject}"`);
     return;

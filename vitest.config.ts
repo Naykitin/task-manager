@@ -27,6 +27,7 @@ export default defineConfig({
           EMAIL_FLOWS: "1",
           // "Sent" emails stay in memory for the tests (worker/lib/email.ts capturedEmails).
           EMAIL_PROVIDER: "test",
+          EMAIL_TEST_CAPTURE: "1",
           // No host split in tests (worker/hosts.ts, blank = off), whatever the production
           // vars say: test/hosts.test.ts passes its own hosts.
           APP_HOST: "",
