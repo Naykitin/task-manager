@@ -8,7 +8,7 @@ const APP = "app.naykit.test";
 const SITE = "naykit.test";
 const OTHER = "task-manager.example.workers.dev";
 
-const PAGE = '<html><body><a href="/">Sign in</a><a href="/landing/">Back</a><a href="#x">x</a></body></html>';
+const PAGE = '<html><head><meta name="robots" content="noindex" /><meta property="og:image" content="/landing/og.jpg" /></head><body><a href="/">Sign in</a><a href="/landing/">Back</a><a href="#x">x</a></body></html>';
 
 /** ASSETS stand-in: records what was asked for; HTML for pages, CSS for files. */
 function fakeAssets() {
@@ -155,7 +155,7 @@ describe("routeByHost: site host", () => {
 
   it("serves the landing's own files unchanged (an allowlist)", async () => {
     const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
-    const files = ["/landing/landing.css", "/landing/landing.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg", "/robots.txt"];
+    const files = ["/landing/landing.css", "/landing/landing.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"];
     for (const p of files) {
       const res = await route(e, `https://${SITE}${p}`);
       expect(res, p).not.toBeNull();
@@ -256,11 +256,35 @@ describe("routeByHost: www and robots.txt", () => {
     return res ? { status: res.status, type: res.headers.get("content-type"), text: await res.text() } : null;
   }
 
-  it("the app host disallows everything; the site serves its own file", async () => {
+  it("the app host disallows everything; the site points to its sitemap", async () => {
     const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
     expect(await robots(e, APP)).toEqual({ status: 200, type: "text/plain; charset=utf-8", text: NONE });
-    expect((await robots(e, SITE))!.text).toBe("body{}"); // the asset (fake)
-    expect(seen).toEqual(["/robots.txt"]);
+    const site = (await robots(e, SITE))!;
+    expect(site.type).toBe("text/plain; charset=utf-8");
+    expect(site.text).toContain("Disallow: /api/\n");
+    expect(site.text).not.toMatch(/Disallow: \/\n/);
+    expect(site.text).toContain(`Sitemap: https://${SITE}/sitemap.xml`);
+    const map = (await route(e, `https://${SITE}/sitemap.xml`))!;
+    expect(map.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    expect(await map.text()).toContain(`<loc>https://${SITE}/</loc>`);
+    expect(seen).toEqual([]);
+  });
+
+  it("the published landing is indexable with canonical and absolute share image", async () => {
+    const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
+    const html = await (await route(e, `https://${SITE}/`))!.text();
+    expect(html).not.toContain('name="robots"');
+    expect(html).toContain(`<link rel="canonical" href="https://${SITE}/" />`);
+    expect(html).toContain(`<meta property="og:url" content="https://${SITE}/" />`);
+    expect(html).toContain(`content="https://${SITE}/landing/og.jpg"`);
+  });
+
+  it("on a NOINDEX deployment the landing keeps its noindex and gets no canonical", async () => {
+    const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE, NOINDEX: "1" });
+    const html = await (await route(e, `https://${SITE}/`))!.text();
+    expect(html).toContain('<meta name="robots" content="noindex" />');
+    expect(html).not.toContain("canonical");
+    expect(html).toContain(`href="https://${APP}/"`);
   });
 
   it("NOINDEX disallows everything on every host, with or without APP_HOST", async () => {
