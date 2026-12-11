@@ -2,6 +2,7 @@ import type { Env } from "./env.ts";
 import { IDENTITY_COLUMNS, identityFromRow, type Identity, type IdentityRow } from "./auth.ts";
 import { effectiveScopes } from "./permissions.ts";
 import { HttpError, json, newId, readJson, requireString } from "./util.ts";
+import { inBackground, notifyApiKeyCreated } from "./lib/notifications.ts";
 
 // ---------------------------------------------------------------------------
 // API keys for the MCP endpoint. Only the SHA-256 hash is stored.
@@ -160,6 +161,7 @@ export async function createApiKey(
   req: Request,
   who: Identity,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const userId = who.actorId;
   const body = await readJson<{ name?: string; scopes?: unknown }>(req);
@@ -189,6 +191,8 @@ export async function createApiKey(
   )
     .bind(id, userId, name, await sha256Hex(key), key.slice(0, 10), scopes.join(","))
     .run();
+  // A security alert to the login (EMAIL_FLOWS; switchable); never the key itself.
+  await inBackground(ctx, () => notifyApiKeyCreated(env, userId, key.slice(0, 10), scopes, req));
   return json(
     { id, name, scopes, key, note: "Store this key now; it cannot be shown again." },
     { status: 201 },

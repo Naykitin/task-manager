@@ -51,7 +51,12 @@
   // "r2_buckets": [
   //   { "binding": "BACKUPS", "bucket_name": "task-manager-backups", "jurisdiction": "eu" }
   // ],
-  // "triggers": { "crons": ["17 3 * * *"] },
+  // Cron triggers, dispatched by their schedule string in worker/scheduled.ts:
+  //   "7 * * * *"   hourly service emails (timer still running); does nothing while
+  //                 EMAIL_FLOWS is off, as in production today
+  //   "17 3 * * *"  the daily backup above: add it to the list when the bucket exists:
+  //                 "triggers": { "crons": ["7 * * * *", "17 3 * * *"] },
+  "triggers": { "crons": ["7 * * * *"] },
   "vars": {
     // TERMS_VERSION: set (e.g. "2027-01-15") once the Terms and Privacy Policy are
     // published; registration then asks for consent (worker/lib/terms.ts).
@@ -96,6 +101,8 @@
       "durable_objects": {
         "bindings": [{ "name": "USER_HUB", "class_name": "UserHub" }]
       },
+      // Hourly service emails (worker/scheduled.ts); triggers are not inherited.
+      "triggers": { "crons": ["7 * * * *"] },
       // Separate namespaces: staging traffic never counts against production limits.
       "ratelimits": [
         { "name": "AUTH_LIMITER", "namespace_id": "2101", "simple": { "limit": 10, "period": 60 } },

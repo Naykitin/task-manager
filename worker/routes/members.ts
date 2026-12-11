@@ -10,6 +10,13 @@ import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 import { emailFlowsEnabled } from "../lib/flags.ts";
+import {
+  inBackground,
+  memberLoginInfo,
+  notifyMemberAdded,
+  notifyMemberLoginGone,
+  notifyMemberRoleChanged,
+} from "../lib/notifications.ts";
 
 // Account members: extra logins that work inside the owner's account, as a
 // member (works on the boards they may see) or a viewer (read-only). Either can
@@ -137,7 +144,7 @@ async function requireVerifiedOwner(env: Env, who: Identity): Promise<void> {
  * role defaults to "member". A viewer gets viewer_scope "all" or "selected"
  * (default "selected", which with no client_ids sees nothing).
  */
-export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
+export async function createMember(req: Request, who: Identity, env: Env, ctx?: ExecutionContext): Promise<Response> {
   requireCan(who, "account:manage");
   requirePlan(who, "members");
   await requireVerifiedOwner(env, who);
@@ -184,6 +191,8 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     throw e;
   }
 
+  // The new login hears who added them and where to sign in (never the password).
+  await inBackground(ctx, () => notifyMemberAdded(env, id, who.accountId, role, req));
   const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });
 }
@@ -200,6 +209,7 @@ export async function updateMember(
   memberId: string,
   who: Identity,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   requireCan(who, "account:manage");
   const body = await readJson<{ role?: unknown; viewer_scope?: unknown; client_ids?: unknown }>(
@@ -253,6 +263,9 @@ export async function updateMember(
   // Their live socket was opened with the old access: it reconnects and is checked again.
   await closeActorSockets(env, who.accountId, memberId);
 
+  if (role !== current.role) {
+    await inBackground(ctx, () => notifyMemberRoleChanged(env, memberId, who.accountId, current.role, role, req));
+  }
   const [member] = await loadMembers(env, who.accountId, memberId);
   return json({ member });
 }
@@ -269,6 +282,7 @@ export async function deleteMember(
   memberId: string,
   who: Identity,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   requireCan(who, "account:manage");
   // Only members of THIS account; the owner's own id never matches.
@@ -277,7 +291,10 @@ export async function deleteMember(
     .first<{ id: string }>();
   if (!member) throw new HttpError(404, "Member not found");
 
+  // Read before the login goes: the address to tell, and whose account it was.
+  const info = await memberLoginInfo(env, memberId, who.accountId);
   await removeMemberLogin(env, memberId, who.accountId);
+  if (info) await inBackground(ctx, () => notifyMemberLoginGone(env, info, "removed"));
   return json({ ok: true });
 }
 
@@ -330,6 +347,9 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM login_devices WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_login_counts WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),

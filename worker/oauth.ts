@@ -18,6 +18,7 @@ import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, allowLoginAttempt, clientIp } from "./ratelimit.ts";
 import { PLAN_SQL, parsePlan } from "./plan.ts";
+import { inBackground, notifyOAuthGrant } from "./lib/notifications.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -742,17 +743,30 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     if ((await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
       return refuse(`Too many connected apps (max ${cap}); disconnect one first`);
     }
-    return (
-      (await issueTokens(
-        env,
-        row.user_id,
-        row.client_id,
-        row.scopes,
-        new Date().toISOString(),
-        { exists: "SELECT 1 FROM oauth_codes WHERE code_hash = ?", binds: [codeHash] },
-        spend,
-      )) ?? oauthError("invalid_grant", "Invalid or expired code")
+    // An app newly connected (not a re-authorization of one still connected) is a
+    // security alert to the login (EMAIL_FLOWS; switchable), after the answer.
+    const stillConnected = await env.DB.prepare(
+      "SELECT 1 AS hit FROM oauth_tokens WHERE user_id = ? AND client_id = ? AND revoked_at IS NULL AND refresh_expires_at > ? LIMIT 1",
+    )
+      .bind(row.user_id, row.client_id, now)
+      .first();
+    const issued = await issueTokens(
+      env,
+      row.user_id,
+      row.client_id,
+      row.scopes,
+      new Date().toISOString(),
+      { exists: "SELECT 1 FROM oauth_codes WHERE code_hash = ?", binds: [codeHash] },
+      spend,
     );
+    if (!issued) return oauthError("invalid_grant", "Invalid or expired code");
+    if (!stillConnected) {
+      await inBackground(ctx, async () => {
+        const client = await loadClient(env, row.client_id);
+        await notifyOAuthGrant(env, row.user_id, client?.client_name ?? null, row.scopes, req);
+      });
+    }
+    return issued;
   }
 
   if (grant === "refresh_token") {

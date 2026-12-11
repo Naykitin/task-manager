@@ -35,6 +35,8 @@ const KNOWN_TABLES = [
   "columns",
   "d1_migrations",
   "deleted_accounts",
+  "email_login_counts",
+  "email_prefs",
   "email_send_counts",
   "email_tokens",
   "mcp_audit_log",
@@ -42,6 +44,7 @@ const KNOWN_TABLES = [
   "oauth_codes",
   "oauth_tokens",
   "plan_grants",
+  "login_devices",
   "pomodoro_done",
   "pomodoro_sessions",
   "sessions",
@@ -144,6 +147,17 @@ async function enrich(A: AccountData, member: Session, viewer: Session): Promise
       .run();
   }
 
+  // Email switches, known sign-in devices and per-login email counters for every login.
+  for (const who of [A.owner, member, viewer]) {
+    await ok("/api/account/email-prefs", { method: "PATCH", as: who, body: { timer_hours: 5 } });
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO login_devices (user_id, device_hash, first_seen_at, last_seen_at) VALUES (?, 'test-device', '2026-11-06T09:00:00.000Z', '2026-11-06T09:00:00.000Z')",
+      ).bind(who.id),
+      env.DB.prepare("INSERT OR IGNORE INTO email_login_counts (user_id, topic, day, count) VALUES (?, 'test', '2026-11-06', 1)").bind(who.id),
+    ]);
+  }
+
   // Personal settings for the member, a money switch for the owner.
   await ok("/api/settings", { method: "PATCH", as: member, body: { auto_stop_hours: 8 } });
   await ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_money: true } });
@@ -189,7 +203,10 @@ describe("schema guard", () => {
     // Content belongs to the account; these tables hold rows of the login itself.
     const perLogin = [
       "api_keys",
+      "email_login_counts",
+      "email_prefs",
       "email_tokens",
+      "login_devices",
       "mcp_audit_log",
       "oauth_codes",
       "oauth_tokens",

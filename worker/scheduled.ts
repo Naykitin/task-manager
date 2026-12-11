@@ -1,0 +1,27 @@
+// Cron jobs (index.ts scheduled), dispatched by the trigger's schedule string. The
+// strings must match wrangler.jsonc "triggers".
+import type { Env } from "./env.ts";
+import { runBackup } from "./lib/backup.ts";
+import { emailFlowsEnabled } from "./lib/flags.ts";
+import { runTimerReminders } from "./lib/notifications.ts";
+
+/** The backup's schedule (03:17 UTC); keep it equal to the string in wrangler.jsonc. */
+export const BACKUP_CRON = "17 3 * * *";
+/** The service emails' schedule (minute 7 of every hour); the same in wrangler.jsonc. */
+export const NOTIFY_CRON = "7 * * * *";
+
+/** What a cron run does, by its schedule string (exported for tests). */
+export async function runScheduled(cron: string, env: Env, now = Date.now()): Promise<void> {
+  if (cron === BACKUP_CRON) {
+    const r = await runBackup(env);
+    console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
+    return;
+  }
+  if (cron === NOTIFY_CRON) {
+    if (!emailFlowsEnabled(env)) return;
+    const sent = await runTimerReminders(env, now);
+    if (sent) console.log(`timer reminders: ${sent} sent`);
+    return;
+  }
+  console.warn(`scheduled: no job for cron "${cron}"`);
+}

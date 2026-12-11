@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
 import { HttpError, json, readBodyText, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
+import { inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
 
 /**
  * The statements that end every way in for a login: browser sessions, AI apps connected
@@ -75,7 +76,7 @@ async function invalidateOtherSessions(
 const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_keys !== false;
 
 /** POST /api/account/password - { current_password, new_password } */
-export async function changePassword(req: Request, userId: string, env: Env): Promise<Response> {
+export async function changePassword(req: Request, userId: string, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{ current_password?: unknown; new_password?: unknown; revoke_api_keys?: unknown }>(req);
   const current = requireString(body.current_password, "current_password", { max: 200 });
   const next = requireString(body.new_password, "new_password", NEW_PASSWORD_RULES);
@@ -88,7 +89,9 @@ export async function changePassword(req: Request, userId: string, env: Env): Pr
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
+  const res = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
+  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req));
+  return res;
 }
 
 /** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */
