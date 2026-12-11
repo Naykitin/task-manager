@@ -151,7 +151,7 @@ async function route(
     ) {
       return tooManyRequests();
     }
-    if (b === "register" && method === "POST") return authRoutes.register(req, env);
+    if (b === "register" && method === "POST") return authRoutes.register(req, env, ctx);
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);

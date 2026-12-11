@@ -117,6 +117,8 @@ describe("another account's resources answer 404", () => {
 describe("email flows stay within the login", () => {
   it("resend and a reset request for A's address change nothing in A and mail only B", async () => {
     capturedEmails().length = 0;
+    // B has not confirmed its address yet, and its sign-up link is past the cooldown.
+    await env.DB.prepare("UPDATE users SET email_verified_at = NULL WHERE id = ?").bind(B.owner.id).run();
     await env.DB.prepare("UPDATE email_tokens SET created_at = '2020-01-01T00:00:00.000Z' WHERE user_id = ?").bind(B.owner.id).run();
     const r = await api("/api/account/verify-email/resend", { method: "POST", as: B.owner });
     expect(r.status, r.text).toBe(200);

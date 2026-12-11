@@ -1,7 +1,7 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
 import { clientLinksEnabled, emailFlowsEnabled, teamActivityEnabled } from "../lib/flags.ts";
-import { appOrigin, sendVerificationQuietly } from "./email.ts";
+import { linkOrigin, sendVerificationQuietly } from "./email.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
@@ -145,7 +145,7 @@ async function loadUser(env: Env, id: string): Promise<User> {
   return toUser(env, row);
 }
 
-export async function register(req: Request, env: Env): Promise<Response> {
+export async function register(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
@@ -188,9 +188,14 @@ export async function register(req: Request, env: Env): Promise<Response> {
     throw e;
   }
 
-  // A link to confirm the address; never fails the sign-up. Awaited (not waitUntil):
-  // the link exists when the answer arrives (the "Resend" button counts from it).
-  if (emailFlowsEnabled(env)) await sendVerificationQuietly(env, id, appOrigin(env, req));
+  // A link to confirm the address, sent after the answer (the provider's response time is
+  // not the sign-up's); it never fails the sign-up.
+  const origin = emailFlowsEnabled(env) ? linkOrigin(env, req) : null;
+  if (origin) {
+    const sending = sendVerificationQuietly(env, id, origin);
+    if (ctx) ctx.waitUntil(sending);
+    else await sending;
+  }
 
   const user: User = { ...(await loadUser(env, id)) };
 

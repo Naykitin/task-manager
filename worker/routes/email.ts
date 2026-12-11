@@ -8,8 +8,10 @@
 // A link carries a random token in its fragment (/reset#token, /verify#token), so it
 // stays out of server logs and Referer headers. Only SHA-256 of the token is stored
 // (email_tokens.token_hash); a token is consumed by one DELETE ... RETURNING, so it
-// works once even when two requests race. Every login (owner, member, viewer) has an
-// email and a password, so each can reset its own.
+// works once even when two requests race. A new link does not end older ones (they
+// expire on their own); a successful reset or verify ends every link of its kind.
+// At most one email a minute and DAILY_CAP a day per login and kind. Every login
+// (owner, member, viewer) has an email and a password, so each can reset its own.
 //
 // No account enumeration: a reset request answers the same 200 for any address, and
 // the lookup, the token and the email happen after the answer (ctx.waitUntil), so the
@@ -18,7 +20,7 @@ import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { hashPassword } from "../auth.ts";
 import { hosts } from "../hosts.ts";
-import { sendEmail, sendEmailQuietly, type EmailMessage } from "../lib/email.ts";
+import { activeProvider, sendEmail, sendEmailQuietly, type EmailMessage } from "../lib/email.ts";
 import { requireTurnstile } from "../lib/turnstile.ts";
 import { allowEmailAttempt } from "../ratelimit.ts";
 import { HttpError, json, NEW_PASSWORD_RULES, readJson, requireString } from "../util.ts";
@@ -36,6 +38,10 @@ export const TOKEN_TTL_MS: Record<EmailPurpose, number> = {
 /** At most one email of each kind per login in this time (mailbombing a known address). */
 export const RESEND_COOLDOWN_MS = 60 * 1000;
 
+/** At most this many emails of each kind per login in DAILY_WINDOW_MS; more are silently not sent. */
+export const DAILY_CAP = 5;
+export const DAILY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 const INVALID_LINK = "This link is invalid or has expired. Ask for a new one.";
 
 function toHex(buf: ArrayBuffer): string {
@@ -52,37 +58,54 @@ function newToken(): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Where links point: the app's own host when it is set (hosts.ts), else this request's origin. */
-export function appOrigin(env: Env, req: Request): string {
+/**
+ * Where links point: the app's own host when it is set (hosts.ts). Without APP_HOST the
+ * request's origin is used only while nothing really leaves the Worker (no provider, or
+ * the tests' capture): a real email must not carry a link built from a Host header.
+ * Null: do not send (a warning without the address or token is logged).
+ */
+export function linkOrigin(env: Env, req: Request): string | null {
   const { app } = hosts(env);
-  return app ? `https://${app}` : new URL(req.url).origin;
+  if (app) return `https://${app}`;
+  const provider = activeProvider(env);
+  if (!provider || provider === "test") return new URL(req.url).origin;
+  console.warn("email not sent: APP_HOST is not set, links would be built from the request origin");
+  return null;
 }
 
 /**
- * Creates a token for the login, replacing older ones of the same purpose (only the
- * newest link works) and dropping its expired ones. Returns null while an email of
- * this kind went out less than RESEND_COOLDOWN_MS ago.
+ * Creates a token for the login. Older links of the same purpose stay valid until they
+ * expire (a new request must not kill the link someone is about to use). Rows older than
+ * a day are dropped. Returns null, and nothing is stored, while an email of this kind
+ * went out less than RESEND_COOLDOWN_MS ago or DAILY_CAP went out in the last day. The
+ * check and the insert are one statement, so two racing requests cannot both pass it.
  */
 async function issueToken(env: Env, userId: string, purpose: EmailPurpose): Promise<string | null> {
   const now = Date.now();
-  const recent = await env.DB.prepare(
-    "SELECT 1 AS x FROM email_tokens WHERE user_id = ? AND purpose = ? AND created_at > ? LIMIT 1",
-  )
-    .bind(userId, purpose, new Date(now - RESEND_COOLDOWN_MS).toISOString())
-    .first();
-  if (recent) return null;
+  const iso = (ms: number) => new Date(ms).toISOString();
   const token = newToken();
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND (purpose = ? OR expires_at <= ?)").bind(
+  const [, inserted] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND purpose = ? AND created_at <= ?").bind(
       userId,
       purpose,
-      new Date(now).toISOString(),
+      iso(now - DAILY_WINDOW_MS),
     ),
     env.DB.prepare(
-      "INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(await hashToken(token), userId, purpose, new Date(now + TOKEN_TTL_MS[purpose]).toISOString(), new Date(now).toISOString()),
+      `INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at, created_at)
+       SELECT ?1, ?2, ?3, ?4, ?5
+        WHERE (SELECT COUNT(*) FROM email_tokens WHERE user_id = ?2 AND purpose = ?3) < ?6
+          AND NOT EXISTS (SELECT 1 FROM email_tokens WHERE user_id = ?2 AND purpose = ?3 AND created_at > ?7)`,
+    ).bind(
+      await hashToken(token),
+      userId,
+      purpose,
+      iso(now + TOKEN_TTL_MS[purpose]),
+      iso(now),
+      DAILY_CAP,
+      iso(now - RESEND_COOLDOWN_MS),
+    ),
   ]);
-  return token;
+  return inserted.meta.changes ? token : null;
 }
 
 /**
@@ -151,8 +174,8 @@ export async function requestPasswordReset(req: Request, env: Env, ctx: Executio
   if (!(await allowEmailAttempt(env, "pwreset", email))) {
     throw new HttpError(429, "Too many requests for this email. Wait a minute and try again.");
   }
-  const origin = appOrigin(env, req);
-  ctx.waitUntil(sendResetLink(env, email, origin));
+  const origin = linkOrigin(env, req);
+  if (origin) ctx.waitUntil(sendResetLink(env, email, origin));
   return json({ ok: true, message: "If an account uses that email, a link to reset the password is on its way." });
 }
 
@@ -235,14 +258,21 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
     .first<{ email: string; email_verified_at: string | null }>();
   if (!user) throw new HttpError(401, "Not authenticated");
   if (user.email_verified_at) return json({ ok: true, email_verified: true });
+  const origin = linkOrigin(env, req);
+  if (!origin) throw new HttpError(503, "The email could not be sent right now. Please try again later.");
   const token = await issueToken(env, who.actorId, "verify");
-  if (!token) throw new HttpError(429, "An email was sent a moment ago. Wait a minute before asking for another.");
+  if (!token) {
+    throw new HttpError(
+      429,
+      "No new email right now: wait a minute, or until tomorrow if you already asked several times today.",
+    );
+  }
   try {
-    await sendEmail(env, verifyEmailMessage(user.email, `${appOrigin(env, req)}/verify#${token}`));
+    await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`));
   } catch (e) {
     console.error("verification email not sent:", e instanceof Error ? e.message : "unknown error");
-    // The link never went out: let the person ask again right away.
-    await env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'verify'").bind(who.actorId).run();
+    // This link never went out: drop it, so it neither works nor counts.
+    await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(await hashToken(token)).run();
     throw new HttpError(503, "The email could not be sent right now. Please try again later.");
   }
   return json({ ok: true, email_verified: false });
