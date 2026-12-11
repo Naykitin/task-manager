@@ -1,17 +1,37 @@
 import { useId, useRef, useState } from "react";
 import { useAuth } from "../auth.tsx";
+import { useFeatures } from "../features.ts";
+import { visibleSections, type Section } from "../settingsSections.ts";
 import { Popover } from "./Popover.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
 
-/** Phone account button: a circle with the email's first letter, details in a popover. */
-export function AccountMenu({ side = false }: { side?: boolean }) {
+/** Settings sections the menu links to directly (when this login sees them). */
+const SHORTCUTS: Section[] = ["account", "members", "notifications", "appearance", "integrations"];
+
+/**
+ * Phone and rail account button: a circle with the email's first letter. The menu
+ * shows who is signed in, shortcuts into Settings and Log out.
+ */
+export function AccountMenu({
+  side = false,
+  onOpenSettings,
+}: {
+  side?: boolean;
+  onOpenSettings: (section: Section) => void;
+}) {
   const { user, logout } = useAuth();
+  const features = useFeatures();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   if (!user) return null;
   const close = () => setOpen(false);
   const initial = (user.email.trim()[0] ?? "?").toUpperCase();
+  const shortcuts = visibleSections(user, features).filter((s) => SHORTCUTS.includes(s.id));
+  const go = (section: Section) => {
+    close();
+    onOpenSettings(section);
+  };
 
   return (
     <>
@@ -33,6 +53,12 @@ export function AccountMenu({ side = false }: { side?: boolean }) {
             <span className="account-email">{user.email}</span>
             <RoleBadge user={user} />
           </div>
+          {shortcuts.map((s) => (
+            <button key={s.id} type="button" role="menuitem" className="menu-item" onClick={() => go(s.id)}>
+              {s.label}
+            </button>
+          ))}
+          <div className="menu-sep" role="separator" />
           <button
             type="button"
             role="menuitem"

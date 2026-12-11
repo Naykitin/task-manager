@@ -13,6 +13,7 @@ import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
+import type { Section } from "./settingsSections.ts";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
@@ -75,6 +76,12 @@ const pageLoading = (
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
   const [view, setView] = useState<View>("board");
+  // Which Settings section is open; the account menu opens Settings at one of them.
+  const [settingsSection, setSettingsSection] = useState<Section>("account");
+  const openSettings = (section: Section) => {
+    setSettingsSection(section);
+    setView("settings");
+  };
   const shell = useShell();
   const isPhone = shell === "phone";
 
@@ -114,23 +121,23 @@ export function App() {
     <StatusProvider>
     <div className={shell === "rail" ? "app shell-rail" : "app"}>
       {shell === "rail" ? (
-        <SideRail view={view} onView={setView} onOpenBoard={openBoard} />
+        <SideRail view={view} onView={setView} onOpenBoard={openBoard} onOpenSettings={openSettings} />
       ) : isPhone ? (
         <header className="topbar topbar-phone">
-          <div className="brand">
+          <button type="button" className="brand brand-btn" onClick={() => setView("board")} title="Board">
             <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" />
-            <span className="sr-only">Naykit</span>
-          </div>
+            <span className="sr-only">Naykit: go to the board</span>
+          </button>
           <div className="topbar-right">
-            <AccountMenu />
+            <AccountMenu onOpenSettings={openSettings} />
           </div>
         </header>
       ) : (
         <>
           <header className="topbar">
-            <div className="brand">
+            <button type="button" className="brand brand-btn" onClick={() => setView("board")} title="Board">
               <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
-            </div>
+            </button>
             <Segmented
               kind="nav"
               label="Main"
@@ -178,7 +185,7 @@ export function App() {
         <PartBoundary key={view}>
           <Suspense fallback={pageLoading}>
             {view === "timesheet" && <TimeView />}
-            {view === "settings" && <Settings />}
+            {view === "settings" && <Settings section={settingsSection} onSection={setSettingsSection} />}
           </Suspense>
         </PartBoundary>
       </main>
