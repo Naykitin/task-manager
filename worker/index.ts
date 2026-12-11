@@ -34,6 +34,7 @@ import * as share from "./routes/share.ts";
 import * as email from "./routes/email.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import * as emailPrefs from "./routes/emailPrefs.ts";
+import * as contact from "./routes/contact.ts";
 import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
 
@@ -148,6 +149,17 @@ async function route(
   // ---- Health check for uptime monitors: no auth, no user data ----
   if (a === "health" && !b && (method === "GET" || method === "HEAD")) {
     return health(env);
+  }
+
+  // ---- The landing's contact form: no sign-in, no cookie (routes/contact.ts). Also
+  // answered on SITE_HOST (hosts.ts SITE_API); 10 a minute per IP (AUTH_LIMITER). ----
+  if (a === "contact") {
+    if (b === "config" && !c && method === "GET") return contact.contactConfig(env);
+    if (!b && method === "POST") {
+      if (!(await allow(env.AUTH_LIMITER, `contact:${clientIp(req)}`))) return contact.contactTooManyRequests();
+      return contact.submitContact(req, env);
+    }
+    return json({ error: "Not found" }, { status: 404 });
   }
 
   // ---- Public client link: no sign-in, no cookie; the token is in the body ----

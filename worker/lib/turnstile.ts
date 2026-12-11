@@ -1,11 +1,13 @@
 // Cloudflare Turnstile (bot check) on registration, password logins (the app
-// and the OAuth sign-in form) and password reset requests.
+// and the OAuth sign-in form), password reset requests and the landing's contact
+// form (routes/contact.ts).
 //
 // Off unless both are set: TURNSTILE_SITE_KEY (wrangler.jsonc vars, public)
 // and TURNSTILE_SECRET (wrangler secret). The widget is "managed": most people
 // never see a puzzle. Tokens are single-use and verified server-side here;
 // the client's word is never taken for it.
 import type { Env } from "../env.ts";
+import { hosts } from "../hosts.ts";
 import { HttpError } from "../util.ts";
 
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
@@ -17,6 +19,9 @@ const TEST_SECRET = "1x0000000000000000000000000000000AA";
 export function turnstileSiteKey(env: Env): string | null {
   return env.TURNSTILE_SECRET && env.TURNSTILE_SITE_KEY ? env.TURNSTILE_SITE_KEY : null;
 }
+
+/** The forms with a widget; a token works only for the form it was solved on. */
+export type TurnstileAction = "register" | "login" | "reset" | "contact";
 
 interface SiteverifyResult {
   success: boolean;
@@ -34,7 +39,7 @@ export async function requireTurnstile(
   env: Env,
   req: Request,
   token: unknown,
-  action: "register" | "login" | "reset",
+  action: TurnstileAction,
 ): Promise<void> {
   if (!turnstileSiteKey(env)) return;
   const fail = () => new HttpError(400, "Verification failed. Please try again.");
@@ -66,5 +71,8 @@ export async function requireTurnstile(
     throw fail();
   }
   // A token solved on another site with our (public) site key, or for another form.
-  if (result.hostname !== host || result.action !== action) throw fail();
+  // The contact form lives on the landing: its token may also come from SITE_HOST.
+  const site = hosts(env).site;
+  const hostOk = result.hostname === host || (action === "contact" && !!site && result.hostname === site);
+  if (!hostOk || result.action !== action) throw fail();
 }

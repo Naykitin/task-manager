@@ -221,7 +221,7 @@ export async function addressHash(env: Env, address: string): Promise<string> {
  * already. One statement, so racing requests cannot pass it together. Rows older than
  * two days are pruned in the same batch.
  */
-async function claimRecipientSlot(env: Env, address: string, topic: string, max = RECIPIENT_TOPIC_DAILY_CAP): Promise<boolean> {
+export async function claimRecipientSlot(env: Env, address: string, topic: string, max = RECIPIENT_TOPIC_DAILY_CAP): Promise<boolean> {
   const now = Date.now();
   const [, claim] = await env.DB.batch([
     env.DB.prepare("DELETE FROM email_recipient_counts WHERE day < ?").bind(utcDay(now - 2 * DAY_MS)),
@@ -310,19 +310,19 @@ async function loadLogin(env: Env, userId: string): Promise<LoginRow | null> {
 }
 
 /**
- * A display name fit for an email: letters, digits, spaces and . - ' only, at most 40
- * characters. A dot followed by a letter or digit becomes a space, so a name cannot
+ * A display name fit for an email: letters, digits, spaces and . - ' only, at most `max`
+ * (40) characters. A dot followed by a letter or digit becomes a space, so a name cannot
  * look like a domain or a link ("Verify at evil.example now" -> "Verify at evil
  * example now"); "J. Smith" and "Smith Ltd." keep theirs. Null when nothing is left.
  */
-export function safePersonName(name: string | null | undefined): string | null {
+export function safePersonName(name: string | null | undefined, max = 40): string | null {
   const clean = (name ?? "")
     .normalize("NFC")
     .replace(/[^\p{L}\p{N} .'-]+/gu, " ")
     .replace(/\.(?=[\p{L}\p{N}])/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 40)
+    .slice(0, max)
     .trim();
   return /[\p{L}\p{N}]/u.test(clean) ? clean : null;
 }

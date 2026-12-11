@@ -6,7 +6,8 @@
 //                                and /.well-known keep answering there, so MCP
 //                                clients and OAuth grants made on it still work
 //   /api, /mcp, /oauth, /.well-known on SITE_HOST redirect (308) to APP_HOST: one
-//   place for sessions, OAuth issuer and MCP
+//   place for sessions, OAuth issuer and MCP. Except SITE_API (the landing's contact
+//   form): answered on the site host itself, same-origin for the landing, no cookie
 //   /.well-known/security.txt (GET/HEAD) answers directly on every host
 //
 // Both unset (local dev, tests, staging before its domain): nothing changes,
@@ -26,6 +27,13 @@ import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
  */
 const SITE_LEGAL = /^\/legal\/(terms|privacy|cookies|notice|dpa)$/;
 const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"]);
+
+/**
+ * The API paths the site host answers itself instead of redirecting: the landing's
+ * contact form (routes/contact.ts). Public, no sign-in, no cookie; a same-origin POST
+ * from the landing, so the CSRF check (security.ts isCrossSiteWrite) stays as it is.
+ */
+export const SITE_API = new Set(["/api/contact", "/api/contact/config"]);
 
 /** Added to the Worker's own answers here (redirects, robots.txt, 404); pages from the assets get public/_headers. */
 const BASE_HEADERS = {
@@ -69,7 +77,7 @@ export async function routeByHost(req: Request, env: Env, url: URL, api: boolean
   }
   if (!app) return null;
 
-  if (api) return site && host === site ? redirect(`https://${app}${path}${url.search}`, 308) : null;
+  if (api) return site && host === site && !SITE_API.has(path) ? redirect(`https://${app}${path}${url.search}`, 308) : null;
 
   // www.<site> is only an alias of the site.
   if (site && host === `www.${site}`) return redirect(`https://${site}${path}${url.search}`, 301);

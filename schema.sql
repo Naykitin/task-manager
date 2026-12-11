@@ -403,11 +403,11 @@ CREATE TABLE IF NOT EXISTS email_tokens (
 CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpose);
 
 -- Global daily cap on outgoing email (migrations/0031_email_send_counts.sql, kinds
--- extended in 0032). One row per UTC day and kind of email, no personal data: not
+-- extended in 0032, 'contact' in 0033). One row per UTC day and kind of email, no personal data: not
 -- account data (not deleted or exported with one).
 CREATE TABLE IF NOT EXISTS email_send_counts (
   day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
-  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify')),
+  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact')),
   count        INTEGER NOT NULL,
   cap_reported INTEGER NOT NULL DEFAULT 0 CHECK (cap_reported IN (0, 1)),
   PRIMARY KEY (day, kind)

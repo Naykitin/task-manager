@@ -254,3 +254,184 @@ new IntersectionObserver(
   },
   { threshold: 0.2 },
 ).observe(stage);
+
+/* ---------- Contact form ----------
+   POST /api/contact (worker/routes/contact.ts). The form is shown only with JS and
+   only while GET /api/contact/config says it is enabled; otherwise the card keeps the
+   direct address. Config and the Turnstile script load once the section is about a
+   screen away, so a visit that never gets there costs neither. */
+const contact = document.querySelector(".contact");
+if (contact) {
+  const MAILTO = "hello@naykit.com";
+  const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+  const form = contact.querySelector(".contact__form");
+  const off = contact.querySelector(".contact__off");
+  const done = contact.querySelector(".contact__done");
+  const status = contact.querySelector(".contact__status");
+  const send = contact.querySelector(".contact__send");
+  const tsBox = contact.querySelector(".contact__turnstile");
+  const fields = {
+    email: form.querySelector("#contact-email"),
+    message: form.querySelector("#contact-message"),
+    name: form.querySelector("#contact-name"),
+  };
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  let siteKey = null;
+  let token = null;
+  let widget = null;
+  let sending = false;
+
+  // With JS the form replaces the fallback; a disabled config puts the fallback back.
+  form.hidden = false;
+  off.hidden = true;
+  const showFallback = () => {
+    form.hidden = true;
+    done.hidden = true;
+    off.hidden = false;
+  };
+
+  function say(text, { error = false, mailto = false } = {}) {
+    status.textContent = text;
+    status.classList.toggle("is-error", error);
+    if (mailto) {
+      const a = document.createElement("a");
+      a.href = `mailto:${MAILTO}`;
+      a.textContent = MAILTO;
+      status.append(" Write to ", a, " instead.");
+    }
+  }
+
+  function loadTurnstile() {
+    if (window.turnstile) return Promise.resolve(window.turnstile);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = TURNSTILE_SRC;
+      s.async = true;
+      s.addEventListener("load", () => (window.turnstile ? resolve(window.turnstile) : reject(new Error("no turnstile"))));
+      s.addEventListener("error", () => reject(new Error("turnstile failed to load")));
+      document.head.append(s);
+    });
+  }
+
+  function resetTurnstile() {
+    token = null;
+    if (widget !== null) window.turnstile?.reset(widget);
+  }
+
+  async function start() {
+    let config;
+    try {
+      const r = await fetch("/api/contact/config", { headers: { accept: "application/json" } });
+      config = r.ok ? await r.json() : null;
+    } catch {
+      config = null;
+    }
+    if (!config?.enabled) return showFallback();
+    siteKey = config.turnstile_site_key || null;
+    if (!siteKey) return;
+    tsBox.hidden = false;
+    try {
+      const ts = await loadTurnstile();
+      widget = ts.render(tsBox, {
+        sitekey: siteKey,
+        action: "contact",
+        theme: "light",
+        size: "flexible",
+        callback: (t) => (token = t),
+        "expired-callback": () => (token = null),
+        "error-callback": () => (token = null),
+      });
+    } catch {
+      say("The spam check could not load.", { error: true, mailto: true });
+    }
+  }
+
+  new IntersectionObserver(
+    ([e], obs) => {
+      if (!e.isIntersecting) return;
+      obs.disconnect();
+      start();
+    },
+    { rootMargin: "100% 0px" },
+  ).observe(contact);
+
+  function invalid(field, text) {
+    field.setAttribute("aria-invalid", "true");
+    field.focus();
+    say(text, { error: true });
+    return false;
+  }
+
+  // The server's rules (it checks again): a valid address, 10 to 5000 characters, a short name.
+  function check() {
+    for (const f of Object.values(fields)) f.removeAttribute("aria-invalid");
+    const email = fields.email.value.trim();
+    const message = fields.message.value.trim();
+    if (!email) return invalid(fields.email, "Please enter your email address.");
+    if (email.length > 254 || !EMAIL_RE.test(email)) return invalid(fields.email, "Please enter a valid email address.");
+    if (message.length < 10) return invalid(fields.message, "Please write a little more (at least 10 characters).");
+    if (message.length > 5000) return invalid(fields.message, "The message is too long (at most 5000 characters).");
+    if (fields.name.value.trim().length > 80) return invalid(fields.name, "The name is too long (at most 80 characters).");
+    return true;
+  }
+
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (sending || !check()) return;
+    if (siteKey && !token) {
+      say("One moment: the spam check above the button is not finished yet.", { error: true });
+      return;
+    }
+    sending = true;
+    send.disabled = true;
+    form.setAttribute("aria-busy", "true");
+    say("Sending…");
+    const email = fields.email.value.trim();
+    const body = {
+      email,
+      message: fields.message.value,
+      name: fields.name.value.trim() || undefined,
+      turnstile_token: token || undefined,
+    };
+    try {
+      const r = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok) {
+        form.reset();
+        say("");
+        contact.querySelector(".contact__to").textContent = email;
+        form.hidden = true;
+        done.hidden = false;
+        contact.querySelector(".contact__thanks").focus();
+      } else if (r.status === 400) {
+        const msg = data.error || "Please check the form.";
+        const field = /email/i.test(msg) ? fields.email : /message|more/i.test(msg) ? fields.message : /name/i.test(msg) ? fields.name : null;
+        if (field) invalid(field, msg);
+        else say(msg, { error: true });
+      } else if (r.status === 429) {
+        say(data.error || "Too many messages. Please wait a minute and try again.", { error: true, mailto: true });
+      } else {
+        say("The form cannot send right now.", { error: true, mailto: true });
+      }
+    } catch {
+      say("Could not send: check your connection.", { error: true, mailto: true });
+    } finally {
+      sending = false;
+      send.disabled = false;
+      form.removeAttribute("aria-busy");
+      // A token works once: get a fresh one for the next try.
+      resetTurnstile();
+    }
+  });
+
+  contact.querySelector(".contact__again").addEventListener("click", () => {
+    done.hidden = true;
+    form.hidden = false;
+    fields.email.focus();
+  });
+}
