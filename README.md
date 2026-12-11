@@ -463,6 +463,10 @@ add them to the Turnstile widget, and keep `APP_HOST=` / `SITE_HOST=` blank in
 `.dev.vars` so local dev is not redirected. Sessions use `__Host-` cookies, so
 people sign in once more on the new host.
 
+`/.well-known/security.txt` (RFC 9116) answers on every host, with the configured
+hosts as `Canonical`; renew `SECURITY_TXT_EXPIRES` in `worker/securityTxt.ts`
+before it expires (a test fails 30 days ahead).
+
 ### Staging
 
 A second Worker, `task-manager-staging`, with its own EU database
