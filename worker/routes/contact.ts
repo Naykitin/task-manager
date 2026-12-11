@@ -48,9 +48,14 @@ export function contactAddress(env: Env): string | null {
   return isHeaderSafeAddress(value) ? value : null;
 }
 
-/** The form works only with email flows on, a provider and a valid inbox address. */
+/**
+ * The form works only with email flows on, a provider, a valid inbox address and the
+ * bot check (a lost TURNSTILE_SECRET turns the form off rather than open it to
+ * scripts). The tests' in-memory capture is the one exception.
+ */
 export function contactEnabled(env: Env): boolean {
-  return emailFlowsEnabled(env) && activeProvider(env) !== null && contactAddress(env) !== null;
+  const botCheck = turnstileSiteKey(env) !== null || env.EMAIL_TEST_CAPTURE === "1";
+  return emailFlowsEnabled(env) && activeProvider(env) !== null && contactAddress(env) !== null && botCheck;
 }
 
 /** GET /api/contact/config */

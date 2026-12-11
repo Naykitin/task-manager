@@ -418,3 +418,15 @@ describe("storage, hosts", () => {
     for (const secret of [VISITOR, "Neil", "offline"]) expect(lines).not.toContain(secret);
   });
 });
+
+describe("contactEnabled: the bot check is required outside the test capture", () => {
+  it("is off without Turnstile when the in-memory capture is not set", async () => {
+    const { contactEnabled } = await import("../worker/routes/contact.ts");
+    const base = { ...env, EMAIL_FLOWS: "1", EMAIL_PROVIDER: "test", EMAIL_TEST_CAPTURE: "1", TURNSTILE_SECRET: undefined, TURNSTILE_SITE_KEY: undefined };
+    expect(contactEnabled(base as typeof env)).toBe(true);
+    expect(contactEnabled({ ...base, EMAIL_TEST_CAPTURE: undefined, EMAIL_PROVIDER: "scaleway", EMAIL_API_KEY: "k", EMAIL_PROJECT_ID: "p", EMAIL_FROM: "a@b.test" } as typeof env)).toBe(false);
+    expect(
+      contactEnabled({ ...base, EMAIL_TEST_CAPTURE: undefined, EMAIL_PROVIDER: "scaleway", EMAIL_API_KEY: "k", EMAIL_PROJECT_ID: "p", EMAIL_FROM: "a@b.test", TURNSTILE_SECRET: "s", TURNSTILE_SITE_KEY: "k" } as typeof env),
+    ).toBe(true);
+  });
+});

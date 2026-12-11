@@ -108,8 +108,11 @@ function checkScaleway(env: Env, msg: EmailMessage): void {
 
 /** The JSON body of a Scaleway send request. */
 function scalewayBody(env: Env, msg: EmailMessage): Record<string, unknown> {
+  // One rule for the header whatever the source: a visitor's address (checked in
+  // sendEmail) or the operator's EMAIL_REPLY_TO (dropped when it is not a bare address).
   const replyTo = msg.replyTo ?? env.EMAIL_REPLY_TO?.trim();
-  const headers = [...(replyTo ? [{ key: "Reply-To", value: replyTo }] : []), ...(msg.headers ?? [])];
+  const safeReplyTo = isHeaderSafeAddress(replyTo) ? replyTo : undefined;
+  const headers = [...(safeReplyTo ? [{ key: "Reply-To", value: safeReplyTo }] : []), ...(msg.headers ?? [])];
   return {
     project_id: env.EMAIL_PROJECT_ID,
     from: parseAddress(env.EMAIL_FROM ?? ""),
