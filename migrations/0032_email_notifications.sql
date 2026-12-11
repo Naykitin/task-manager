@@ -15,7 +15,7 @@
 --   address, so an owner creating and deleting member logins on one address, toggling
 --   a role, or a script creating API keys cannot mailbomb it. Keyed by the address, not
 --   the login, so deleting a login does not reset it. No login id and pruned after two
---   days: a rate-limit counter like email_send_counts, not account data (neither
+--   days: a pseudonymous rate-limit counter (HMAC of the address), like email_send_counts not account data (neither
 --   deleted with an account nor exported).
 -- time_entries.long_run_notified_at: when the "timer still running" email went out
 --   for this entry (once per entry).

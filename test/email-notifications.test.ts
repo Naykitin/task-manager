@@ -378,7 +378,7 @@ describe("caps", () => {
     // 4 x (added + removed) = 8 emails asked for, 5 sent: deleting the login did not reset the count.
     expect(sentTo(address)).toHaveLength(5);
     const row = await env.DB.prepare("SELECT count FROM email_recipient_counts WHERE address_hash = ? AND topic = 'membership'")
-      .bind(await addressHash(" Loop-Target@Example.test "))
+      .bind(await addressHash(env, " Loop-Target@Example.test "))
       .first<{ count: number }>();
     expect(row?.count).toBe(5);
   });

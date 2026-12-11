@@ -107,17 +107,20 @@ function fromB64url(s: string): Uint8Array {
   return Uint8Array.from(bin, (c) => c.charCodeAt(0));
 }
 
-async function unsubscribeKey(env: Env): Promise<CryptoKey> {
+/** An HMAC key of its own for `info`, derived from JWT_SECRET with HKDF-SHA256. */
+async function derivedKey(env: Env, info: string): Promise<CryptoKey> {
   if (!env.JWT_SECRET) throw new Error("JWT_SECRET is not set");
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode("email-unsubscribe-v1") },
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: new TextEncoder().encode(info) },
     base,
     { name: "HMAC", hash: "SHA-256", length: 256 },
     false,
     ["sign", "verify"],
   );
 }
+
+const unsubscribeKey = (env: Env) => derivedKey(env, "email-unsubscribe-v1");
 
 /** The login's current link version (0 without a prefs row). */
 async function unsubVersion(env: Env, userId: string): Promise<number> {
@@ -199,9 +202,18 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** SHA-256 hex of the trimmed, lower-case address: the key of the per-address cap. */
-export async function addressHash(address: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address.trim().toLowerCase()));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+/**
+ * The recipient counter's key: an HMAC of the lowercased address with a server key, so
+ * a database copy cannot be checked against a list of addresses (a plain hash could).
+ * Pseudonymous, short-lived rate-limit data; rotating JWT_SECRET only resets the day.
+ */
+export async function addressHash(env: Env, address: string): Promise<string> {
+  const mac = await crypto.subtle.sign(
+    "HMAC",
+    await derivedKey(env, "email-recipient-cap-v1"),
+    new TextEncoder().encode(address.trim().toLowerCase()),
+  );
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /**
@@ -216,7 +228,7 @@ async function claimRecipientSlot(env: Env, address: string, topic: string, max 
     env.DB.prepare(
       `INSERT INTO email_recipient_counts (address_hash, topic, day, count) VALUES (?1, ?2, ?3, 1)
        ON CONFLICT(address_hash, topic, day) DO UPDATE SET count = count + 1 WHERE count < ?4`,
-    ).bind(await addressHash(address), topic, utcDay(now), max),
+    ).bind(await addressHash(env, address), topic, utcDay(now), max),
   ]);
   return claim.meta.changes > 0;
 }

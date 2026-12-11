@@ -433,7 +433,7 @@ CREATE TABLE IF NOT EXISTS login_devices (
   PRIMARY KEY (user_id, device_hash)
 );
 -- Per-recipient-address daily cap per topic of email (SHA-256 of the address; a
--- rate-limit counter pruned after two days: not account data, survives a deletion).
+-- pseudonymous rate-limit counter (HMAC of the address) pruned after two days: not account data, survives a deletion).
 CREATE TABLE IF NOT EXISTS email_recipient_counts (
   address_hash TEXT NOT NULL,                   -- SHA-256 hex of lower(trim(address))
   topic        TEXT NOT NULL,
