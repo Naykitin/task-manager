@@ -8,7 +8,7 @@ account ("Customer", controller) and {{OWNER_NAME}}, NIF {{NIF}}, {{ADDRESS}},
 Spain ("Processor"). It applies when the Customer uses Naykit to process
 personal data for which the Customer is the controller, as required by
 Article 28 of the GDPR. It is accepted together with the Terms; no signature is
-needed. A countersigned copy is available on request at {{EMAIL_PRIVACY}}.
+needed. A countersigned copy is available on request at [privacy@naykit.com](mailto:privacy@naykit.com).
 
 ## 1. Subject and duration
 

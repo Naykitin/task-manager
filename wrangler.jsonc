@@ -79,6 +79,12 @@
       "name": "task-manager-staging",
       "workers_dev": true,
       "preview_urls": false,
+      // Custom Domains of its own (wrangler deploy creates the DNS records and
+      // certificates). Listed explicitly so staging never inherits a production host.
+      "routes": [
+        { "pattern": "app-staging.naykit.com", "custom_domain": true },
+        { "pattern": "staging.naykit.com", "custom_domain": true }
+      ],
       "d1_databases": [
         {
           "binding": "DB",
@@ -107,6 +113,10 @@
         "EMAIL_FLOWS": "1",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",
+        // Host split as production will have it (worker/hosts.ts): the app, and the
+        // landing + legal drafts (fine here: NOINDEX, and staging is not public).
+        "APP_HOST": "app-staging.naykit.com",
+        "SITE_HOST": "staging.naykit.com",
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
       }
     }

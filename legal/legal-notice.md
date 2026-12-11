@@ -11,7 +11,7 @@ provided about the owner of this website and service.
 | **Owner** | {{OWNER_NAME}}, self-employed (autónomo) |
 | **NIF** | {{NIF}} |
 | **Address** | {{ADDRESS}}, Spain |
-| **Email** | {{EMAIL_HELLO}} |
+| **Email** | [hello@naykit.com](mailto:hello@naykit.com) |
 | **Website** | https://naykit.com and https://app.naykit.com |
 | **Activity** | Provision of the online service "Naykit" (task boards, time tracking and related tools, software as a service) |
 
@@ -39,5 +39,5 @@ Content that users store in the service belongs to them.
 
 ## Contact
 
-Questions about this notice: {{EMAIL_HELLO}}.
-Security issues: {{EMAIL_SECURITY}}.
+Questions about this notice: [hello@naykit.com](mailto:hello@naykit.com).
+Security issues: [security@naykit.com](mailto:security@naykit.com).

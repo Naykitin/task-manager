@@ -27,6 +27,7 @@ the way you left it. They never leave your device.
 | `tm_skin`, `tm_time_tab`, `tm_only_mine`, `tm_team_mode` | Look of the app, the last Time tab, and board filters |
 | `tm_notify`, `tm_notify_fired` | Whether you turned on reminders, and which were already shown |
 | other `tm_…` keys | Hints you dismissed (for example the AI assistant tip) |
+| `chunk-reload` (session storage, cleared when the tab closes) | When the app reloaded itself after an update, so it does not do it twice in a row |
 
 The app can also work offline as an installed app (PWA); your browser keeps
 the app's own files for that.
@@ -43,6 +44,6 @@ Cloudflare states that Turnstile does not use cookies for this.
 ## Managing cookies
 
 You can delete cookies and local storage in your browser settings. Deleting
-`tm_session` signs you out.
+`__Host-tm_session` signs you out.
 
-Questions: {{EMAIL_PRIVACY}}.
+Questions: [privacy@naykit.com](mailto:privacy@naykit.com).
