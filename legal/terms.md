@@ -44,7 +44,7 @@ run.
   without an account. You decide whether to create a link, what it shows and
   whom you send it to, and you are responsible for having the right to share
   that information. You can revoke a link at any time; it then stops working.
-- Tell us at {{EMAIL_SECURITY}} if you think your account has been misused.
+- Tell us at [security@naykit.com](mailto:security@naykit.com) if you think your account has been misused.
 
 ## 3. Plans, trial and payment
 
@@ -73,7 +73,7 @@ subscription to withdraw from it without giving a reason.
 
 We go further than the law requires: **if you ask within 14 days of your first
 payment for a plan, you get a full refund**, even though you have already
-used the Service. Write to {{EMAIL_SUPPORT}} or use the link in Paddle's
+used the Service. Write to [support@naykit.com](mailto:support@naykit.com) or use the link in Paddle's
 receipt. Refunds are paid by Paddle to the original payment method.
 
 After those 14 days, payments are not refunded, except where the law requires
@@ -90,7 +90,7 @@ Do not use the Service to:
 
 - break the law, or store content that is illegal or infringes others' rights;
 - access accounts or data that are not yours, or test our security without
-  permission (please report vulnerabilities to {{EMAIL_SECURITY}});
+  permission (please report vulnerabilities to [security@naykit.com](mailto:security@naykit.com));
 - overload, disrupt or work around the limits of the Service (rate limits,
   plan limits, the bot check), or use it to send spam;
 - resell or provide the hosted Service to third parties as if it were your
@@ -169,7 +169,7 @@ the protection of the mandatory law of the country where you live, and you can
 bring a claim before the courts of your place of residence. Business customers
 agree to the courts of {{COURTS_CITY}}, Spain.
 
-Before going to court, please write to {{EMAIL_SUPPORT}}; most problems can be
+Before going to court, please write to [support@naykit.com](mailto:support@naykit.com); most problems can be
 solved quickly. Consumers can also use the consumer arbitration system
 (Sistema Arbitral de Consumo) where we have agreed to it or the law provides
 for it.
@@ -179,4 +179,4 @@ for it.
 
 ## 13. Contact
 
-{{OWNER_NAME}} · {{ADDRESS}}, Spain · {{EMAIL_SUPPORT}}
+{{OWNER_NAME}} · {{ADDRESS}}, Spain · [support@naykit.com](mailto:support@naykit.com)

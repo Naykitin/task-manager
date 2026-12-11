@@ -13,7 +13,7 @@ delete it when you delete your account.
 ## 1. Who is responsible
 
 **Controller:** {{OWNER_NAME}}, NIF {{NIF}}, {{ADDRESS}}, Spain.
-**Privacy contact:** {{EMAIL_PRIVACY}}
+**Privacy contact:** [privacy@naykit.com](mailto:privacy@naykit.com)
 
 No data protection officer has been appointed; it is not required for this
 service. Write to the privacy contact for anything in this policy.
@@ -131,7 +131,7 @@ You can, at any time:
 - **Withdraw consent** where processing is based on it, without affecting what
   was done before.
 
-Write to {{EMAIL_PRIVACY}} from the email of your account. We answer within
+Write to [privacy@naykit.com](mailto:privacy@naykit.com) from the email of your account. We answer within
 one month. If you think we have not handled your data properly, you can
 complain to the **Agencia Española de Protección de Datos** (www.aepd.es) or to
 the authority of the EU country where you live.
