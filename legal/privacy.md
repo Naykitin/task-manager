@@ -65,7 +65,7 @@ section 4).
 | Signed-in devices (sessions) | Until you sign out (or sign out everywhere), at most 30 days. |
 | Email preferences | Until you delete your login or account. |
 | Sign-in device labels | One year after the device was last used, or until you delete your login or account. |
-| Email send counters (a hash of the recipient address, the email type and the day; no content) | A few days. VERIFY (prune period in code). |
+| Email send counters (a keyed hash of the recipient address, the email type and the day; no content) | About three days (removed when later emails are sent). |
 | Operator log (ids of accounts looked up or deleted on request) | 2 years. |
 | Security logs (IP, path) at our hosting provider | A few days. VERIFY (Cloudflare Workers Logs retention on the plan used). |
 | Error reports | 90 days. VERIFY (Sentry plan retention). |
