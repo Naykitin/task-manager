@@ -108,9 +108,11 @@
         "TERMS_VERSION": "staging-test-1",
         "CLIENT_LINKS": "1",
         "TEAM_ACTIVITY": "1",
-        // Password reset and email verification (worker/routes/email.ts). Without
-        // EMAIL_PROVIDER nothing is sent (a warning without the link is logged).
-        "EMAIL_FLOWS": "1",
+        // Password reset and email verification (worker/routes/email.ts): "1" once
+        // EMAIL_PROVIDER/EMAIL_API_KEY/EMAIL_PROJECT_ID are set here (private/plan-email.md).
+        // Not before: with the flag on, adding members needs a confirmed email, and
+        // without a provider no confirmation link can arrive.
+        "EMAIL_FLOWS": "0",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",
         // Host split as production will have it (worker/hosts.ts): the app, and the
