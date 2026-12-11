@@ -37,7 +37,7 @@ controller of that data and we process it on your behalf as a processor. The
 | **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks at sign-up and sign-in, abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
 | **Error reports:** error message, stack trace, page or API path (without query strings), browser and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
 | **Billing:** plan, subscription status and dates, and the identifiers our payment provider gives us | Run your subscription | Contract (6.1.b); invoices: legal obligation (6.1.c) |
-| **Support messages** you send us | Answer you | Contract or legitimate interest (6.1.b, 6.1.f) |
+| **Support messages** you send us, by email or with the contact form on our website (your email address, your message and, if you give it, your name) | Answer you | Contract or legitimate interest (6.1.b, 6.1.f). Contact form messages are not stored in our database: they are sent as an email to our support mailbox, and the form is protected by the bot check (Turnstile) |
 
 We do not make decisions about you based solely on automated processing, and
 we do not profile you. We send service emails only: to verify your address,
@@ -85,7 +85,7 @@ use the data to provide their service to us.
 |---|---|---|
 | **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile) | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
 | **Functional Software, Inc. (Sentry)** | Error reports (no account data; approximate location derived from the IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
-| **Scaleway SAS** | Sending service emails: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active. VERIFY (Scaleway retention, DPA) | France (EU). No transfer outside the EU. |
+| **Scaleway SAS** | Sending service emails, and delivering contact form messages to our mailbox: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active. VERIFY (Scaleway retention, DPA) | France (EU). No transfer outside the EU. |
 | **Paddle.com Market Limited** | Checkout, payments, invoices, VAT, subscription management | United Kingdom (adequacy decision). |
 
 > VERIFY before publishing: each provider's current DPA is accepted in its
