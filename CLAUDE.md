@@ -68,7 +68,10 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 - **Production deploys, production migrations and anything touching production
   are run by the user.** Give the exact command; do not run `npm run deploy`,
   `wrangler deploy` for production, `wrangler d1 ... task-manager-db-eu --remote`,
-  `wrangler secret` (any environment) or `git push` yourself.
+  `wrangler secret` (any environment) or push `master`, release branches or tags
+  yourself.
+- **Pushing `develop` is allowed** (owner's standing permission, 2026-12-11): push
+  it after merging and green tests. Never force-push.
 - **Staging is the exception:** Claude may run `npm run db:staging:migrate` and
   `npm run deploy:staging` itself, from `develop` (check the branch first), once
   `npx tsc -b` and `npm test` pass, then verify staging (e.g. `curl` the health and
