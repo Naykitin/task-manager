@@ -45,10 +45,7 @@ the page is published as final with the next deploy, with no other change.
 | `{{EFFECTIVE_DATE}}` | Date the texts take effect, e.g. 15 January 2027 | at publishing |
 | `{{PRICE_MONTHLY}}` / `{{PRICE_YEARLY}}` | Pro prices incl. VAT, e.g. €2.99 / €24 | pricing decision |
 | `{{TRIAL_DAYS}}` | Free Pro trial length, e.g. 14 | pricing decision |
-| `{{EMAIL_PROVIDER}}` | Who sends the app's emails (verification, password reset) | when email sending is set up |
 | `{{COURTS_CITY}}` | Court city for business customers (`terms.md`) | lawyer |
-| `{{EMAIL_PROVIDER_LOCATION}}` / `{{EMAIL_PROVIDER_BASIS}}` | Email sender's data location and transfer basis (`dpa.md`) | when email sending is set up |
-| `{{EMAIL_PROVIDER_ROW}}` | In `privacy.md`: ", sending service emails" if Cloudflare sends them, else empty (and add a row) | same |
 
 Already filled (domain naykit.com, bought 2026-12-11): the site
 `https://naykit.com`, the app `https://app.naykit.com` (MCP endpoint

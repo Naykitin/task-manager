@@ -152,7 +152,7 @@ DPA and the Terms conflict on data protection, this DPA prevails.
 | Cloudflare, Inc. (USA) | Hosting, database, backups, network security, bot check | Database and backups in the EU; requests through Cloudflare's global network | Data Privacy Framework; Standard Contractual Clauses |
 | Functional Software, Inc. (Sentry) (USA) | Error reporting (no personal data by design) | Germany | Data Privacy Framework; Standard Contractual Clauses |
 | Paddle.com Market Limited (UK) | Payments and subscriptions (account owner's billing data only) | United Kingdom | Adequacy decision |
-| {{EMAIL_PROVIDER}} | Sending service emails | {{EMAIL_PROVIDER_LOCATION}} | {{EMAIL_PROVIDER_BASIS}} |
+| Scaleway SAS | Sending service emails | France (EU) | No transfer outside the EU/EEA |
 
 > VERIFY before publishing: remove the email row if Cloudflare sends the
 > emails (it is already listed), and check each provider's DPF certification.
