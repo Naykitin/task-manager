@@ -22,6 +22,6 @@ SITE_HOST=
 # Password reset and email verification (worker/routes/email.ts), off unless "1".
 # Without EMAIL_PROVIDER nothing is sent (the routes answer the same). To send for
 # real: EMAIL_PROVIDER=scaleway, EMAIL_FROM, EMAIL_PROJECT_ID, EMAIL_API_KEY
-# (EMAIL_REPLY_TO optional); see README. EMAIL_DAILY_LIMIT caps all emails per UTC
-# day (default 250 when unset; 0 stops all email).
+# (EMAIL_REPLY_TO optional); see README. EMAIL_DAILY_LIMIT caps emails per UTC day
+# and kind (reset, verify; default 250 each when unset; 0 stops all email).
 EMAIL_FLOWS=1

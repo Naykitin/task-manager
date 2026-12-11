@@ -11,8 +11,10 @@
 // works once even when two requests race. A new link does not end older ones (they
 // expire on their own); a successful reset or verify ends every link of its kind.
 // At most one email a minute and DAILY_CAP a day per login and kind, and at most
-// EMAIL_DAILY_LIMIT in all per UTC day (lib/email.ts; past it a reset request still
-// answers the same 200, a resend answers 503 as when the provider fails). Every login
+// EMAIL_DAILY_LIMIT of each kind per UTC day for everyone (lib/email.ts; past it a
+// reset request still answers the same 200, a resend answers 503 as when the provider
+// fails). A link whose email did not go out (cap or provider failure) is deleted at
+// once, so it neither works nor counts toward the cooldown or DAILY_CAP. Every login
 // (owner, member, viewer) has an email and a password, so each can reset its own.
 //
 // No account enumeration: a reset request answers the same 200 for any address, and
@@ -22,14 +24,15 @@ import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { hashPassword } from "../auth.ts";
 import { hosts } from "../hosts.ts";
-import { activeProvider, sendEmail, sendEmailQuietly, type EmailMessage } from "../lib/email.ts";
+import { activeProvider, sendEmail, sendEmailQuietly, type EmailKind, type EmailMessage } from "../lib/email.ts";
 import { requireTurnstile } from "../lib/turnstile.ts";
 import { allowEmailAttempt } from "../ratelimit.ts";
 import { HttpError, json, NEW_PASSWORD_RULES, readJson, requireString } from "../util.ts";
 import { closeLoginSockets, cutAccessStatements } from "./account.ts";
 import { EMAIL_RE } from "./auth.ts";
 
-export type EmailPurpose = "reset" | "verify";
+/** A link's purpose; also the kind of email (and daily budget) that carries it. */
+export type EmailPurpose = EmailKind;
 
 /** How long a link works. */
 export const TOKEN_TTL_MS: Record<EmailPurpose, number> = {
@@ -111,6 +114,14 @@ async function issueToken(env: Env, userId: string, purpose: EmailPurpose): Prom
 }
 
 /**
+ * Deletes a link whose email never went out (cap reached, provider failure), so it
+ * neither works nor counts toward the cooldown or DAILY_CAP.
+ */
+async function dropToken(env: Env, token: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(await hashToken(token)).run();
+}
+
+/**
  * Consumes a token of this purpose: deleted whether or not it has expired, so it can
  * never be used twice. Returns the login id, or null for an unknown, used, expired or
  * other-purpose token.
@@ -187,7 +198,9 @@ async function sendResetLink(env: Env, email: string, origin: string): Promise<v
     if (!user) return;
     const token = await issueToken(env, user.id, "reset");
     if (!token) return;
-    await sendEmailQuietly(env, resetEmail(user.email, `${origin}/reset#${token}`));
+    if (!(await sendEmailQuietly(env, resetEmail(user.email, `${origin}/reset#${token}`), "reset"))) {
+      await dropToken(env, token);
+    }
   } catch (e) {
     console.error("password reset: could not issue a link:", e instanceof Error ? e.message : "unknown error");
   }
@@ -247,7 +260,9 @@ export async function sendVerificationQuietly(env: Env, userId: string, origin: 
     if (!user) return;
     const token = await issueToken(env, userId, "verify");
     if (!token) return;
-    await sendEmailQuietly(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`));
+    if (!(await sendEmailQuietly(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`), "verify"))) {
+      await dropToken(env, token);
+    }
   } catch (e) {
     console.error("verification: could not issue a link:", e instanceof Error ? e.message : "unknown error");
   }
@@ -270,13 +285,13 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
     );
   }
   try {
-    await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`));
+    await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`), "verify");
   } catch (e) {
     // Also the global daily cap (EmailCapReached): the same 503 as a provider failure,
     // so the answer tells nothing more than "not now".
     console.error("verification email not sent:", e instanceof Error ? e.message : "unknown error");
     // This link never went out: drop it, so it neither works nor counts.
-    await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(await hashToken(token)).run();
+    await dropToken(env, token);
     throw new HttpError(503, "The email could not be sent right now. Please try again later.");
   }
   return json({ ok: true, email_verified: false });

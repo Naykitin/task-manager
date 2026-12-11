@@ -112,7 +112,7 @@
         // EMAIL_PROVIDER/EMAIL_API_KEY/EMAIL_PROJECT_ID are set here (private/plan-email.md).
         // Not before: with the flag on, adding members needs a confirmed email, and
         // without a provider no confirmation link can arrive.
-        // EMAIL_DAILY_LIMIT (optional): emails per UTC day, all kinds; unset = 250.
+        // EMAIL_DAILY_LIMIT (optional): emails per UTC day and kind; unset = 250 each.
         "EMAIL_FLOWS": "0",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",

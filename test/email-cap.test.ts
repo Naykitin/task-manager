@@ -1,5 +1,6 @@
-// The global daily email cap (worker/lib/email.ts claimSendSlot, EMAIL_DAILY_LIMIT).
-// The "test" capture provider counts like a real one, so each test sets a small limit.
+// The global daily email cap (worker/lib/email.ts claimSendSlot, EMAIL_DAILY_LIMIT per
+// kind of email). The "test" capture provider counts like a real one, so each test sets
+// a small limit.
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,9 +10,10 @@ import {
   emailAlerts,
   emailDailyLimit,
   sendEmail,
+  type EmailKind,
   type EmailMessage,
 } from "../worker/lib/email.ts";
-import { api, register } from "./helpers.ts";
+import { api, PASSWORD, register, TERMS } from "./helpers.ts";
 
 const logged: string[] = [];
 
@@ -50,25 +52,32 @@ async function withEnv<T>(values: Record<string, string | undefined>, fn: () => 
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-async function countFor(day: string): Promise<{ count: number; cap_reported: number } | null> {
-  return env.DB.prepare("SELECT count, cap_reported FROM email_send_counts WHERE day = ?")
-    .bind(day)
+async function countFor(day: string, kind: EmailKind = "reset"): Promise<{ count: number; cap_reported: number } | null> {
+  return env.DB.prepare("SELECT count, cap_reported FROM email_send_counts WHERE day = ? AND kind = ?")
+    .bind(day, kind)
     .first<{ count: number; cap_reported: number }>();
 }
 
-async function setCount(day: string, count: number): Promise<void> {
+async function setCount(day: string, kind: EmailKind, count: number): Promise<void> {
   await env.DB.prepare(
-    "INSERT INTO email_send_counts (day, count) VALUES (?1, ?2) ON CONFLICT(day) DO UPDATE SET count = ?2",
+    `INSERT INTO email_send_counts (day, kind, count) VALUES (?1, ?2, ?3)
+     ON CONFLICT(day, kind) DO UPDATE SET count = ?3`,
   )
-    .bind(day, count)
+    .bind(day, kind, count)
     .run();
+}
+
+/** Moves today's rows to yesterday (a UTC day rollover). */
+async function rollover(): Promise<void> {
+  await env.DB.prepare("DELETE FROM email_send_counts WHERE day = ?").bind(daysAgo(1)).run();
+  await env.DB.prepare("UPDATE email_send_counts SET day = ? WHERE day = ?").bind(daysAgo(1), today()).run();
 }
 
 const msg = (to: string): EmailMessage => ({ to, subject: "A test subject line", text: "Hello from the cap tests." });
 
-async function trySend(m: EmailMessage): Promise<"sent" | "capped"> {
+async function trySend(m: EmailMessage, kind: EmailKind = "reset"): Promise<"sent" | "capped"> {
   try {
-    await sendEmail(env, m);
+    await sendEmail(env, m, kind);
     return "sent";
   } catch (e) {
     if (e instanceof EmailCapReached) return "capped";
@@ -78,6 +87,13 @@ async function trySend(m: EmailMessage): Promise<"sent" | "capped"> {
 
 /** Lets background work (ctx.waitUntil) finish. */
 const settle = () => new Promise((r) => setTimeout(r, 150));
+
+async function tokenCount(userId: string, purpose: EmailKind): Promise<number> {
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ? AND purpose = ?")
+    .bind(userId, purpose)
+    .first<{ n: number }>();
+  return r!.n;
+}
 
 describe("EMAIL_DAILY_LIMIT", () => {
   it("defaults to 250 when unset or invalid; 0 is allowed", () => {
@@ -100,6 +116,17 @@ describe("the cap", () => {
     });
   });
 
+  it("each kind has its own budget: verify emails filling theirs do not stop a reset", async () => {
+    await withEnv({ EMAIL_DAILY_LIMIT: "2" }, async () => {
+      const verify = [];
+      for (let i = 0; i < 4; i++) verify.push(await trySend(msg(`signup-${i}@example.test`), "verify"));
+      expect(verify).toEqual(["sent", "sent", "capped", "capped"]);
+      expect(await trySend(msg("reset-still@example.test"), "reset")).toBe("sent");
+      expect((await countFor(today(), "verify"))!.count).toBe(2);
+      expect((await countFor(today(), "reset"))!.count).toBe(1);
+    });
+  });
+
   it("parallel sends never go past the limit", async () => {
     await withEnv({ EMAIL_DAILY_LIMIT: "7" }, async () => {
       const results = await Promise.all(Array.from({ length: 30 }, (_, i) => trySend(msg(`race-${i}@example.test`))));
@@ -112,16 +139,14 @@ describe("the cap", () => {
 
   it("a new UTC day starts from zero; rows older than 40 days are pruned", async () => {
     await withEnv({ EMAIL_DAILY_LIMIT: "2" }, async () => {
-      await setCount(daysAgo(1), 2);
-      await setCount(daysAgo(41), 9);
-      await setCount(daysAgo(39), 9);
+      await setCount(daysAgo(1), "reset", 2);
+      await setCount(daysAgo(41), "reset", 9);
+      await setCount(daysAgo(39), "reset", 9);
       // Yesterday's full count does not block today.
       expect(await trySend(msg("day-1@example.test"))).toBe("sent");
       expect(await trySend(msg("day-2@example.test"))).toBe("sent");
       expect(await trySend(msg("day-3@example.test"))).toBe("capped");
-      // Today becomes yesterday: sending works again.
-      await env.DB.prepare("DELETE FROM email_send_counts WHERE day = ?").bind(daysAgo(1)).run();
-      await env.DB.prepare("UPDATE email_send_counts SET day = ? WHERE day = ?").bind(daysAgo(1), today()).run();
+      await rollover();
       expect(await trySend(msg("day-4@example.test"))).toBe("sent");
       expect((await countFor(today()))!.count).toBe(1);
       expect(await countFor(daysAgo(41))).toBeNull();
@@ -131,7 +156,8 @@ describe("the cap", () => {
 
   it("0 stops all email", async () => {
     await withEnv({ EMAIL_DAILY_LIMIT: "0" }, async () => {
-      expect(await trySend(msg("zero@example.test"))).toBe("capped");
+      expect(await trySend(msg("zero@example.test"), "reset")).toBe("capped");
+      expect(await trySend(msg("zero@example.test"), "verify")).toBe("capped");
       expect(capturedEmails()).toEqual([]);
     });
   });
@@ -143,7 +169,7 @@ describe("the cap", () => {
     });
   });
 
-  it("reports to Sentry once a day; logs carry no address and no content", async () => {
+  it("reports to Sentry once a day per kind; logs carry no address and no content", async () => {
     const alert = vi.spyOn(emailAlerts, "capReached").mockImplementation(() => {});
     try {
       await withEnv({ EMAIL_DAILY_LIMIT: "1" }, async () => {
@@ -155,17 +181,24 @@ describe("the cap", () => {
         );
         expect(capped.every((r) => r === "capped")).toBe(true);
         expect(alert).toHaveBeenCalledTimes(1);
+        expect(alert).toHaveBeenLastCalledWith("reset");
         expect((await countFor(today()))!.cap_reported).toBe(1);
+        // The other kind reports on its own.
+        await setCount(today(), "verify", 1);
+        expect(await trySend(msg("alert-secret-v1@example.test"), "verify")).toBe("capped");
+        expect(await trySend(msg("alert-secret-v2@example.test"), "verify")).toBe("capped");
+        expect(alert).toHaveBeenCalledTimes(2);
+        expect(alert).toHaveBeenLastCalledWith("verify");
         const lines = logged.slice(start).join("\n");
         expect(lines).toMatch(/daily limit/);
         expect(lines).not.toMatch(/alert-secret/);
         expect(lines).not.toContain("A test subject line");
         expect(lines).not.toContain("Hello from the cap tests");
         // The next day reports again.
-        await env.DB.prepare("UPDATE email_send_counts SET day = ? WHERE day = ?").bind(daysAgo(1), today()).run();
-        await setCount(today(), 1);
+        await rollover();
+        await setCount(today(), "reset", 1);
         expect(await trySend(msg("alert-next@example.test"))).toBe("capped");
-        expect(alert).toHaveBeenCalledTimes(2);
+        expect(alert).toHaveBeenCalledTimes(3);
       });
     } finally {
       alert.mockRestore();
@@ -177,7 +210,7 @@ describe("the routes at the cap", () => {
   it("a reset request answers the same 200 and sends nothing", async () => {
     const s = await register("cap-reset@example.test");
     await withEnv({ EMAIL_DAILY_LIMIT: "5" }, async () => {
-      await setCount(today(), 5);
+      await setCount(today(), "reset", 5);
       capturedEmails().length = 0;
       const start = logged.length;
       const known = await api("/api/auth/password-reset/request", { method: "POST", body: { email: s.email } });
@@ -194,21 +227,68 @@ describe("the routes at the cap", () => {
     });
   });
 
+  it("refused resets leave no link and use none of the login's own limits", async () => {
+    const s = await register("cap-reset-many@example.test");
+    await withEnv({ EMAIL_DAILY_LIMIT: "3" }, async () => {
+      await setCount(today(), "reset", 3);
+      capturedEmails().length = 0;
+      // Five requests while the cap is full: more than the per-login DAILY_CAP, all
+      // within the one-minute cooldown.
+      for (let i = 0; i < 5; i++) {
+        const r = await api("/api/auth/password-reset/request", { method: "POST", body: { email: s.email } });
+        expect(r.status).toBe(200);
+        await settle();
+      }
+      expect(capturedEmails()).toEqual([]);
+      expect(await tokenCount(s.id, "reset")).toBe(0);
+    });
+    // The cap frees up (a higher limit): the next request sends a link at once.
+    await withEnv({ EMAIL_DAILY_LIMIT: "4" }, async () => {
+      const r = await api("/api/auth/password-reset/request", { method: "POST", body: { email: s.email } });
+      expect(r.status).toBe(200);
+      await settle();
+      expect(capturedEmails().filter((m) => m.to === s.email)).toHaveLength(1);
+      expect(await tokenCount(s.id, "reset")).toBe(1);
+    });
+  });
+
+  it("a sign-up stopped by the cap keeps no verify link; a resend later works at once", async () => {
+    await withEnv({ EMAIL_DAILY_LIMIT: "1" }, async () => {
+      await setCount(today(), "verify", 1);
+      const r = await api("/api/auth/register", {
+        method: "POST",
+        body: { email: "cap-signup@example.test", password: PASSWORD, terms_version: TERMS },
+      });
+      expect(r.status, r.text).toBe(201);
+      await settle();
+      const id: string = r.body.user.id;
+      expect(capturedEmails()).toEqual([]);
+      expect(await tokenCount(id, "verify")).toBe(0);
+      // A day later: no cooldown from the refused one.
+      await rollover();
+      const again = await api("/api/account/verify-email/resend", {
+        method: "POST",
+        as: { id, email: "cap-signup@example.test", cookie: r.headers.get("set-cookie")!.split(";")[0] },
+      });
+      expect(again.status, again.text).toBe(200);
+      expect(capturedEmails().filter((m) => m.to === "cap-signup@example.test")).toHaveLength(1);
+    });
+  });
+
   it("a verification resend answers 503 (as a provider failure) and keeps no link", async () => {
     const s = await register("cap-resend@example.test", { verified: false });
     // Past the per-login cooldown from the registration email.
     await env.DB.prepare("UPDATE email_tokens SET created_at = ? WHERE user_id = ?")
       .bind(new Date(Date.now() - 2 * 60 * 1000).toISOString(), s.id)
       .run();
-    const before = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ?").bind(s.id).first<{ n: number }>();
+    const before = await tokenCount(s.id, "verify");
     await withEnv({ EMAIL_DAILY_LIMIT: "1" }, async () => {
-      await setCount(today(), 1);
+      await setCount(today(), "verify", 1);
       capturedEmails().length = 0;
       const r = await api("/api/account/verify-email/resend", { method: "POST", as: s });
       expect(r.status).toBe(503);
       expect(capturedEmails()).toEqual([]);
-      const after = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ?").bind(s.id).first<{ n: number }>();
-      expect(after!.n).toBe(before!.n);
+      expect(await tokenCount(s.id, "verify")).toBe(before);
     });
   });
 });

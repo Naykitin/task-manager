@@ -14,7 +14,8 @@
 // fallback) means adding an entry to PROVIDERS.
 //
 // Every send through a provider (the "test" capture too) first takes a slot of the
-// global per-UTC-day cap EMAIL_DAILY_LIMIT (default 250, see claimSendSlot below).
+// global per-UTC-day cap EMAIL_DAILY_LIMIT, per kind of email (default 250, see
+// claimSendSlot below).
 //
 // Emails are plain text first (html is optional), short, with no tracking. Subjects
 // are fixed text (at least 10 characters) and never carry personal data.
@@ -143,17 +144,22 @@ export function activeProvider(env: Env): string | null {
 
 // ---- Global daily cap -------------------------------------------------------------
 // A safety net against abuse and cost, on top of the per-login and per-address limits
-// of routes/email.ts: at most EMAIL_DAILY_LIMIT emails per UTC day go to the provider,
-// whatever their purpose. Counted in D1 (email_send_counts, migration 0031; no personal
-// data). Every attempt handed to a provider takes a slot, even when the provider then
-// fails; nothing is counted while sending is off (no provider).
+// of routes/email.ts: at most EMAIL_DAILY_LIMIT emails of each kind per UTC day go to
+// the provider. Each kind has its own budget, so a flood of sign-ups (verify) cannot
+// use up the password resets; the total is at most 2x the limit (500 a day by default,
+// about EUR 0.13 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
+// migration 0031; no personal data). Every attempt handed to a provider takes a slot,
+// even when the provider then fails; nothing is counted while sending is off.
+
+/** The kinds of email; each has its own daily budget (email_send_counts.kind). */
+export type EmailKind = "reset" | "verify";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /** Count rows older than this are pruned as emails go out. */
 export const SEND_COUNT_RETENTION_DAYS = 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** EMAIL_DAILY_LIMIT as a whole number >= 0 (0 stops all email); otherwise the default. */
+/** EMAIL_DAILY_LIMIT (per kind) as a whole number >= 0 (0 stops all email); otherwise the default. */
 export function emailDailyLimit(env: Env): number {
   const raw = env.EMAIL_DAILY_LIMIT?.trim() ?? "";
   if (!/^\d{1,9}$/.test(raw)) return DEFAULT_EMAIL_DAILY_LIMIT;
@@ -168,50 +174,51 @@ export class EmailCapReached extends Error {
   }
 }
 
-/** Where the once-a-day cap alert goes (an object so tests can watch it). */
+/** Where the once-a-day-per-kind cap alert goes (an object so tests can watch it). */
 export const emailAlerts = {
-  capReached(): void {
-    reportWarning("email daily cap reached", "email");
+  capReached(kind: EmailKind): void {
+    reportWarning(`email daily cap reached (${kind})`, "email");
   },
 };
 
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
- * Takes one slot of today's count, or returns false when the cap is reached. One
- * statement: the row is created, or incremented only while count < limit, so parallel
- * sends never go past the limit. Old rows are pruned in the same batch.
+ * Takes one slot of today's count for this kind, or returns false when its cap is
+ * reached. One statement: the row is created, or incremented only while count < limit,
+ * so parallel sends never go past the limit. Old rows are pruned in the same batch.
  */
-async function claimSendSlot(env: Env, limit: number, now: number): Promise<boolean> {
+async function claimSendSlot(env: Env, kind: EmailKind, limit: number, now: number): Promise<boolean> {
   const [, claim] = await env.DB.batch([
     env.DB.prepare("DELETE FROM email_send_counts WHERE day < ?").bind(utcDay(now - SEND_COUNT_RETENTION_DAYS * DAY_MS)),
     env.DB.prepare(
-      `INSERT INTO email_send_counts (day, count) SELECT ?1, 1 WHERE ?2 > 0
-       ON CONFLICT(day) DO UPDATE SET count = count + 1 WHERE count < ?2`,
-    ).bind(utcDay(now), limit),
+      `INSERT INTO email_send_counts (day, kind, count) SELECT ?1, ?2, 1 WHERE ?3 > 0
+       ON CONFLICT(day, kind) DO UPDATE SET count = count + 1 WHERE count < ?3`,
+    ).bind(utcDay(now), kind, limit),
   ]);
   return claim.meta.changes > 0;
 }
 
-/** Logs the refusal (no address, no content) and reports it to Sentry once per UTC day. */
-async function capReached(env: Env, now: number): Promise<void> {
-  console.warn("email not sent: the daily limit (EMAIL_DAILY_LIMIT) is reached");
+/** Logs the refusal (no address, no content) and reports it to Sentry once per UTC day and kind. */
+async function capReached(env: Env, kind: EmailKind, now: number): Promise<void> {
+  console.warn(`email not sent: the daily limit (EMAIL_DAILY_LIMIT) for ${kind} emails is reached`);
   const first = await env.DB.prepare(
-    `INSERT INTO email_send_counts (day, count, cap_reported) VALUES (?1, 0, 1)
-     ON CONFLICT(day) DO UPDATE SET cap_reported = 1 WHERE cap_reported = 0`,
+    `INSERT INTO email_send_counts (day, kind, count, cap_reported) VALUES (?1, ?2, 0, 1)
+     ON CONFLICT(day, kind) DO UPDATE SET cap_reported = 1 WHERE cap_reported = 0`,
   )
-    .bind(utcDay(now))
+    .bind(utcDay(now), kind)
     .run();
-  if (first.meta.changes > 0) emailAlerts.capReached();
+  if (first.meta.changes > 0) emailAlerts.capReached(kind);
 }
 
 /**
- * Sends one email. With no provider configured nothing is sent and a warning is logged
- * (metadata only). Throws when the provider is unknown, misconfigured or refuses, and
- * EmailCapReached when today's EMAIL_DAILY_LIMIT is used up; callers on public routes
- * use sendEmailQuietly (the answer must not depend on it).
+ * Sends one email of a kind (its daily budget). With no provider configured nothing is
+ * sent and a warning is logged (metadata only). Throws when the provider is unknown,
+ * misconfigured or refuses, and EmailCapReached when today's EMAIL_DAILY_LIMIT for the
+ * kind is used up; callers on public routes use sendEmailQuietly (the answer must not
+ * depend on it).
  */
-export async function sendEmail(env: Env, msg: EmailMessage): Promise<void> {
+export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): Promise<void> {
   const name = activeProvider(env);
   if (!name) {
     console.warn(`email not sent (EMAIL_PROVIDER is not set): "${msg.subject}"`);
@@ -221,8 +228,8 @@ export async function sendEmail(env: Env, msg: EmailMessage): Promise<void> {
   if (!provider) throw new Error(`email: unknown EMAIL_PROVIDER "${name}"`);
   provider.check?.(env, msg);
   const now = Date.now();
-  if (!(await claimSendSlot(env, emailDailyLimit(env), now))) {
-    await capReached(env, now);
+  if (!(await claimSendSlot(env, kind, emailDailyLimit(env), now))) {
+    await capReached(env, kind, now);
     throw new EmailCapReached();
   }
   await provider.send(env, msg);
@@ -231,12 +238,15 @@ export async function sendEmail(env: Env, msg: EmailMessage): Promise<void> {
 /**
  * Sends without failing the caller: errors are logged by message only (never the
  * email). For ctx.waitUntil() on routes whose answer must not reveal anything.
+ * Returns false when sending failed or the cap stopped it (the caller drops the link).
  */
-export async function sendEmailQuietly(env: Env, msg: EmailMessage): Promise<void> {
+export async function sendEmailQuietly(env: Env, msg: EmailMessage, kind: EmailKind): Promise<boolean> {
   try {
-    await sendEmail(env, msg);
+    await sendEmail(env, msg, kind);
+    return true;
   } catch (e) {
-    if (e instanceof EmailCapReached) return; // already logged
-    console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
+    // EmailCapReached is already logged.
+    if (!(e instanceof EmailCapReached)) console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
+    return false;
   }
 }

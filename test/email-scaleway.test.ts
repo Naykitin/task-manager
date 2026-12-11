@@ -88,7 +88,7 @@ async function sentCount(): Promise<number> {
 describe("scaleway adapter", () => {
   it("posts the documented request shape", async () => {
     answer(200, ACCEPTED);
-    await withEnv(SCALEWAY, () => sendEmail(env, MSG));
+    await withEnv(SCALEWAY, () => sendEmail(env, MSG, "reset"));
     expect(fetchSpy()).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy().mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails");
@@ -109,7 +109,7 @@ describe("scaleway adapter", () => {
   it("sends html and Reply-To (additional_headers) when set", async () => {
     answer(200, ACCEPTED);
     await withEnv({ ...SCALEWAY, EMAIL_REPLY_TO: " support@naykit.test " }, () =>
-      sendEmail(env, { ...MSG, html: "<p>Hi</p>" }),
+      sendEmail(env, { ...MSG, html: "<p>Hi</p>" }, "reset"),
     );
     const body = JSON.parse(String((fetchSpy().mock.calls[0] as [string, RequestInit])[1].body));
     expect(body.html).toBe("<p>Hi</p>");
@@ -118,7 +118,7 @@ describe("scaleway adapter", () => {
 
   it("a bare EMAIL_FROM has no name", async () => {
     answer(200, ACCEPTED);
-    await withEnv({ ...SCALEWAY, EMAIL_FROM: "no-reply@naykit.test" }, () => sendEmail(env, MSG));
+    await withEnv({ ...SCALEWAY, EMAIL_FROM: "no-reply@naykit.test" }, () => sendEmail(env, MSG, "reset"));
     const body = JSON.parse(String((fetchSpy().mock.calls[0] as [string, RequestInit])[1].body));
     expect(body.from).toEqual({ email: "no-reply@naykit.test" });
   });
@@ -126,7 +126,7 @@ describe("scaleway adapter", () => {
   it("an error status throws with the status only (no body, no address in the message)", async () => {
     for (const status of [400, 401, 403, 429, 500]) {
       answer(status, { message: `echo ${MSG.to}`, type: "invalid_arguments" });
-      const err = await withEnv(SCALEWAY, () => sendEmail(env, MSG)).catch((e: Error) => e);
+      const err = await withEnv(SCALEWAY, () => sendEmail(env, MSG, "reset")).catch((e: Error) => e);
       expect(err).toBeInstanceOf(Error);
       expect((err as Error).message).toBe(`email: provider answered ${status}`);
     }
@@ -134,17 +134,17 @@ describe("scaleway adapter", () => {
 
   it("a 2xx without an email, or a failed one, is a failure", async () => {
     answer(200, {});
-    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG))).rejects.toThrow(/without an email/);
+    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG, "reset"))).rejects.toThrow(/without an email/);
     answer(200, "not json");
-    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG))).rejects.toThrow(/without an email/);
+    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG, "reset"))).rejects.toThrow(/without an email/);
     answer(200, { emails: [{ ...ACCEPTED.emails[0], status: "failed" }] });
-    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG))).rejects.toThrow(/refused/);
+    await expect(withEnv(SCALEWAY, () => sendEmail(env, MSG, "reset"))).rejects.toThrow(/refused/);
   });
 
   it("refuses a bad subject or missing config before calling out or taking a cap slot", async () => {
-    await expect(withEnv(SCALEWAY, () => sendEmail(env, { ...MSG, subject: "Too short" }))).rejects.toThrow(/subject/);
-    await expect(withEnv(SCALEWAY, () => sendEmail(env, { ...MSG, subject: "x".repeat(999) }))).rejects.toThrow(/subject/);
-    await expect(withEnv({ ...SCALEWAY, EMAIL_PROJECT_ID: "" }, () => sendEmail(env, MSG))).rejects.toThrow(/required/);
+    await expect(withEnv(SCALEWAY, () => sendEmail(env, { ...MSG, subject: "Too short" }, "reset"))).rejects.toThrow(/subject/);
+    await expect(withEnv(SCALEWAY, () => sendEmail(env, { ...MSG, subject: "x".repeat(999) }, "reset"))).rejects.toThrow(/subject/);
+    await expect(withEnv({ ...SCALEWAY, EMAIL_PROJECT_ID: "" }, () => sendEmail(env, MSG, "reset"))).rejects.toThrow(/required/);
     expect(fetchSpy()).not.toHaveBeenCalled();
     expect(await sentCount()).toBe(0);
   });
@@ -152,8 +152,8 @@ describe("scaleway adapter", () => {
   it("the cap applies to real sends too", async () => {
     await withEnv({ ...SCALEWAY, EMAIL_DAILY_LIMIT: "1" }, async () => {
       answer(200, ACCEPTED);
-      await sendEmail(env, MSG);
-      await expect(sendEmail(env, MSG)).rejects.toThrow(/daily limit/);
+      await sendEmail(env, MSG, "reset");
+      await expect(sendEmail(env, MSG, "reset")).rejects.toThrow(/daily limit/);
     });
     expect(fetchSpy()).toHaveBeenCalledTimes(1);
   });
