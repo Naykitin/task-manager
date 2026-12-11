@@ -26,6 +26,7 @@ import { notifyUser } from "./hub.ts";
 import { liveKinds } from "./lib/liveKinds.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
 import { routeByHost } from "./hosts.ts";
+import { accountHub } from "./lib/live.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
@@ -190,7 +191,7 @@ async function route(
     // change of its access can close it.
     const headers = new Headers(req.headers);
     headers.set("x-actor-id", who.actorId);
-    return env.USER_HUB.getByName(who.accountId).fetch(new Request(req, { headers }));
+    return accountHub(env.USER_HUB, who.accountId).fetch(new Request(req, { headers }));
   }
 
   const res = await authedRoute(req, env, url, who, [a, b, c, d]);
