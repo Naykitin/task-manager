@@ -281,9 +281,10 @@ shows through a client's budget. MCP: `get_report`, and `budget` on
 80% or more.
 
 **Features held back from production** (`worker/lib/flags.ts`, until their legal
-review): `CLIENT_LINKS=1` (the client link below) and `TEAM_ACTIVITY=1` (who is
+review): `CLIENT_LINKS=1` (the client link below), `TEAM_ACTIVITY=1` (who is
 tracking now: `GET /api/timer/team`, MCP `get_team_timers`, the marker on task cards;
-and People in the report). Staging and the tests set both; production sets neither.
+and People in the report) and `EMAIL_FLOWS=1` (password reset and email
+verification, below). Staging and the tests set them; production sets none.
 
 **Client link (Pro, owner only; off unless `CLIENT_LINKS=1`).** Settings → Clients
 → Client link makes a read-only page for one client at `/share#<token>`
@@ -298,7 +299,8 @@ again. Revoked, expired, a deleted client or an account without Pro all answer t
 same 404. Migration `0028_client_links.sql`. Not over MCP.
 
 **Known limitation:** the owner cannot reset a member's password (the member
-changes it themselves, or the owner removes and re-adds them).
+changes it themselves, uses "Forgot password?" once email flows are on, or the
+owner removes and re-adds them).
 
 ---
 
@@ -574,9 +576,46 @@ OAuth sign-in form for MCP clients). Off unless both are set:
 3. `npx wrangler secret put TURNSTILE_SECRET` (and `--env staging`).
 
 Tokens are verified server-side for the hostname and the form (`register` /
-`login`); if Turnstile is unreachable, sign-ins wait rather than open up. For
+`login` / `reset` for a password reset request); if Turnstile is unreachable, sign-ins wait rather than open up. For
 local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
 `1x0000000000000000000000000000000AA`) always pass.
+
+## Email: password reset and verification (off unless `EMAIL_FLOWS=1`)
+
+Every login (owner, member, viewer) can reset its own password and confirm its
+email address. Links carry a single-use token in the fragment (`/reset#<token>`,
+`/verify#<token>`, on `APP_HOST` when set), so it stays out of logs and Referer
+headers; only its SHA-256 is stored (`email_tokens`, migration
+`0030_email_tokens.sql`, which also adds `users.email_verified_at`).
+
+- `POST /api/auth/password-reset/request` `{ email, turnstile_token? }`: always
+  the same 200 (no account enumeration; the lookup and the email happen after the
+  answer). Limited per IP and per address, Turnstile when configured, one email a
+  minute per login; a link works for 30 minutes and only the newest one works.
+- `POST /api/auth/password-reset/confirm` `{ token, password, revoke_api_keys? }`:
+  the password rules of sign-up; signs the login out everywhere (sessions, OAuth
+  apps and, unless `revoke_api_keys: false`, API keys) and counts the email as
+  verified.
+- `POST /api/auth/verify-email` `{ token }` (no sign-in needed; links work 24 h).
+  Sign-up sends one; `POST /api/account/verify-email/resend` sends a new one.
+- `GET /api/auth/me` has `email_verified` and `GET /api/auth/config`
+  `email_flows` while the flag is on. Nothing is blocked for unverified logins yet;
+  the app shows a "Confirm your email" strip.
+- Off: the four routes answer `404 {"error":"Not found"}`.
+
+Sending (`worker/lib/email.ts`, one small adapter per provider), plain text, no
+tracking:
+
+| Name | Where | |
+|---|---|---|
+| `EMAIL_PROVIDER` | var | `scaleway`, or unset: nothing is sent (the routes answer the same; a warning without the link is logged). `test` is for the tests only (in-memory capture). |
+| `EMAIL_FROM` | var | e.g. `Naykit <no-reply@naykit.com>` |
+| `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
+| `EMAIL_PROJECT_ID` | var | Scaleway project id |
+| `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
+
+Scaleway Transactional Email is called in the `fr-par` region. Tokens are
+deleted with the login and the account and are never exported.
 
 ## Error reporting (optional)
 
