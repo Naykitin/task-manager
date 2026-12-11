@@ -905,15 +905,14 @@ a { color: inherit; }
 .foot {
   position: relative;
   margin-top: 60px;
-  height: 150svh;
+  /* One screen, no extra scroll run: the clip plays while the footer comes into
+     view and is over by the time the page ends (landing.js, footProgress). */
   background: var(--paper);
   color: var(--ink);
   text-align: center;
   border-top: 1px solid rgba(11, 11, 11, 0.08);
 }
 .foot__stick {
-  position: sticky;
-  top: 0;
   height: 100svh;
   min-height: 560px;
   padding: 40px 20px;
