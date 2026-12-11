@@ -49,3 +49,17 @@ export function isCrossSiteWrite(req: Request, url: URL): boolean {
   const site = req.headers.get("Sec-Fetch-Site");
   return site !== null && site !== "same-origin" && site !== "none";
 }
+
+/** The one path that takes cross-site writes: RFC 8058 one-click unsubscribe. */
+export const ONE_CLICK_UNSUBSCRIBE_PATH = "/api/email/unsubscribe";
+
+/**
+ * True only for POST /api/email/unsubscribe: Gmail, Yahoo and others post to the
+ * List-Unsubscribe URL from their own servers or pages (another Origin, no cookie).
+ * The route reads no cookie and acts only on the token in the URL or body, so a
+ * cross-site post can do nothing a token holder could not; every other path and method
+ * stays under isCrossSiteWrite.
+ */
+export function isOneClickUnsubscribe(req: Request, url: URL): boolean {
+  return req.method === "POST" && url.pathname === ONE_CLICK_UNSUBSCRIBE_PATH;
+}

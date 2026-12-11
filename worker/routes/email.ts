@@ -24,9 +24,7 @@
 import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { hashPassword } from "../auth.ts";
-import { hosts } from "../hosts.ts";
 import {
-  activeProvider,
   sendEmail,
   sendEmailQuietly,
   sendFailure,
@@ -38,10 +36,11 @@ import { requireTurnstile } from "../lib/turnstile.ts";
 import { allowEmailAttempt } from "../ratelimit.ts";
 import { HttpError, json, NEW_PASSWORD_RULES, readJson, requireString } from "../util.ts";
 import { closeLoginSockets, cutAccessStatements } from "./account.ts";
+import { appOrigin, inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
 import { EMAIL_RE } from "./auth.ts";
 
 /** A link's purpose; also the kind of email (and daily budget) that carries it. */
-export type EmailPurpose = EmailKind;
+export type EmailPurpose = Extract<EmailKind, "reset" | "verify">;
 
 /** How long a link works. */
 export const TOKEN_TTL_MS: Record<EmailPurpose, number> = {
@@ -79,12 +78,7 @@ function newToken(): string {
  * Null: do not send (a warning without the address or token is logged).
  */
 export function linkOrigin(env: Env, req: Request): string | null {
-  const { app } = hosts(env);
-  if (app) return `https://${app}`;
-  const provider = activeProvider(env);
-  if (!provider || provider === "test") return new URL(req.url).origin;
-  console.warn("email not sent: APP_HOST is not set, links would be built from the request origin");
-  return null;
+  return appOrigin(env, req);
 }
 
 /**
@@ -242,7 +236,7 @@ async function sendResetLink(env: Env, email: string, origin: string): Promise<v
  * then signs in with the new password. The link proves the mailbox, so the email
  * counts as verified too.
  */
-export async function confirmPasswordReset(req: Request, env: Env): Promise<Response> {
+export async function confirmPasswordReset(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{ token?: unknown; password?: unknown; revoke_api_keys?: unknown }>(req);
   const token = requireToken(body.token);
   const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
@@ -258,6 +252,7 @@ export async function confirmPasswordReset(req: Request, env: Env): Promise<Resp
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'").bind(userId),
   ]);
   await closeLoginSockets(env, userId);
+  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "reset", req));
   return json({ ok: true });
 }
 

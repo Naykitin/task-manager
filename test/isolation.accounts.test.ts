@@ -1,10 +1,11 @@
 // Account isolation over the REST API: a signed-in user of account B must not
 // read, change or even detect any data of account A. Every route that takes an
 // id answers 404 for another account's resource, and nothing in A changes.
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { api, type AccountData, seedAccount, seedAnthropicKey, snapshot } from "./helpers.ts";
 import { capturedEmails } from "../worker/lib/email.ts";
+import { unsubscribeToken } from "../worker/lib/notifications.ts";
 
 let A: AccountData;
 let B: AccountData;
@@ -127,6 +128,45 @@ describe("email flows stay within the login", () => {
     // Anyone may ask for a reset of any address; it changes nothing in A's data.
     const reset = await api("/api/auth/password-reset/request", { method: "POST", as: B.owner, body: { email: A.owner.email } });
     expect(reset.status).toBe(200);
+    expect(await snapshot(A.owner.id)).toEqual(before);
+  });
+});
+
+describe("email preferences and unsubscribe stay within the login", () => {
+  /** The one-click endpoint, posted cross-site with no cookie, as a mail provider does. */
+  async function oneClick(token: string) {
+    const res = await exports.default.fetch(
+      new Request(`https://naykit.test/api/email/unsubscribe?t=${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { Origin: "https://mail.example", "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "10.66.0.1" },
+        body: "List-Unsubscribe=One-Click",
+        redirect: "manual",
+      }),
+    );
+    return { status: res.status, text: await res.text() };
+  }
+  const prefsOf = async (s: AccountData["owner"]) => (await api("/api/account/email-prefs", { as: s })).body.prefs;
+
+  it("B's change of its own preferences leaves A's as they were", async () => {
+    const aBefore = await prefsOf(A.owner);
+    const r = await api("/api/account/email-prefs", { method: "PATCH", as: B.owner, body: { security_alerts: false, timer_hours: 11 } });
+    expect(r.status, r.text).toBe(200);
+    expect(await prefsOf(A.owner)).toEqual(aBefore);
+  });
+
+  it("B's own unsubscribe token cannot be turned into one for A", async () => {
+    const aBefore = await prefsOf(A.owner);
+    const bToken = await unsubscribeToken(env, B.owner.id, "timer_running");
+    for (const forged of [bToken.replace(B.owner.id, A.owner.id), `timer.${A.owner.id}.${"A".repeat(43)}`, "garbage"]) {
+      const r = await oneClick(forged);
+      expect(r.status).toBe(400);
+      expect(r.text).not.toContain(A.owner.email);
+    }
+    expect(await prefsOf(A.owner)).toEqual(aBefore);
+    // B's real token changes B only.
+    expect((await oneClick(bToken)).status).toBe(200);
+    expect((await prefsOf(B.owner)).timer_running).toBe(false);
+    expect(await prefsOf(A.owner)).toEqual(aBefore);
     expect(await snapshot(A.owner.id)).toEqual(before);
   });
 });

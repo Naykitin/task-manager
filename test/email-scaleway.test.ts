@@ -116,6 +116,24 @@ describe("scaleway adapter", () => {
     expect(body.additional_headers).toEqual([{ key: "Reply-To", value: "support@naykit.test" }]);
   });
 
+  it("passes a message's own headers (List-Unsubscribe) after Reply-To", async () => {
+    answer(200, ACCEPTED);
+    const headers = [
+      { key: "List-Unsubscribe", value: "<https://app.naykit.test/api/email/unsubscribe?t=abc>" },
+      { key: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
+    ];
+    await withEnv({ ...SCALEWAY, EMAIL_REPLY_TO: "support@naykit.test" }, () => sendEmail(env, { ...MSG, headers }, "notify"));
+    const body = JSON.parse(String((fetchSpy().mock.calls[0] as [string, RequestInit])[1].body));
+    expect(body.additional_headers).toEqual([{ key: "Reply-To", value: "support@naykit.test" }, ...headers]);
+  });
+
+  it("sends no additional_headers when there are none", async () => {
+    answer(200, ACCEPTED);
+    await withEnv(SCALEWAY, () => sendEmail(env, MSG, "security"));
+    const body = JSON.parse(String((fetchSpy().mock.calls[0] as [string, RequestInit])[1].body));
+    expect(body.additional_headers).toBeUndefined();
+  });
+
   it("a bare EMAIL_FROM has no name", async () => {
     answer(200, ACCEPTED);
     await withEnv({ ...SCALEWAY, EMAIL_FROM: "no-reply@naykit.test" }, () => sendEmail(env, MSG, "reset"));

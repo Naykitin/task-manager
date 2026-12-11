@@ -144,6 +144,14 @@ export interface DeviceSession {
   current: boolean;
 }
 
+/** Switchable emails of the signed-in login (GET/PATCH /api/account/email-prefs). */
+export interface EmailPrefs {
+  security_alerts: boolean;
+  timer_running: boolean;
+  /** 1-12 */
+  timer_hours: number;
+}
+
 export interface SignOutResult {
   ok: true;
   revoked: { oauth_tokens: number; api_keys: number };
@@ -447,6 +455,15 @@ export const api = {
       body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
   listSessions: () => request<{ sessions: DeviceSession[] }>("/api/account/sessions"),
+  getEmailPrefs: () => request<{ prefs: EmailPrefs }>("/api/account/email-prefs"),
+  updateEmailPrefs: (patch: Partial<EmailPrefs>) =>
+    request<{ prefs: EmailPrefs }>("/api/account/email-prefs", { method: "PATCH", body: JSON.stringify(patch) }),
+  /** One-click unsubscribe from a link in an email (no sign-in). */
+  unsubscribe: (token: string) =>
+    request<{ ok: true; type: keyof Omit<EmailPrefs, "timer_hours"> }>("/api/email/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
   revokeSession: (id: string) => request<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   signOutEverywhere: (revoke_api_keys: boolean) =>
     request<SignOutResult>("/api/account/sign-out-everywhere", {

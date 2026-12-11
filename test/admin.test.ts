@@ -32,7 +32,7 @@ async function runScript(statements: string[]): Promise<void> {
 
 /** Every row of every table holding user data (as in account-deletion.test.ts). */
 async function dumpAll(): Promise<Record<string, string[]>> {
-  const skip = new Set(["admin_audit", "deleted_accounts", "email_send_counts", "oauth_clients", "d1_migrations"]);
+  const skip = new Set(["admin_audit", "deleted_accounts", "email_send_counts", "email_recipient_counts", "oauth_clients", "d1_migrations"]);
   const { results } = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
   ).all<{ name: string }>();

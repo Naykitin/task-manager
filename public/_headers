@@ -37,6 +37,12 @@
   ! Referrer-Policy
   X-Robots-Tag: noindex, nofollow
   Referrer-Policy: no-referrer
+# The one-click unsubscribe page of switchable emails (worker/routes/emailPrefs.ts): the
+# same rules, the token is in the fragment.
+/unsubscribe
+  ! Referrer-Policy
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
 
 # Landing media: cache in the browser for a week (files are sometimes replaced
 # under the same name, so not immutable). Fonts change even less often.

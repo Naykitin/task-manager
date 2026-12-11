@@ -54,7 +54,8 @@ export interface Env {
    */
   TEAM_ACTIVITY?: string;
   /**
-   * "1" turns on password reset and email verification (routes/email.ts). Off in
+   * "1" turns on password reset, email verification (routes/email.ts) and the service
+   * emails with their preferences and hourly timer job (lib/notifications.ts). Off in
    * production until an email provider is set up and reviewed; on in staging and tests.
    */
   EMAIL_FLOWS?: string;
@@ -72,7 +73,7 @@ export interface Env {
   /** Scaleway project id (wrangler vars). */
   EMAIL_PROJECT_ID?: string;
   /**
-   * At most this many emails of each kind (reset, verify) per UTC day leave the Worker
+   * At most this many emails of each kind (reset, verify, service, security, notify) per UTC day leave the Worker
    * (lib/email.ts claimSendSlot). Whole number; "0" stops all email. Unset or invalid: 250.
    */
   EMAIL_DAILY_LIMIT?: string;

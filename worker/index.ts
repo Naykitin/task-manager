@@ -24,16 +24,17 @@ import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { liveKinds } from "./lib/liveKinds.ts";
-import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
+import { isCrossSiteWrite, isOneClickUnsubscribe, ONE_CLICK_UNSUBSCRIBE_PATH, withSecurityHeaders } from "./security.ts";
 import { routeByHost } from "./hosts.ts";
 import { accountHub } from "./lib/live.ts";
-import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
 import * as share from "./routes/share.ts";
 import * as email from "./routes/email.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
+import * as emailPrefs from "./routes/emailPrefs.ts";
+import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
@@ -57,13 +58,14 @@ const handler = {
   },
 
   /**
-   * Cron trigger (wrangler.jsonc "triggers"): daily D1 backup to R2. Awaited
-   * and not caught, so a failed backup shows as a failed cron run (and can
-   * alert) instead of a silent success.
+   * Cron triggers (wrangler.jsonc "triggers"), dispatched by their schedule string:
+   *   BACKUP_CRON  daily D1 backup to R2 (off until the bucket exists; see wrangler.jsonc)
+   *   NOTIFY_CRON  hourly service emails (timer still running), only while EMAIL_FLOWS is on
+   * Awaited and not caught, so a failure shows as a failed cron run (and can alert)
+   * instead of a silent success.
    */
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const r = await runBackup(env);
-    console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
+  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    await runScheduled(controller.cron, env);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -127,6 +129,18 @@ async function route(
   const seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
   const [a, b, c, d] = seg;
 
+  // One-click unsubscribe (RFC 8058): mail providers post from another site with no
+  // cookie, so this one path and method is answered before the CSRF check. The token
+  // alone decides (routes/emailPrefs.ts); no session is read. Limited per token inside;
+  // per IP only loosely here (Gmail and Yahoo post from shared addresses).
+  if (isOneClickUnsubscribe(req, url)) {
+    if (!(await allow(env.MCP_LIMITER, `unsub:${clientIp(req)}`))) return tooManyRequests();
+    return emailPrefs.unsubscribeOneClick(req, url, env);
+  }
+  if (url.pathname === ONE_CLICK_UNSUBSCRIBE_PATH && (method === "GET" || method === "HEAD")) {
+    return emailPrefs.unsubscribePage(url);
+  }
+
   // CSRF: the session cookie is SameSite=Lax; also refuse any cross-site write,
   // including login/register (login CSRF).
   if (isCrossSiteWrite(req, url)) return error(403, "Cross-origin request blocked");
@@ -152,7 +166,7 @@ async function route(
       return tooManyRequests();
     }
     if (b === "register" && method === "POST") return authRoutes.register(req, env, ctx);
-    if (b === "login" && method === "POST") return authRoutes.login(req, env);
+    if (b === "login" && method === "POST") return authRoutes.login(req, env, ctx);
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     // Password reset and email verification (routes/email.ts): no sign-in, per-IP
@@ -165,7 +179,7 @@ async function route(
         return tooManyRequests();
       }
       if (c === "request") return email.requestPasswordReset(req, env, ctx);
-      if (c === "confirm") return email.confirmPasswordReset(req, env);
+      if (c === "confirm") return email.confirmPasswordReset(req, env, ctx);
       return email.verifyEmail(req, env);
     }
     if (b === "me" && method === "GET") {
@@ -209,7 +223,7 @@ async function route(
     return accountHub(env.USER_HUB, who.accountId).fetch(new Request(req, { headers }));
   }
 
-  const res = await authedRoute(req, env, url, who, [a, b, c, d]);
+  const res = await authedRoute(req, env, url, who, [a, b, c, d], ctx);
   // Any successful change tells the user's other devices to refresh (search is a read
   // sent as POST: it changes nothing, and it runs on every keystroke).
   if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
@@ -224,6 +238,7 @@ async function authedRoute(
   url: URL,
   who: Identity,
   [a, b, c, d]: (string | undefined)[],
+  ctx: ExecutionContext,
 ): Promise<Response> {
   const method = req.method;
   // Shared data (boards, tasks, clients, checklists, voice, backup) is keyed by
@@ -288,7 +303,7 @@ async function authedRoute(
   // ---- API keys (for the MCP endpoint; session-cookie only) ----
   if (a === "api-keys" && !b) {
     if (method === "GET") return apikeys.listApiKeys(actorId, env);
-    if (method === "POST") return apikeys.createApiKey(req, who, env);
+    if (method === "POST") return apikeys.createApiKey(req, who, env, ctx);
   }
   if (a === "api-keys" && b && !c && method === "DELETE") {
     return apikeys.revokeApiKey(b, actorId, env);
@@ -354,19 +369,19 @@ async function authedRoute(
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
     if (!(await allow(env.AUTH_LIMITER, `pwcheck:${actorId}`))) return tooManyRequests(); // shared with account delete: one budget of password guesses
-    return account.changePassword(req, actorId, env);
+    return account.changePassword(req, actorId, env, ctx);
   }
   if (a === "account" && b === "members" && !c) {
     if (method === "GET") return members.listMembers(who, env);
     if (method === "POST") {
       requireCan(who, "account:manage");
       if (!(await allow(env.AUTH_LIMITER, `members:${actorId}`))) return tooManyRequests();
-      return members.createMember(req, who, env);
+      return members.createMember(req, who, env, ctx);
     }
   }
   if (a === "account" && b === "members" && c && !d) {
-    if (method === "PATCH") return members.updateMember(req, c, who, env);
-    if (method === "DELETE") return members.deleteMember(c, who, env);
+    if (method === "PATCH") return members.updateMember(req, c, who, env, ctx);
+    if (method === "DELETE") return members.deleteMember(req, c, who, env, ctx);
   }
   if (a === "account" && b === "profile" && !c && method === "PATCH") {
     return account.updateProfile(req, actorId, env);
@@ -390,6 +405,11 @@ async function authedRoute(
     if (!(await allow(env.AUTH_LIMITER, `verify-resend:${actorId}`))) return tooManyRequests();
     return email.resendVerification(req, who, env);
   }
+  // Email preferences of the signed-in login (any role); off with EMAIL_FLOWS.
+  if (a === "account" && b === "email-prefs" && !c && emailFlowsEnabled(env)) {
+    if (method === "GET") return emailPrefs.getPrefs(who, env);
+    if (method === "PATCH") return emailPrefs.updatePrefs(req, who, env);
+  }
   if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
   if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);
   if (a === "account" && b === "export" && !c && method === "GET") {
@@ -399,7 +419,7 @@ async function authedRoute(
     return accountData.deletionSummary(who, env);
   }
   if (a === "account" && b === "delete" && !c && method === "POST") {
-    return accountData.deleteAccount(req, who, env);
+    return accountData.deleteAccount(req, who, env, ctx);
   }
 
   // ---- Checklist ----

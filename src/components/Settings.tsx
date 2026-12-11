@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type DeletionSummary, type DeviceSession, type MemberInput, type SignOutResult } from "../api.ts";
+import {
+  api,
+  type AppSettings,
+  type DeletionSummary,
+  type DeviceSession,
+  type EmailPrefs,
+  type MemberInput,
+  type SignOutResult,
+} from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -953,6 +961,7 @@ function NotificationsSection() {
     setNotifyPrefs(next);
   };
   return (
+    <>
     <div className="settings-card">
       <h3>Notifications</h3>
       <p className="muted">
@@ -1070,6 +1079,110 @@ function NotificationsSection() {
       )}
       <p className="muted small">
         Push to a closed app and email summaries are not here yet.
+      </p>
+    </div>
+    <EmailPrefsCard />
+    </>
+  );
+}
+
+/**
+ * Settings > Notifications > Email: the switchable emails, kept on the server for this
+ * login (worker/routes/emailPrefs.ts). Shown only while the server sends email.
+ */
+function EmailPrefsCard() {
+  const { canTrack } = usePerms();
+  const [enabled, setEnabled] = useState(false);
+  const [prefs, setPrefsState] = useState<EmailPrefs | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .authConfig()
+      .then((c) => {
+        if (!live || c.email_flows !== true) return;
+        setEnabled(true);
+        return api.getEmailPrefs().then((r) => live && setPrefsState(r.prefs));
+      })
+      .catch((e) => live && setError(e instanceof Error ? e.message : "Failed"));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function save(patch: Partial<EmailPrefs>) {
+    if (!prefs) return;
+    const before = prefs;
+    setPrefsState({ ...prefs, ...patch });
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api.updateEmailPrefs(patch);
+      setPrefsState(r.prefs);
+    } catch (e) {
+      setPrefsState(before);
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!enabled) return null;
+  return (
+    <div className="settings-card">
+      <h3>Email</h3>
+      <p className="muted">
+        Sent to your email address, whichever device you use. Each of these emails has a link to turn it off.
+      </p>
+      {!prefs ? (
+        error ? <div className="auth-error">{error}</div> : <div className="spinner" />
+      ) : (
+        <>
+          <label className="notify-row">
+            <input
+              type="checkbox"
+              checked={prefs.security_alerts}
+              disabled={saving}
+              onChange={(e) => void save({ security_alerts: e.target.checked })}
+            />
+            <span>
+              <strong>Security alerts</strong>
+              <small>A sign-in from a new device, a new AI app connected, a new API key</small>
+            </span>
+          </label>
+          {canTrack && (
+            <label className="notify-row">
+              <input
+                type="checkbox"
+                checked={prefs.timer_running}
+                disabled={saving}
+                onChange={(e) => void save({ timer_running: e.target.checked })}
+              />
+              <span>
+                <strong>Timer still running</strong>
+                <small>Once per timer, when it has been running for</small>
+              </span>
+              <select
+                aria-label="Email when a timer has been running for"
+                value={prefs.timer_hours}
+                disabled={!prefs.timer_running || saving}
+                onChange={(e) => void save({ timer_hours: Number(e.target.value) })}
+              >
+                {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((h) => (
+                  <option key={h} value={h}>
+                    {h} h
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {error && <div className="auth-error">{error}</div>}
+        </>
+      )}
+      <p className="muted small">
+        Emails about security, passwords, membership and billing are always sent.
       </p>
     </div>
   );

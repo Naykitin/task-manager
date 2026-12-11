@@ -20,7 +20,8 @@ export function teamActivityEnabled(env: Env): boolean {
 }
 
 /**
- * Password reset and email verification (routes/email.ts, lib/email.ts). Off in
+ * Password reset and email verification (routes/email.ts, lib/email.ts) and the service
+ * emails with their preferences (lib/notifications.ts, routes/emailPrefs.ts). Off in
  * production until an email provider is chosen and its legal review is done (a new
  * third-party service that receives users' email addresses).
  */

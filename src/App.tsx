@@ -4,6 +4,7 @@ import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
+import { UnsubscribePage, isUnsubscribePage } from "./components/UnsubscribePage.tsx";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
@@ -73,11 +74,21 @@ const pageLoading = (
   </div>
 );
 
+/**
+ * /settings/notifications (the footer link of our emails) opens Settings there; the
+ * address bar goes back to "/". Read once per page load.
+ */
+const openAtNotifications = (() => {
+  if (location.pathname.replace(/\/+$/, "") !== "/settings/notifications") return false;
+  history.replaceState(null, "", "/");
+  return true;
+})();
+
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>("board");
+  const [view, setView] = useState<View>(openAtNotifications ? "settings" : "board");
   // Which Settings section is open; the account menu opens Settings at one of them.
-  const [settingsSection, setSettingsSection] = useState<Section>("account");
+  const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
   const openSettings = (section: Section) => {
     setSettingsSection(section);
     setView("settings");
@@ -105,6 +116,8 @@ export function App() {
   // /reset#token and /verify#token from an email: their own page, signed in or not.
   const linkKind = emailLinkKind();
   if (linkKind) return <EmailLinkPage kind={linkKind} />;
+  // /unsubscribe#token from a switchable email: no sign-in needed.
+  if (isUnsubscribePage()) return <UnsubscribePage />;
 
   if (loading) {
     return (

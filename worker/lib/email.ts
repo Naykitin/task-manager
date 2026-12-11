@@ -27,6 +27,11 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html?: string;
+  /**
+   * Extra headers (Scaleway additional_headers). Only the switchable emails carry any:
+   * List-Unsubscribe and List-Unsubscribe-Post (RFC 8058, lib/notifications.ts).
+   */
+  headers?: { key: string; value: string }[];
 }
 
 const OUTBOX_KEY = "__naykitEmailOutbox";
@@ -84,6 +89,7 @@ function checkScaleway(env: Env, msg: EmailMessage): void {
 /** The JSON body of a Scaleway send request. */
 function scalewayBody(env: Env, msg: EmailMessage): Record<string, unknown> {
   const replyTo = env.EMAIL_REPLY_TO?.trim();
+  const headers = [...(replyTo ? [{ key: "Reply-To", value: replyTo }] : []), ...(msg.headers ?? [])];
   return {
     project_id: env.EMAIL_PROJECT_ID,
     from: parseAddress(env.EMAIL_FROM ?? ""),
@@ -91,7 +97,7 @@ function scalewayBody(env: Env, msg: EmailMessage): Record<string, unknown> {
     subject: msg.subject,
     text: msg.text,
     ...(msg.html ? { html: msg.html } : {}),
-    ...(replyTo ? { additional_headers: [{ key: "Reply-To", value: replyTo }] } : {}),
+    ...(headers.length ? { additional_headers: headers } : {}),
   };
 }
 
@@ -146,13 +152,22 @@ export function activeProvider(env: Env): string | null {
 // A safety net against abuse and cost, on top of the per-login and per-address limits
 // of routes/email.ts: at most EMAIL_DAILY_LIMIT emails of each kind per UTC day go to
 // the provider. Each kind has its own budget, so a flood of sign-ups (verify) cannot
-// use up the password resets; the total is at most 2x the limit (500 a day by default,
-// about EUR 0.13 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
+// use up the password resets; the total is at most 5x the limit (1250 a day by default,
+// about EUR 0.31 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
 // migration 0031; no personal data). Every attempt handed to a provider takes a slot,
 // even when the provider then fails; nothing is counted while sending is off.
 
-/** The kinds of email; each has its own daily budget (email_send_counts.kind). */
-export type EmailKind = "reset" | "verify";
+/**
+ * The kinds of email; each has its own daily budget (email_send_counts.kind):
+ *   reset     password reset links
+ *   verify    email verification links
+ *   service   always-sent emails about the account: password changed, account or
+ *             login deleted, membership added/changed/removed
+ *   security  switchable security alerts: new sign-in, new AI app, new API key
+ *   notify    reminders the person can switch off: timer still running
+ * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
+ */
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /** Count rows older than this are pruned as emails go out. */

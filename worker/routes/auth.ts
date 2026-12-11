@@ -19,6 +19,7 @@ import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsen
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
 import { closeActorSockets } from "../lib/live.ts";
+import { inBackground, recordSignIn } from "../lib/notifications.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -200,13 +201,15 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
   const user: User = { ...(await loadUser(env, id)) };
 
   const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent") });
+  // The sign-up device is this login's first: later sign-ins elsewhere are "new devices".
+  await inBackground(undefined, () => recordSignIn(env, id, req.headers.get("user-agent"), req));
   return json(
     { user },
     { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
   );
 }
 
-export async function login(req: Request, env: Env): Promise<Response> {
+export async function login(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{ email?: string; password?: string; turnstile_token?: string }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { max: 200 });
@@ -235,6 +238,8 @@ export async function login(req: Request, env: Env): Promise<Response> {
   }
 
   const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash });
+  // A device this login has not used before: a security alert (EMAIL_FLOWS, after the answer).
+  await inBackground(ctx, () => recordSignIn(env, row.id, req.headers.get("user-agent"), req));
   const user = await toUser(env, row);
   return json(
     { user },
