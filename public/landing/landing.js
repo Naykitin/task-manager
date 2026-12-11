@@ -213,9 +213,13 @@ function nightTick() {
 }
 whileNear(nightSec, nightTick);
 
-/* ---------- Footer: the raccoon falls asleep as the page reaches its end ---------- */
+/* ---------- Footer: the raccoon falls asleep as the page reaches its end ----------
+   The footer is the last screen and has no scroll run of its own: the clip follows
+   how much of it is on screen, starting once a third is visible and ending just
+   before the bottom of the page, so nothing is left to scroll for. */
 const foot = document.querySelector(".foot");
-whileNear(foot, scrubber(foot, document.querySelector(".foot__raccoon"), 0.6));
+const footProgress = (r) => clamp(((innerHeight - r.top) / r.height - 0.35) / 0.55);
+whileNear(foot, scrubber(foot, document.querySelector(".foot__raccoon"), 1, footProgress));
 
 /* ---------- Tour: tabs (arrow keys move between them, as in a tablist) ---------- */
 const tourTabs = Array.from(document.querySelectorAll(".tour__tab"));
