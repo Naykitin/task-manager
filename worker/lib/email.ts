@@ -238,15 +238,24 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
 /**
  * Sends without failing the caller: errors are logged by message only (never the
  * email). For ctx.waitUntil() on routes whose answer must not reveal anything.
- * Returns false when sending failed or the cap stopped it (the caller drops the link).
+ * Returns what happened: "sent" (or sending is off), "capped" (the daily cap refused
+ * it, no slot was taken) or "failed" (misconfigured, or the provider failed after a slot
+ * was taken).
  */
-export async function sendEmailQuietly(env: Env, msg: EmailMessage, kind: EmailKind): Promise<boolean> {
+export async function sendEmailQuietly(env: Env, msg: EmailMessage, kind: EmailKind): Promise<SendOutcome> {
   try {
     await sendEmail(env, msg, kind);
-    return true;
+    return "sent";
   } catch (e) {
-    // EmailCapReached is already logged.
-    if (!(e instanceof EmailCapReached)) console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
-    return false;
+    return sendFailure(e);
   }
+}
+
+export type SendOutcome = "sent" | "capped" | "failed";
+
+/** Classifies an error from sendEmail, logging it by message only (the cap is already logged). */
+export function sendFailure(e: unknown): Exclude<SendOutcome, "sent"> {
+  if (e instanceof EmailCapReached) return "capped";
+  console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
+  return "failed";
 }

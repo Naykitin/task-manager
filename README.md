@@ -634,8 +634,11 @@ limit. Each kind has its own budget, so a flood of sign-ups cannot use up the
 password resets; the total is at most 2× the limit (500 a day by default, about
 €0.13 at €0.25 per 1000). Past it nothing is sent: a reset request still answers the
 same 200, a verification resend answers the same 503 as when the provider fails. The
-link of an email that did not go out (cap or provider failure) is deleted at once,
-so it counts toward neither the one-a-minute nor the 5-a-day limit of the login. A
+link of an email that did not go out stops working at once: when the cap refused it
+(no slot taken) it is deleted, so it counts toward neither the one-a-minute nor the
+5-a-day limit of the login; when the provider failed (a slot was taken) it expires
+but still counts, so an address the provider refuses, or an outage, costs at most 5
+slots per login and kind a day however often someone asks. A
 warning without addresses or links is logged, and Sentry gets one "email daily cap
 reached" message per day and kind. Nothing is counted while `EMAIL_PROVIDER` is unset.
 

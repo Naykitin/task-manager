@@ -292,3 +292,114 @@ describe("the routes at the cap", () => {
     });
   });
 });
+
+describe("provider failures", () => {
+  /** A real provider whose every send is answered 400 (an address it refuses, an outage). */
+  const FAILING = {
+    EMAIL_PROVIDER: "scaleway",
+    EMAIL_API_KEY: "k",
+    EMAIL_PROJECT_ID: "p",
+    EMAIL_FROM: "Naykit <no-reply@naykit.test>",
+    APP_HOST: "app.naykit.test",
+    EMAIL_DAILY_LIMIT: "100",
+  };
+  const fetchSpy = () => vi.mocked(globalThis.fetch);
+  const refuseAll = () =>
+    fetchSpy().mockImplementation(async () => new Response(JSON.stringify({ message: "refused" }), { status: 400 }));
+  const blockAll = () =>
+    fetchSpy().mockImplementation(async () => {
+      throw new Error("outbound fetch is not allowed in email cap tests");
+    });
+
+  /** Moves the login's links of the last minute two minutes back: past the cooldown, inside the day. */
+  async function pastCooldown(userId: string): Promise<void> {
+    const twoMinutesAgo = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE email_tokens SET created_at = ?1 WHERE user_id = ?2 AND created_at > ?1")
+      .bind(twoMinutesAgo, userId)
+      .run();
+  }
+
+  async function liveTokens(userId: string, purpose: EmailKind): Promise<number> {
+    const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM email_tokens WHERE user_id = ? AND purpose = ? AND expires_at > ?")
+      .bind(userId, purpose, new Date().toISOString())
+      .first<{ n: number }>();
+    return r!.n;
+  }
+
+  const requestReset = (email: string) => api("/api/auth/password-reset/request", { method: "POST", body: { email } });
+
+  it("a failed send leaves an expired link that still counts toward the cooldown", async () => {
+    const s = await register("fail-cooldown@example.test");
+    refuseAll();
+    try {
+      await withEnv(FAILING, async () => {
+        const calls = fetchSpy().mock.calls.length;
+        expect((await requestReset(s.email)).status).toBe(200);
+        await settle();
+        expect(fetchSpy().mock.calls.length).toBe(calls + 1);
+        expect(await tokenCount(s.id, "reset")).toBe(1);
+        expect(await liveTokens(s.id, "reset")).toBe(0);
+        // Within the minute: blocked by the cooldown, nothing goes to the provider.
+        expect((await requestReset(s.email)).status).toBe(200);
+        await settle();
+        expect(fetchSpy().mock.calls.length).toBe(calls + 1);
+        expect(await tokenCount(s.id, "reset")).toBe(1);
+        expect((await countFor(today(), "reset"))!.count).toBe(1);
+      });
+    } finally {
+      blockAll();
+    }
+  });
+
+  it("six failing requests across the day take at most 5 slots for the login", async () => {
+    const s = await register("fail-daily@example.test");
+    refuseAll();
+    try {
+      await withEnv(FAILING, async () => {
+        const calls = fetchSpy().mock.calls.length;
+        for (let i = 0; i < 6; i++) {
+          await pastCooldown(s.id);
+          expect((await requestReset(s.email)).status).toBe(200);
+          await settle();
+        }
+        expect(fetchSpy().mock.calls.length - calls).toBe(5);
+        expect((await countFor(today(), "reset"))!.count).toBe(5);
+        expect(await tokenCount(s.id, "reset")).toBe(5);
+        expect(await liveTokens(s.id, "reset")).toBe(0);
+      });
+    } finally {
+      blockAll();
+    }
+  });
+
+  it("a failed resend answers 503 and keeps an expired link (cooldown applies)", async () => {
+    const s = await register("fail-resend@example.test", { verified: false });
+    await pastCooldown(s.id);
+    refuseAll();
+    try {
+      await withEnv(FAILING, async () => {
+        const before = await tokenCount(s.id, "verify");
+        expect((await api("/api/account/verify-email/resend", { method: "POST", as: s })).status).toBe(503);
+        expect(await tokenCount(s.id, "verify")).toBe(before + 1);
+        expect(await liveTokens(s.id, "verify")).toBe(before);
+        // The failed one counts: within the minute, no new attempt.
+        expect((await api("/api/account/verify-email/resend", { method: "POST", as: s })).status).toBe(429);
+      });
+    } finally {
+      blockAll();
+    }
+  });
+
+  it("a capped resend leaves no link", async () => {
+    const s = await register("capped-resend@example.test", { verified: false });
+    await pastCooldown(s.id);
+    await withEnv({ ...FAILING, EMAIL_DAILY_LIMIT: "1" }, async () => {
+      await setCount(today(), "verify", 1);
+      const before = await tokenCount(s.id, "verify");
+      const calls = fetchSpy().mock.calls.length;
+      expect((await api("/api/account/verify-email/resend", { method: "POST", as: s })).status).toBe(503);
+      expect(fetchSpy().mock.calls.length).toBe(calls);
+      expect(await tokenCount(s.id, "verify")).toBe(before);
+    });
+  });
+});
