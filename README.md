@@ -444,6 +444,23 @@ used by then stop opening and their owners paste them again in Settings.
 `wrangler deploy` prints your live URL (e.g. `https://task-manager.<subdomain>.workers.dev`).
 Open it, register an account, and you're in. Registration is open to anyone with the URL.
 
+### Your own domain
+
+One Worker serves both the app and the public site; `worker/hosts.ts` picks
+what each host gets from two vars in `wrangler.jsonc`:
+
+| Var | Example | Effect |
+| --- | --- | --- |
+| `APP_HOST` | `app.example.com` | The app, `/api`, `/mcp`, `/oauth`. Pages on any other host (workers.dev) redirect here; `/api`, `/mcp`, `/oauth` and `/.well-known` keep answering on workers.dev, so MCP clients set up with that URL keep working. `robots.txt` there disallows everything. |
+| `SITE_HOST` | `example.com` | Only with `APP_HOST`. The landing at `/`, the legal pages at `/legal/*`; `www.` redirects to it, anything else to the app host. `npm run deploy` keeps `landing/` and `legal/` in the build only when it is set (`scripts/strip-unreleased.mjs`). |
+| `NOINDEX` | `"1"` | `robots.txt` disallows everything on every host (staging). |
+
+Both unset: every host serves everything, as before. Attach the hosts as
+Workers Custom Domains (`routes` with `"custom_domain": true`, or the dashboard),
+add them to the Turnstile widget, and keep `APP_HOST=` / `SITE_HOST=` blank in
+`.dev.vars` so local dev is not redirected. Sessions use `__Host-` cookies, so
+people sign in once more on the new host.
+
 ### Staging
 
 A second Worker, `task-manager-staging`, with its own EU database

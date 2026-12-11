@@ -8,12 +8,18 @@
   "assets": {
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/mcp", "/oauth/*", "/.well-known/*"]
+    // Everything reaches the Worker first except the big static folders: pages need
+    // it to pick the host that serves them (worker/hosts.ts, APP_HOST/SITE_HOST).
+    // Files under these folders are the same on every host and are served directly
+    // (free, and never a 429 on the Free plan's request limit).
+    "run_worker_first": ["/*", "!/assets/*", "!/landing/media/*", "!/landing/shots/*", "!/fonts/*", "!/icons/*"]
   },
   "observability": {
     "enabled": true
   },
-  // Served on <name>.<subdomain>.workers.dev until the custom domain exists.
+  // workers.dev stays on after the move to app.naykit.com: its pages redirect there
+  // (APP_HOST, worker/hosts.ts), while /api, /mcp and /oauth keep answering so MCP
+  // clients set up with the old URL still work.
   "workers_dev": true,
   // No per-version preview URLs: old versions would stay reachable (with any
   // bug they had) and use the same database.
@@ -54,6 +60,10 @@
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
     // SENTRY_DSN is a secret too; without it error reporting is off.
+    // APP_HOST / SITE_HOST (worker/hosts.ts): the app's own domain and the public
+    // site's. Unset: every host serves the app, as on workers.dev today. SITE_HOST
+    // publishes the landing and the legal texts: only after the legal register
+    // clears them (npm run deploy refuses legal pages with placeholders).
     "SENTRY_ENVIRONMENT": "production",
     // Public widget key (same widget for staging and production hostnames).
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
@@ -92,6 +102,8 @@
         "TERMS_VERSION": "staging-test-1",
         "CLIENT_LINKS": "1",
         "TEAM_ACTIVITY": "1",
+        // robots.txt disallows everything on every staging host (worker/hosts.ts).
+        "NOINDEX": "1",
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
       }
     }

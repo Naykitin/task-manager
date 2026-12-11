@@ -31,6 +31,7 @@ import { Money } from "./timesheet.ts";
 import { monthStart } from "./reports.ts";
 
 import { clientLinksEnabled } from "../lib/flags.ts";
+import { hosts } from "../hosts.ts";
 export { clientLinksEnabled };
 
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -50,7 +51,11 @@ function newToken(): string {
 /** Binds the encrypted copy to its account and client: it opens for no other row. */
 const aadFor = (accountId: string, clientId: string) => `client-link:${accountId}:${clientId}`;
 
-const linkUrl = (origin: string, token: string) => `${origin}/share#${token}`;
+/** The page lives on the app host when there is one (a call through workers.dev still gets it). */
+const linkUrl = (env: Env, origin: string, token: string) => {
+  const app = hosts(env).app;
+  return `${app ? `https://${app}` : origin}/share#${token}`;
+};
 
 interface LinkRow {
   id: string;
@@ -88,7 +93,7 @@ async function toClientLink(env: Env, origin: string, who: Identity, clientId: s
     }
   }
   return {
-    url: token ? linkUrl(origin, token) : null,
+    url: token ? linkUrl(env, origin, token) : null,
     show_money: row.show_money === 1,
     show_people: row.show_people === 1,
     show_descriptions: row.show_descriptions === 1,

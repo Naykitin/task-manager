@@ -25,6 +25,7 @@ import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { liveKinds } from "./lib/liveKinds.ts";
 import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
+import { routeByHost } from "./hosts.ts";
 import { runBackup } from "./lib/backup.ts";
 import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
@@ -42,10 +43,13 @@ export { UserHub } from "./hub.ts";
 const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    // Only /api/*, /mcp, /oauth/* and /.well-known/* reach the Worker
-    // (run_worker_first). Anything else is a static asset, whose headers come
-    // from public/_headers; delegate defensively just in case.
-    if (!isWorkerPath(url.pathname)) return env.ASSETS.fetch(req);
+    // Pages and small static files reach the Worker too (run_worker_first), only to
+    // pick the host that serves them (hosts.ts); their headers still come from
+    // public/_headers. Without APP_HOST they are served as before.
+    const api = isWorkerPath(url.pathname);
+    const byHost = await routeByHost(req, env, url, api);
+    if (byHost) return api ? withSecurityHeaders(byHost) : byHost;
+    if (!api) return env.ASSETS.fetch(req);
     return withSecurityHeaders(await handle(req, env, url, ctx));
   },
 
