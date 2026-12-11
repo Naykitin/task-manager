@@ -186,6 +186,28 @@ describe("viewer with selected clients", () => {
   });
 });
 
+// ---- Email preferences (per login, any role) -------------------------------
+
+describe("email preferences belong to each login", () => {
+  it.each([
+    ["member", () => member],
+    ["viewer (all)", () => viewerAll],
+    ["viewer (selected)", () => viewerSel],
+  ])("a %s reads and changes only their own", async (_l, who) => {
+    const s = who();
+    const ownerBefore = (await ok("/api/account/email-prefs", { as: A.owner })).prefs;
+    const r = await ok("/api/account/email-prefs", { method: "PATCH", as: s, body: { security_alerts: false, timer_hours: 9 } });
+    expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 9 });
+    expect((await ok("/api/account/email-prefs", { as: A.owner })).prefs).toEqual(ownerBefore);
+  });
+
+  it("the owner's change does not reach a member", async () => {
+    const before = (await ok("/api/account/email-prefs", { as: member })).prefs;
+    await ok("/api/account/email-prefs", { method: "PATCH", as: A.owner, body: { timer_running: false } });
+    expect((await ok("/api/account/email-prefs", { as: member })).prefs).toEqual(before);
+  });
+});
+
 // ---- Money ----------------------------------------------------------------
 
 const MONEY_KEYS = new Set(["rate_minor", "currency", "amounts", "amount_minor"]);
