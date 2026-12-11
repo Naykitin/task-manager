@@ -29,7 +29,8 @@ node node_modules/vite/bin/vite.js preview   # production build + Worker, port 4
                    # node/workerd running and locking node_modules)
 npx wrangler d1 migrations apply task-manager-db-eu --local   # local DB schema
 npm run build:staging   # build for the staging Worker (Vite mode staging -> .env.staging)
-# Staging deploys/migrations (deploy:staging, db:staging:migrate) are run by the user.
+# Staging deploys/migrations (db:staging:migrate, deploy:staging): Claude may run them
+# (owner's standing permission, 2026-12-11) from develop, after tests pass.
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator CLI (scripts/admin);
@@ -64,9 +65,14 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 
 ## Rules
 
-- **Deploys, migrations on the remote DB and anything touching production are
-  run by the user.** Give the exact command; do not run `wrangler deploy`,
-  `wrangler d1 ... --remote`, `wrangler secret`, `git push` yourself.
+- **Production deploys, production migrations and anything touching production
+  are run by the user.** Give the exact command; do not run `npm run deploy`,
+  `wrangler deploy` for production, `wrangler d1 ... task-manager-db-eu --remote`,
+  `wrangler secret` (any environment) or `git push` yourself.
+- **Staging is the exception:** Claude may run `npm run db:staging:migrate` and
+  `npm run deploy:staging` itself, from `develop` (check the branch first), once
+  `npx tsc -b` and `npm test` pass, then verify staging (e.g. `curl` the health and
+  config endpoints) and report the version id. Staging secrets stay with the user.
 - **Never print raw user data** (emails, password hashes, tokens, task content)
   from DB dumps or queries. Report counts and aggregates only.
 - `private/` is local-only (excluded via `.git/info/exclude`; the repo is
