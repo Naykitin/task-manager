@@ -116,7 +116,7 @@
         // EMAIL_DAILY_LIMIT (optional): emails per UTC day and kind; unset = 250 each.
         "EMAIL_FLOWS": "1",
         "EMAIL_PROVIDER": "scaleway",
-        "EMAIL_PROJECT_ID": "2d52b74a-7c39-4d5e-9ec6-6c5d4d057bca",
+        "EMAIL_PROJECT_ID": "cac085d8-49b2-4ca9-8cbd-2f77005df66b",
         "EMAIL_FROM": "Naykit <no-reply@naykit.com>",
         "EMAIL_REPLY_TO": "support@naykit.com",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
