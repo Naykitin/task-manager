@@ -10,7 +10,9 @@
 // (email_tokens.token_hash); a token is consumed by one DELETE ... RETURNING, so it
 // works once even when two requests race. A new link does not end older ones (they
 // expire on their own); a successful reset or verify ends every link of its kind.
-// At most one email a minute and DAILY_CAP a day per login and kind. Every login
+// At most one email a minute and DAILY_CAP a day per login and kind, and at most
+// EMAIL_DAILY_LIMIT in all per UTC day (lib/email.ts; past it a reset request still
+// answers the same 200, a resend answers 503 as when the provider fails). Every login
 // (owner, member, viewer) has an email and a password, so each can reset its own.
 //
 // No account enumeration: a reset request answers the same 200 for any address, and
@@ -270,6 +272,8 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
   try {
     await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`));
   } catch (e) {
+    // Also the global daily cap (EmailCapReached): the same 503 as a provider failure,
+    // so the answer tells nothing more than "not now".
     console.error("verification email not sent:", e instanceof Error ? e.message : "unknown error");
     // This link never went out: drop it, so it neither works nor counts.
     await env.DB.prepare("DELETE FROM email_tokens WHERE token_hash = ?").bind(await hashToken(token)).run();

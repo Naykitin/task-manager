@@ -35,6 +35,7 @@ const KNOWN_TABLES = [
   "columns",
   "d1_migrations",
   "deleted_accounts",
+  "email_send_counts",
   "email_tokens",
   "mcp_audit_log",
   "oauth_clients",
@@ -55,9 +56,9 @@ const KNOWN_TABLES = [
   "voice_notes",
 ];
 
-/** Not user data: app-level registrations (e.g. "Claude"), the deletion log and
- * the operator log (ids only). */
-const NOT_ACCOUNT_DATA = new Set(["admin_audit", "deleted_accounts", "oauth_clients", "d1_migrations"]);
+/** Not user data: app-level registrations (e.g. "Claude"), the deletion log, the
+ * operator log (ids only) and the global email count per day (no ids at all). */
+const NOT_ACCOUNT_DATA = new Set(["admin_audit", "deleted_accounts", "email_send_counts", "oauth_clients", "d1_migrations"]);
 
 async function tables(): Promise<string[]> {
   const { results } = await env.DB.prepare(

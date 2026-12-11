@@ -624,6 +624,16 @@ tracking:
 | `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
 | `EMAIL_PROJECT_ID` | var | Scaleway project id |
 | `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
+| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day, all kinds together (default `250` when unset or not a whole number; `0` stops all email). |
+
+A global daily cap is the safety net against abuse and cost: every email handed to
+the provider first takes a slot in `email_send_counts` (one row per UTC day, no
+personal data, migration `0031_email_send_counts.sql`; rows older than 40 days are
+pruned as emails go out), in one atomic statement, so parallel sends never pass the
+limit. Past it nothing is sent: a reset request still answers the same 200, a
+verification resend answers the same 503 as when the provider fails. A warning
+without addresses or links is logged, and Sentry gets one "email daily cap reached"
+message per day. Nothing is counted while `EMAIL_PROVIDER` is unset.
 
 With a real provider, links are built only from `APP_HOST`: without it nothing is
 sent (a warning is logged), never a link from the request's Host header. Scaleway
