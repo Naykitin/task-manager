@@ -42,10 +42,6 @@ the page is published as final with the next deploy, with no other change.
 | `{{OWNER_NAME}}` | Your full legal name (as on the NIF) | you |
 | `{{NIF}}` | NIF | you |
 | `{{ADDRESS}}` | Postal address for legal notices | you / gestor (can it be the gestoría's?) |
-| `{{EMAIL_HELLO}}` | General contact, e.g. hello@naykit.com | after the domain and Email Routing |
-| `{{EMAIL_SUPPORT}}` | support@naykit.com | same |
-| `{{EMAIL_PRIVACY}}` | privacy@naykit.com | same |
-| `{{EMAIL_SECURITY}}` | security@naykit.com | same |
 | `{{EFFECTIVE_DATE}}` | Date the texts take effect, e.g. 15 January 2027 | at publishing |
 | `{{PRICE_MONTHLY}}` / `{{PRICE_YEARLY}}` | Pro prices incl. VAT, e.g. €2.99 / €24 | pricing decision |
 | `{{TRIAL_DAYS}}` | Free Pro trial length, e.g. 14 | pricing decision |
@@ -53,6 +49,14 @@ the page is published as final with the next deploy, with no other change.
 | `{{COURTS_CITY}}` | Court city for business customers (`terms.md`) | lawyer |
 | `{{EMAIL_PROVIDER_LOCATION}}` / `{{EMAIL_PROVIDER_BASIS}}` | Email sender's data location and transfer basis (`dpa.md`) | when email sending is set up |
 | `{{EMAIL_PROVIDER_ROW}}` | In `privacy.md`: ", sending service emails" if Cloudflare sends them, else empty (and add a row) | same |
+
+Already filled (domain naykit.com, bought 2026-12-11): the site
+`https://naykit.com`, the app `https://app.naykit.com` (MCP endpoint
+`https://app.naykit.com/mcp`) and the contact addresses `hello@`, `support@`,
+`privacy@` and `security@naykit.com`. **These mailboxes must exist and be
+tested before publishing** (planned: receiving through Cloudflare Email
+Routing): the texts name them as the way to exercise rights, report misuse and
+ask for refunds.
 
 ## What the texts promise (keep the code true to it)
 
@@ -79,4 +83,6 @@ switched on yet; publish only when they are, or edit the texts:
   (privacy §2, DPA Annex III).
 - **Bot check** (cookies, DPA Annex II): code ready, needs the Turnstile
   widget and keys.
-- **naykit.com / app.naykit.com** and the `@naykit.com` addresses.
+- **naykit.com / app.naykit.com** (domain bought 2026-12-11; the Worker is not
+  yet served there) and the `@naykit.com` mailboxes (Email Routing not set up
+  yet).

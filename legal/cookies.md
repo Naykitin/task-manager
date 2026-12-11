@@ -43,6 +43,6 @@ Cloudflare states that Turnstile does not use cookies for this.
 ## Managing cookies
 
 You can delete cookies and local storage in your browser settings. Deleting
-`tm_session` signs you out.
+`__Host-tm_session` signs you out.
 
-Questions: {{EMAIL_PRIVACY}}.
+Questions: [privacy@naykit.com](mailto:privacy@naykit.com).
