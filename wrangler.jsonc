@@ -108,12 +108,17 @@
         "TERMS_VERSION": "staging-test-1",
         "CLIENT_LINKS": "1",
         "TEAM_ACTIVITY": "1",
-        // Password reset and email verification (worker/routes/email.ts): "1" once
-        // EMAIL_PROVIDER/EMAIL_API_KEY/EMAIL_PROJECT_ID are set here (private/plan-email.md).
-        // Not before: with the flag on, adding members needs a confirmed email, and
-        // without a provider no confirmation link can arrive.
+        // Password reset and email verification (worker/routes/email.ts) through
+        // Scaleway Transactional Email (fr-par; private/plan-email.md). The API key is
+        // the secret EMAIL_API_KEY (IAM application naykit-staging-email, send-only,
+        // expires about 2027-12-11). Without a provider the flag must stay "0": with it
+        // on, adding members needs a confirmed email.
         // EMAIL_DAILY_LIMIT (optional): emails per UTC day and kind; unset = 250 each.
-        "EMAIL_FLOWS": "0",
+        "EMAIL_FLOWS": "1",
+        "EMAIL_PROVIDER": "scaleway",
+        "EMAIL_PROJECT_ID": "2d52b74a-7c39-4d5e-9ec6-6c5d4d057bca",
+        "EMAIL_FROM": "Naykit <no-reply@naykit.com>",
+        "EMAIL_REPLY_TO": "support@naykit.com",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",
         // Host split as production will have it (worker/hosts.ts): the app, and the
