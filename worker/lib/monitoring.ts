@@ -82,3 +82,12 @@ export function sentryOptions(env: Env): Sentry.CloudflareOptions | undefined {
 export function reportError(error: unknown, where: string): void {
   Sentry.captureException(error, { tags: { where } });
 }
+
+/**
+ * Reports something the operator must know about that is not an exception (e.g. the
+ * daily email cap was reached). The message must be fixed text: no addresses, ids or
+ * tokens. No-op when Sentry is off.
+ */
+export function reportWarning(message: string, where: string): void {
+  Sentry.captureMessage(message, { level: "warning", tags: { where } });
+}
