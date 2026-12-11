@@ -18,3 +18,12 @@ export function clientLinksEnabled(env: Env): boolean {
 export function teamActivityEnabled(env: Env): boolean {
   return env.TEAM_ACTIVITY === "1";
 }
+
+/**
+ * Password reset and email verification (routes/email.ts, lib/email.ts). Off in
+ * production until an email provider is chosen and its legal review is done (a new
+ * third-party service that receives users' email addresses).
+ */
+export function emailFlowsEnabled(env: Env): boolean {
+  return env.EMAIL_FLOWS === "1";
+}

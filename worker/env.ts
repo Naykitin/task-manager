@@ -54,6 +54,24 @@ export interface Env {
    */
   TEAM_ACTIVITY?: string;
   /**
+   * "1" turns on password reset and email verification (routes/email.ts). Off in
+   * production until an email provider is set up and reviewed; on in staging and tests.
+   */
+  EMAIL_FLOWS?: string;
+  /**
+   * Who sends the emails (lib/email.ts): "scaleway", "test" (tests only: an in-memory
+   * capture) or unset (sending is off: the routes answer the same, nothing is sent).
+   */
+  EMAIL_PROVIDER?: string;
+  /** Sender, e.g. "Naykit <no-reply@naykit.com>" (wrangler vars). */
+  EMAIL_FROM?: string;
+  /** Optional Reply-To, e.g. "support@naykit.com" (wrangler vars). */
+  EMAIL_REPLY_TO?: string;
+  /** The provider's API key (wrangler secret). */
+  EMAIL_API_KEY?: string;
+  /** Scaleway project id (wrangler vars). */
+  EMAIL_PROJECT_ID?: string;
+  /**
    * The app's own host, e.g. "app.naykit.com" (wrangler.jsonc vars). Set: pages on any
    * other host (workers.dev) redirect there. Unset: every host serves the app. See hosts.ts.
    */
