@@ -31,6 +31,8 @@ import { pendingTerms } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
 import * as share from "./routes/share.ts";
+import * as email from "./routes/email.ts";
+import { emailFlowsEnabled } from "./lib/flags.ts";
 import { assertBoardVisible } from "./db.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
@@ -152,6 +154,19 @@ async function route(
     if (b === "login" && method === "POST") return authRoutes.login(req, env);
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
+    // Password reset and email verification (routes/email.ts): no sign-in, per-IP
+    // limits here, per-address limits inside. Off: answered like a route that does not exist.
+    const resetRoute = b === "password-reset" && (c === "request" || c === "confirm") && !d;
+    const verifyRoute = b === "verify-email" && !c;
+    if ((resetRoute || verifyRoute) && method === "POST") {
+      if (!emailFlowsEnabled(env)) return json({ error: "Not found" }, { status: 404 });
+      if (!(await allow(env.AUTH_LIMITER, `${resetRoute ? `pwreset-${c}` : "verify"}:${clientIp(req)}`))) {
+        return tooManyRequests();
+      }
+      if (c === "request") return email.requestPasswordReset(req, env, ctx);
+      if (c === "confirm") return email.confirmPasswordReset(req, env);
+      return email.verifyEmail(req, env);
+    }
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
       return authRoutes.me(actorId, env);
@@ -369,6 +384,10 @@ async function authedRoute(
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
     return account.signOutEverywhere(req, actorId, env);
+  }
+  if (a === "account" && b === "verify-email" && c === "resend" && !d && method === "POST" && emailFlowsEnabled(env)) {
+    if (!(await allow(env.AUTH_LIMITER, `verify-resend:${actorId}`))) return tooManyRequests();
+    return email.resendVerification(req, who, env);
   }
   if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
   if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);

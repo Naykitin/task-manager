@@ -4,7 +4,7 @@ import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
@@ -128,7 +128,7 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     client_ids?: unknown;
   }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
-  const password = requireString(body.password, "password", { min: 8, max: 200 });
+  const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
   if (!EMAIL_RE.test(email)) throw new HttpError(400, "Please enter a valid email address");
   const role = body.role === undefined ? "member" : parseRole(body.role);
   // A viewer defaults to "selected" (nothing until clients are listed), a member to "all".
@@ -308,6 +308,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),

@@ -23,6 +23,10 @@ export default defineConfig({
           CLIENT_LINKS: "1",
           // Colleagues' activity: who is tracking now, People in the report (register item 14).
           TEAM_ACTIVITY: "1",
+          // Password reset and email verification (off in production until a provider is set up).
+          EMAIL_FLOWS: "1",
+          // "Sent" emails stay in memory for the tests (worker/lib/email.ts capturedEmails).
+          EMAIL_PROVIDER: "test",
           // No host split in tests (worker/hosts.ts, blank = off), whatever the production
           // vars say: test/hosts.test.ts passes its own hosts.
           APP_HOST: "",

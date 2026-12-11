@@ -36,7 +36,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
   return {
     users: await rows(
       env,
-      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, display_name, avatar, avatar_tone FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, email_verified_at, display_name, avatar, avatar_tone FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
@@ -141,7 +141,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
   const me = who.actorId;
   const vis = visibleBoards(who, "b");
   return redactMoney(who, {
-    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, display_name, avatar, avatar_tone FROM users WHERE id = ?1", me),
+    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, email_verified_at, display_name, avatar, avatar_tone FROM users WHERE id = ?1", me),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
     terms_acceptances: await rows(
       env,
@@ -253,6 +253,8 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM sessions WHERE user_id IN (${ACCOUNT_USERS})`),
+    // Reset and verification links: credentials, never exported.
+    s(`DELETE FROM email_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),

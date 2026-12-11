@@ -1,8 +1,45 @@
 import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
 import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
-import { HttpError, json, readBodyText, readJson, requireString } from "../util.ts";
+import { HttpError, json, readBodyText, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
+
+/**
+ * The statements that end every way in for a login: browser sessions, AI apps connected
+ * over OAuth (and codes approved but not yet exchanged) and, when asked, API keys.
+ * Results: [users update, oauth_tokens, api_keys, oauth_codes, sessions]. With a new
+ * password hash it is written by the same statement, so the cut happens with it or not
+ * at all. Also used by a password reset (routes/email.ts).
+ */
+export function cutAccessStatements(
+  env: Env,
+  userId: string,
+  now: string,
+  revokeApiKeys: boolean,
+  newPasswordHash?: string,
+): D1PreparedStatement[] {
+  return [
+    newPasswordHash
+      ? env.DB.prepare("UPDATE users SET sessions_valid_after = ?, password_hash = ? WHERE id = ?").bind(now, newPasswordHash, userId)
+      : env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(now, userId),
+    env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
+    revokeApiKeys
+      ? env.DB.prepare("UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId)
+      : env.DB.prepare("SELECT 1 WHERE 0"),
+    // An app approved but not yet exchanged would get fresh tokens after the cut.
+    env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
+    // Every browser session.
+    env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
+  ];
+}
+
+/** Closes the live sockets of a login whose sessions were just cut. */
+export async function closeLoginSockets(env: Env, userId: string): Promise<void> {
+  const owner = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?")
+    .bind(userId)
+    .first<{ account: string }>();
+  if (owner) await closeActorSockets(env, owner.account, userId);
+}
 
 /**
  * Ends every other way in for this login: older sessions, AI apps connected over OAuth
@@ -19,24 +56,10 @@ async function invalidateOtherSessions(
   newPasswordHash?: string,
 ): Promise<Response> {
   const now = new Date().toISOString();
-  const [, oauth, keys] = await env.DB.batch([
-    newPasswordHash
-      ? env.DB.prepare("UPDATE users SET sessions_valid_after = ?, password_hash = ? WHERE id = ?").bind(now, newPasswordHash, userId)
-      : env.DB.prepare("UPDATE users SET sessions_valid_after = ? WHERE id = ?").bind(now, userId),
-    env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
-    revokeApiKeys
-      ? env.DB.prepare("UPDATE api_keys SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId)
-      : env.DB.prepare("SELECT 1 WHERE 0"),
-    // An app approved but not yet exchanged would get fresh tokens after the cut.
-    env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
-    // Every browser session, this one too: this device gets a new one below.
-    env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
-  ]);
+  // Every browser session, this one too: this device gets a new one below.
+  const [, oauth, keys] = await env.DB.batch(cutAccessStatements(env, userId, now, revokeApiKeys, newPasswordHash));
   // Live sockets of the old sessions close; this device's tab reconnects with its new cookie.
-  const owner = await env.DB.prepare("SELECT COALESCE(account_id, id) AS account FROM users WHERE id = ?")
-    .bind(userId)
-    .first<{ account: string }>();
-  if (owner) await closeActorSockets(env, owner.account, userId);
+  await closeLoginSockets(env, userId);
   // The current device gets a fresh session, dated after the cut (see resolveSession).
   const token = await createSessionToken(userId, env, {
     issuedAt: Math.floor(Date.parse(now) / 1000) + 1,
@@ -55,7 +78,7 @@ const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_ke
 export async function changePassword(req: Request, userId: string, env: Env): Promise<Response> {
   const body = await readJson<{ current_password?: unknown; new_password?: unknown; revoke_api_keys?: unknown }>(req);
   const current = requireString(body.current_password, "current_password", { max: 200 });
-  const next = requireString(body.new_password, "new_password", { min: 8, max: 200 });
+  const next = requireString(body.new_password, "new_password", NEW_PASSWORD_RULES);
 
   const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
     .bind(userId)

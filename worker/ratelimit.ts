@@ -25,9 +25,14 @@ export async function allow(limiter: RateLimit | undefined, key: string): Promis
  * someone else out costs a solved challenge per attempt. The email is hashed in the key.
  */
 export async function allowLoginAttempt(env: { AUTH_LIMITER?: RateLimit }, email: string): Promise<boolean> {
+  return allowEmailAttempt(env, "login", email);
+}
+
+/** AUTH_LIMITER per email address (hashed in the key) under `prefix`, whatever the IP. */
+export async function allowEmailAttempt(env: { AUTH_LIMITER?: RateLimit }, prefix: string, email: string): Promise<boolean> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.trim().toLowerCase()));
   const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  return allow(env.AUTH_LIMITER, `login:${hex}`);
+  return allow(env.AUTH_LIMITER, `${prefix}:${hex}`);
 }
 
 export function tooManyRequests(): Response {

@@ -1,5 +1,5 @@
-// Cloudflare Turnstile (bot check) on registration and password logins (the app
-// and the OAuth sign-in form).
+// Cloudflare Turnstile (bot check) on registration, password logins (the app
+// and the OAuth sign-in form) and password reset requests.
 //
 // Off unless both are set: TURNSTILE_SITE_KEY (wrangler.jsonc vars, public)
 // and TURNSTILE_SECRET (wrangler secret). The widget is "managed": most people
@@ -34,7 +34,7 @@ export async function requireTurnstile(
   env: Env,
   req: Request,
   token: unknown,
-  action: "register" | "login",
+  action: "register" | "login" | "reset",
 ): Promise<void> {
   if (!turnstileSiteKey(env)) return;
   const fail = () => new HttpError(400, "Verification failed. Please try again.");

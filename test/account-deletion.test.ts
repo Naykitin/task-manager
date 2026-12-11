@@ -35,6 +35,7 @@ const KNOWN_TABLES = [
   "columns",
   "d1_migrations",
   "deleted_accounts",
+  "email_tokens",
   "mcp_audit_log",
   "oauth_clients",
   "oauth_codes",
@@ -133,6 +134,15 @@ async function enrich(A: AccountData, member: Session, viewer: Session): Promise
     ).bind(crypto.randomUUID(), clientId, viewer.id),
   ]);
 
+  // Reset links for the member and the viewer (the owner has a verify link from sign-up).
+  for (const who of [member, viewer]) {
+    await env.DB.prepare(
+      "INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES (?, ?, 'reset', '2099-01-01T00:00:00.000Z')",
+    )
+      .bind(crypto.randomUUID(), who.id)
+      .run();
+  }
+
   // Personal settings for the member, a money switch for the owner.
   await ok("/api/settings", { method: "PATCH", as: member, body: { auto_stop_hours: 8 } });
   await ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_money: true } });
@@ -178,6 +188,7 @@ describe("schema guard", () => {
     // Content belongs to the account; these tables hold rows of the login itself.
     const perLogin = [
       "api_keys",
+      "email_tokens",
       "mcp_audit_log",
       "oauth_codes",
       "oauth_tokens",
