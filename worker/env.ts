@@ -53,6 +53,18 @@ export interface Env {
    * (lib/flags.ts). Off in production until its legal review (register item 14).
    */
   TEAM_ACTIVITY?: string;
+  /**
+   * The app's own host, e.g. "app.naykit.com" (wrangler.jsonc vars). Set: pages on any
+   * other host (workers.dev) redirect there. Unset: every host serves the app. See hosts.ts.
+   */
+  APP_HOST?: string;
+  /**
+   * The public site's host, e.g. "naykit.com": the landing at "/" and /legal/*. Only
+   * used together with APP_HOST; set it when the landing and legal texts go public.
+   */
+  SITE_HOST?: string;
+  /** "1" keeps every host of this deployment out of search engines (staging). See hosts.ts. */
+  NOINDEX?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

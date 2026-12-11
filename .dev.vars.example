@@ -13,3 +13,8 @@ SETTINGS_ENCRYPTION_KEY=replace-with-a-long-random-string
 # Encrypts database backups (only used when the BACKUPS R2 binding and the cron are on;
 # 32+ characters, a value of its own). In production: `wrangler secret put BACKUP_ENCRYPTION_KEY`.
 BACKUP_ENCRYPTION_KEY=replace-with-another-long-random-string-of-32-plus
+
+# No host split locally (worker/hosts.ts): production sets APP_HOST/SITE_HOST in
+# wrangler.jsonc vars, which would redirect localhost to app.naykit.com. Blank = off.
+APP_HOST=
+SITE_HOST=
