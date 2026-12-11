@@ -590,14 +590,21 @@ headers; only its SHA-256 is stored (`email_tokens`, migration
 
 - `POST /api/auth/password-reset/request` `{ email, turnstile_token? }`: always
   the same 200 (no account enumeration; the lookup and the email happen after the
-  answer). Limited per IP and per address, Turnstile when configured, one email a
-  minute per login; a link works for 30 minutes and only the newest one works.
+  answer). Limited per IP and per address, Turnstile when configured. Per login and
+  kind of link: one email a minute and at most 5 a day; past that nothing is sent
+  and the answer stays the same. A link works for 30 minutes; a newer one does not
+  end it, a successful reset ends them all.
 - `POST /api/auth/password-reset/confirm` `{ token, password, revoke_api_keys? }`:
   the password rules of sign-up; signs the login out everywhere (sessions, OAuth
   apps and, unless `revoke_api_keys: false`, API keys) and counts the email as
   verified.
 - `POST /api/auth/verify-email` `{ token }` (no sign-in needed; links work 24 h).
-  Sign-up sends one; `POST /api/account/verify-email/resend` sends a new one.
+  Sign-up sends one (in the background); `POST /api/account/verify-email/resend`
+  sends a new one (same limits; 429 when there is none to send). A successful
+  verify ends every verify link of the login.
+- Adding people (`POST /api/account/members`) needs the owner's email confirmed:
+  403 `code: "email_unverified"` otherwise, so someone who signed up with another
+  person's address cannot build a team under it.
 - `GET /api/auth/me` has `email_verified` and `GET /api/auth/config`
   `email_flows` while the flag is on. Nothing is blocked for unverified logins yet;
   the app shows a "Confirm your email" strip.
@@ -608,13 +615,15 @@ tracking:
 
 | Name | Where | |
 |---|---|---|
-| `EMAIL_PROVIDER` | var | `scaleway`, or unset: nothing is sent (the routes answer the same; a warning without the link is logged). `test` is for the tests only (in-memory capture). |
+| `EMAIL_PROVIDER` | var | `scaleway`, or unset: nothing is sent (the routes answer the same; a warning without the link is logged). `test` is for the tests only: an in-memory capture, active only with the test binding `EMAIL_TEST_CAPTURE=1`, otherwise it counts as unset. |
 | `EMAIL_FROM` | var | e.g. `Naykit <no-reply@naykit.com>` |
 | `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
 | `EMAIL_PROJECT_ID` | var | Scaleway project id |
 | `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
 
-Scaleway Transactional Email is called in the `fr-par` region. Tokens are
+With a real provider, links are built only from `APP_HOST`: without it nothing is
+sent (a warning is logged), never a link from the request's Host header. Scaleway
+Transactional Email is called in the `fr-par` region. Tokens are
 deleted with the login and the account and are never exported.
 
 ## Error reporting (optional)
