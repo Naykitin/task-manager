@@ -73,8 +73,13 @@ export async function routeByHost(req: Request, env: Env, url: URL, api: boolean
   }
 
   if (site && host === site) {
-    if (path === "/" || path === "/index.html") return landing(req, env, url, app);
-    if (path === "/robots.txt") return env.ASSETS.fetch(req);
+    if (path === "/" || path === "/index.html") return landing(req, env, url, app, site);
+    // NOINDEX was answered above; the public site invites crawlers to its pages only.
+    if (path === "/robots.txt") {
+      const lines = ["User-agent: *", "Disallow: /api/", "Disallow: /mcp", "Disallow: /oauth/", `Sitemap: https://${site}/sitemap.xml`];
+      return text(lines.join("\n") + "\n", "text/plain");
+    }
+    if (path === "/sitemap.xml") return text(sitemap(site), "application/xml");
     if (path === "/landing" || path === "/landing/" || path === "/landing/index.html") {
       return redirect(`https://${site}/${url.search}`, 301);
     }
@@ -97,9 +102,44 @@ function sitePath(path: string): string {
   return path;
 }
 
-async function landing(req: Request, env: Env, url: URL, app: string): Promise<Response> {
-  const res = await env.ASSETS.fetch(new Request(new URL("/landing/", url), req));
-  return rewriteLinks(res, app);
+async function landing(req: Request, env: Env, url: URL, app: string, site: string): Promise<Response> {
+  const res = rewriteLinks(await env.ASSETS.fetch(new Request(new URL("/landing/", url), req)), app);
+  // The source is a draft kept out of search engines (staging, workers.dev, preview).
+  // Published on its own domain (and not a NOINDEX deployment) it becomes indexable,
+  // with its canonical address and absolute share-card URLs.
+  if (env.NOINDEX === "1" || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+  const base = `https://${site}`;
+  return new HTMLRewriter()
+    .on('meta[name="robots"]', {
+      element(el) {
+        el.remove();
+      },
+    })
+    .on('meta[property="og:image"]', {
+      element(el) {
+        const v = el.getAttribute("content");
+        if (v && v.startsWith("/")) el.setAttribute("content", `${base}${v}`);
+      },
+    })
+    .on("head", {
+      element(el) {
+        el.append(`<link rel="canonical" href="${base}/" /><meta property="og:url" content="${base}/" />`, { html: true });
+      },
+    })
+    .transform(res);
+}
+
+/** The site's pages for search engines: the landing (legal pages are linked from it). */
+function sitemap(site: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://${site}/</loc></url>
+</urlset>
+`;
+}
+
+function text(body: string, type: string): Response {
+  return new Response(body, { headers: { ...BASE_HEADERS, "content-type": `${type}; charset=utf-8` } });
 }
 
 /**
