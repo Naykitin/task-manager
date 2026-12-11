@@ -83,6 +83,7 @@ switched on yet; publish only when they are, or edit the texts:
   (privacy §2, DPA Annex III).
 - **Bot check** (cookies, DPA Annex II): code ready, needs the Turnstile
   widget and keys.
-- **naykit.com / app.naykit.com** (domain bought 2026-12-11; the Worker is not
-  yet served there) and the `@naykit.com` mailboxes (Email Routing not set up
-  yet).
+- **naykit.com / app.naykit.com** (domain bought 2026-12-11; staging runs on
+  app-staging/staging.naykit.com, production is not served there yet). The
+  `@naykit.com` mailboxes (hello, support, privacy, security) receive mail since
+  2026-12-11 (Cloudflare Email Routing, forwarded to the owner's mailbox; tested).
