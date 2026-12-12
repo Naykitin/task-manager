@@ -11,8 +11,9 @@ import { TOOLS, type Tool } from "./tools.ts";
 import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
-import { pendingTerms } from "../lib/terms.ts";
+import { termsPendingFor } from "../lib/terms.ts";
 import { auditCutoff } from "../lib/retention.ts";
+import { mcpCallOpen, requireWritable } from "../verification.ts";
 
 // ---------------------------------------------------------------------------
 // Minimal stateless MCP server over Streamable HTTP (JSON responses only).
@@ -156,7 +157,7 @@ function promptText(name: string, args: Record<string, string>): string {
   }
   if (name === "weekly_review") {
     return (
-      "Prepare my weekly review. Use get_report and get_timesheet for the last 7 days (mention budgets that are nearly used up) and list_boards + get_board (detail='summary') for current state. " +
+      "Prepare my weekly review. Use get_timesheet for the last 7 days and list_boards + get_board (detail='summary') for current state. Also call get_report for budgets that are nearly used up; it is part of Pro, so if it answers plan_required just skip that part. " +
       "Summarise: (1) time per board and top tasks, (2) what reached the last column, (3) tasks that look stuck (no time tracked, 'blocks' links), (4) one suggestion for next week. Keep it concise."
     );
   }
@@ -164,7 +165,7 @@ function promptText(name: string, args: Record<string, string>): string {
     const hours = Number(args.hours) > 0 ? Number(args.hours) : 6;
     return (
       `Plan my day for about ${hours} hours. Use get_active_timer, list_boards and get_board (detail='summary') to find open tasks, ` +
-      "and get_timesheet for recent effort. Call get_report too: if a budget is at 80% or more (ratio >= 0.8), mention it first " +
+      "and get_timesheet for recent effort. Call get_report too (part of Pro: if it answers plan_required, skip budgets): if a budget is at 80% or more (ratio >= 0.8), mention it first " +
       "(e.g. 'Acme: 6 h left this month') and weigh it in the plan. Propose an ordered list of 3-6 tasks with rough time boxes, " +
       "respecting 'blocks' links. Do not change anything until I confirm."
     );
@@ -230,6 +231,8 @@ async function runTool(
   ctx?: ExecutionContext,
 ) {
   try {
+    // Read-only until the owner confirms their email (verification.ts), as over REST.
+    if (tool.scope !== "read" && !mcpCallOpen(tool.name, args)) requireWritable(env, p);
     const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
     // Agents mostly change tasks, and timer/time-entry tools change time; client tools
@@ -422,7 +425,7 @@ export async function handleMcp(
   // Like the REST API: until this login accepts the current Terms, nothing that reads
   // or writes account data runs (connecting and listing still work, so the assistant
   // can show why). A notification (no id) gets no reply, as JSON-RPC requires.
-  const termsPending = (await pendingTerms(env, principal.actorId)) !== null;
+  const termsPending = termsPendingFor(env, principal) !== null;
   const DATA_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
   const handle = (m: RpcMessage) =>
     termsPending && DATA_METHODS.has(m?.method ?? "")

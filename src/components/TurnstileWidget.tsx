@@ -47,7 +47,7 @@ export function TurnstileWidget({
   onToken,
 }: {
   siteKey: string;
-  action: "register" | "login";
+  action: "register" | "login" | "reset";
   resetKey: number;
   onToken: (token: string | null) => void;
 }) {

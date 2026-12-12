@@ -31,7 +31,12 @@ CREATE TABLE IF NOT EXISTS users (
   -- Profile others in the account see (migrations/0022_profile.sql); all optional.
   display_name  TEXT CHECK (display_name IS NULL OR length(display_name) BETWEEN 1 AND 40),
   avatar        TEXT CHECK (avatar IS NULL OR length(avatar) <= 20),  -- key from shared/avatars.ts
-  avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f'))
+  avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f')),
+  -- When the login proved it reads its mailbox; NULL = not yet (migrations/0030_email_tokens.sql).
+  email_verified_at TEXT,
+  -- Getting-started emails, each sent once (migrations/0036_onboarding_emails.sql).
+  welcome_email_at         TEXT,
+  getting_started_email_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -76,7 +81,10 @@ CREATE TABLE IF NOT EXISTS boards (
   budget_kind   TEXT CHECK (budget_kind IN ('hours', 'money')),
   budget_amount INTEGER CHECK (budget_amount IS NULL OR budget_amount > 0),
   budget_period TEXT CHECK (budget_period IN ('total', 'month')),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- Tasks on the board, kept by triggers (migrations/0034_board_task_counts.sql; triggers
+  -- at the end of this file). The task cap sums it per account.
+  task_count INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);
 CREATE INDEX IF NOT EXISTS idx_boards_client ON boards(client_id) WHERE client_id IS NOT NULL;
@@ -147,7 +155,9 @@ CREATE TABLE IF NOT EXISTS time_entries (
   ended_at         TEXT,
   duration_seconds INTEGER,
   rate_minor       INTEGER, -- rate snapshot when started (0009)
-  currency         TEXT
+  currency         TEXT,
+  -- When the "timer still running" email went out for this entry (0032).
+  long_run_notified_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id);
 CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
@@ -220,9 +230,28 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   last_seen_at TEXT,
   user_agent   TEXT,
-  revoked_at   TEXT
+  revoked_at   TEXT,
+  -- When the person signed in on it (password or Google); NULL after "sign out
+  -- everywhere" (migrations/0035_user_identities.sql, auth.ts sessionIsRecent).
+  signed_in_at TEXT,
+  -- 1: "Keep me signed in" was ticked, the cookie lasts 30 days; 0: a browser-session
+  -- cookie, gone when the browser closes (migrations/0038_session_persistent.sql,
+  -- auth.ts sessionCookie). The server-side lifetime is 30 days either way.
+  persistent   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+-- External sign-in ("Continue with Google", migrations/0035_user_identities.sql):
+-- provider + subject open one login; one identity per provider per login.
+CREATE TABLE IF NOT EXISTS user_identities (
+  provider   TEXT NOT NULL CHECK (provider IN ('google')),
+  subject    TEXT NOT NULL,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email      TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (provider, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_identities_user ON user_identities(user_id, provider);
 
 CREATE TABLE IF NOT EXISTS mcp_audit_log (
   id         TEXT PRIMARY KEY,
@@ -387,6 +416,63 @@ CREATE TABLE IF NOT EXISTS client_links (
 );
 CREATE INDEX IF NOT EXISTS idx_client_links_account ON client_links(account_id);
 
+-- Password reset and email verification links (migrations/0030_email_tokens.sql).
+-- Only a SHA-256 of the link is stored; single-use, short-lived.
+CREATE TABLE IF NOT EXISTS email_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose    TEXT NOT NULL CHECK (purpose IN ('reset', 'verify')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpose);
+
+-- Global daily cap on outgoing email (migrations/0031_email_send_counts.sql, kinds
+-- extended in 0032, 'contact' in 0033, 'onboarding' in 0036). One row per UTC day and kind of email, no personal data: not
+-- account data (not deleted or exported with one).
+CREATE TABLE IF NOT EXISTS email_send_counts (
+  day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
+  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact', 'onboarding')),
+  count        INTEGER NOT NULL,
+  cap_reported INTEGER NOT NULL DEFAULT 0 CHECK (cap_reported IN (0, 1)),
+  PRIMARY KEY (day, kind)
+);
+
+-- Service emails (migrations/0032_email_notifications.sql, worker/lib/notifications.ts).
+-- Per-login switches for the switchable emails; no row = the defaults. unsub_version
+-- is in the HMAC of the unsubscribe links: bumping it ends the links already sent.
+CREATE TABLE IF NOT EXISTS email_prefs (
+  user_id         TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  security_alerts INTEGER NOT NULL DEFAULT 1 CHECK (security_alerts IN (0, 1)),
+  timer_running   INTEGER NOT NULL DEFAULT 1 CHECK (timer_running IN (0, 1)),
+  timer_hours     INTEGER NOT NULL DEFAULT 4 CHECK (timer_hours BETWEEN 1 AND 12),
+  unsub_version   INTEGER NOT NULL DEFAULT 0,
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- Getting-started emails (migrations/0036_onboarding_emails.sql). Opt-in: every insert
+  -- writes it (sign-up stores the tick, Google sign-up and one-click unsubscribe write 0)
+  -- and a missing row means off; the column default of 1 is never relied on. Migration
+  -- 0037 reset rows made while it was opt-out.
+  onboarding_tips INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_tips IN (0, 1))
+);
+-- Devices a login signed in from: SHA-256 of "browser family + OS" (no IP, no raw UA).
+CREATE TABLE IF NOT EXISTS login_devices (
+  user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device_hash   TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  last_seen_at  TEXT NOT NULL,
+  PRIMARY KEY (user_id, device_hash)
+);
+-- Per-recipient-address daily cap per topic of email (SHA-256 of the address; a
+-- pseudonymous rate-limit counter (HMAC of the address) pruned after two days: not account data, survives a deletion).
+CREATE TABLE IF NOT EXISTS email_recipient_counts (
+  address_hash TEXT NOT NULL,                   -- SHA-256 hex of lower(trim(address))
+  topic        TEXT NOT NULL,
+  day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
+  count        INTEGER NOT NULL,
+  PRIMARY KEY (address_hash, topic, day)
+);
+CREATE INDEX IF NOT EXISTS idx_email_recipient_counts_day ON email_recipient_counts(day);
+
 -- Task totals (migrations/0029_task_totals.sql): every write of time or Pomodoros keeps
 -- tasks.tracked_seconds and tasks.pomodoro_total right, whatever code path made it.
 CREATE TRIGGER IF NOT EXISTS trg_time_entries_total_ins AFTER INSERT ON time_entries
@@ -423,4 +509,47 @@ CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_upd AFTER UPDATE OF task_id
 BEGIN
   UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
   UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;
+
+-- Board task counts (migrations/0034_board_task_counts.sql): every task insert, move and
+-- delete keeps boards.task_count; the task cap (worker/plan.ts) sums it per account.
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_ins AFTER INSERT ON tasks
+BEGIN
+  UPDATE boards SET task_count = task_count + 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = NEW.column_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_del AFTER DELETE ON tasks
+BEGIN
+  UPDATE boards SET task_count = task_count - 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = OLD.column_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_upd AFTER UPDATE OF column_id ON tasks
+WHEN OLD.column_id IS NOT NEW.column_id
+BEGIN
+  UPDATE boards SET task_count = task_count - 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = OLD.column_id);
+  UPDATE boards SET task_count = task_count + 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = NEW.column_id);
+END;
+
+-- A column moved to another board takes its tasks along.
+CREATE TRIGGER IF NOT EXISTS trg_columns_board_count_upd AFTER UPDATE OF board_id ON columns
+WHEN OLD.board_id IS NOT NEW.board_id
+BEGIN
+  UPDATE boards SET task_count = task_count - (SELECT COUNT(*) FROM tasks WHERE column_id = NEW.id)
+   WHERE id = OLD.board_id;
+  UPDATE boards SET task_count = task_count + (SELECT COUNT(*) FROM tasks WHERE column_id = NEW.id)
+   WHERE id = NEW.board_id;
+END;
+
+-- The app deletes a column's tasks first (counted above), so this subtracts nothing.
+-- Should tasks ever go by a foreign-key cascade instead, their column is already gone
+-- when their delete trigger runs (it then changes nothing): they are subtracted here,
+-- while the column still exists. Reads only the column's own tasks.
+CREATE TRIGGER IF NOT EXISTS trg_columns_board_count_del BEFORE DELETE ON columns
+BEGIN
+  UPDATE boards SET task_count = task_count - (SELECT COUNT(*) FROM tasks WHERE column_id = OLD.id)
+   WHERE id = OLD.board_id;
 END;

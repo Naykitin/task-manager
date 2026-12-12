@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AuthProvider } from "./auth.tsx";
 import { App } from "./App.tsx";
 import "./index.css";
+import "./install.ts"; // catch beforeinstallprompt before any menu opens
 import { initTheme } from "./theme.ts";
 import { initMonitoring } from "./monitoring.ts";
 

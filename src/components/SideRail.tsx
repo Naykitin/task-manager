@@ -6,6 +6,7 @@ import { IconBoard, IconClock, IconSettings } from "./Icons.tsx";
 import type { View } from "./MobileDock.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { PomodoroBar } from "./PomodoroBar.tsx";
+import type { Section } from "../settingsSections.ts";
 
 const ITEMS: { view: View; label: string; icon: ReactElement }[] = [
   { view: "board", label: "Board", icon: <IconBoard /> },
@@ -17,6 +18,7 @@ interface Props {
   view: View;
   onView: (v: View) => void;
   onOpenBoard: (boardId: string) => void;
+  onOpenSettings: (section: Section) => void;
 }
 
 /**
@@ -25,12 +27,12 @@ interface Props {
  * navigation sits at the top, status at the bottom; the order matches the
  * phone dock (Board, Time, Settings).
  */
-export function SideRail({ view, onView, onOpenBoard }: Props) {
+export function SideRail({ view, onView, onOpenBoard, onOpenSettings }: Props) {
   // A Pomodoro focus run is also a running timer: show only the Pomodoro block.
   const { session } = usePomodoro();
   return (
     <aside className="rail">
-      <AccountMenu side />
+      <AccountMenu side onOpenSettings={onOpenSettings} />
       <Segmented
         kind="nav"
         bare

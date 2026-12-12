@@ -109,6 +109,9 @@ export function cleanLine(raw: string): string {
     .trim();
 }
 
+/** Rules for a new password, the same at registration, member creation, change and reset. */
+export const NEW_PASSWORD_RULES = { min: 8, max: 200 } as const;
+
 export function requireString(
   value: unknown,
   field: string,

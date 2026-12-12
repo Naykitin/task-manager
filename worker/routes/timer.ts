@@ -160,7 +160,7 @@ export interface ActiveTimer {
  * get_active_timer tool.
  */
 export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTimer | null> {
-  await autoStopExpired(env, who.actorId);
+  await autoStopExpired(env, who.actorId, who.autoStopHours);
   // Only boards the caller may see: a timer left on a hidden board is never shown.
   const vis = visibleBoards(who, "b");
   const row = await env.DB.prepare(
@@ -290,7 +290,7 @@ export async function stopTimer(
     .first<TimeEntry>();
   if (!running) throw new HttpError(409, "No running timer for this task");
 
-  const endedAt = cappedEnd(running.started_at, now, await getAutoStopHours(env, userId));
+  const endedAt = cappedEnd(running.started_at, now, who.autoStopHours);
   const duration = durationSeconds(running.started_at, endedAt);
   const res = await env.DB.prepare(
     "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",

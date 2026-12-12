@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env.ts";
 import type { LiveKind } from "./lib/liveKinds.ts";
+import { accountHub } from "./lib/live.ts";
 
 /**
  * One UserHub per user (addressed by user id). Every open tab/device keeps a
@@ -88,7 +89,7 @@ export function notifyUser(
   kinds: readonly LiveKind[] = ["board", "time", "account"],
 ): void {
   if (!env.USER_HUB || kinds.length === 0) return;
-  const p = env.USER_HUB.getByName(userId)
+  const p = accountHub(env.USER_HUB, userId)
     .notify(sourceClientId ?? undefined, kinds)
     .catch((e) => console.error("live notify failed:", e));
   ctx?.waitUntil(p);

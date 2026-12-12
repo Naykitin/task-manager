@@ -17,12 +17,22 @@ function stripQuery(url: string | undefined): string | undefined {
   return i === -1 ? url : url.slice(0, i);
 }
 
+/** Same-origin relay (worker/routes/monitoring.ts): Sentry never sees the visitor's IP. */
+const TUNNEL = "/api/monitoring/errors";
+
 export function startSentry(dsn: string): void {
   init({
     dsn,
+    tunnel: TUNNEL,
     environment: import.meta.env.MODE,
     release: `task-manager@${__APP_VERSION__}`,
+    // No default integrations: among them httpContextIntegration reads the user agent
+    // and referrer, cultureContextIntegration the locale and time zone, and
+    // browserSessionIntegration sends sessions with the user agent. Only the list below
+    // runs; none of it reads navigator, screen or device details.
     defaultIntegrations: false,
+    // No "dropped events" reports: only error events leave the browser.
+    sendClientReports: false,
     integrations: [
       globalHandlersIntegration(), // uncaught errors and unhandled rejections
       linkedErrorsIntegration(),
@@ -60,12 +70,18 @@ export function startSentry(dsn: string): void {
       delete event.user;
       // Non-Error throws (e.g. a task object) are serialized here; never send them.
       delete event.extra;
+      delete event.server_name;
+      delete event.modules;
+      // No device, OS, browser, culture or app details; only the trace ids.
+      const trace = event.contexts?.trace;
+      event.contexts = trace ? { trace } : {};
       // Server error texts can quote an upstream (Anthropic) error body.
       const original = hint.originalException;
       if (original instanceof ApiError && event.exception?.values) {
         for (const v of event.exception.values) v.value = `ApiError ${original.status}`;
       }
-      if (event.request) event.request = { url: stripQuery(event.request.url) };
+      // The page path only: no headers (user agent, referrer), no query or fragment.
+      event.request = { url: `${location.origin}${location.pathname}` };
       return event;
     },
   });

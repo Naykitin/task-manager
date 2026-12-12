@@ -53,6 +53,69 @@ export interface Env {
    * (lib/flags.ts). Off in production until its legal review (register item 14).
    */
   TEAM_ACTIVITY?: string;
+  /**
+   * "1" turns on password reset, email verification (routes/email.ts) and the service
+   * emails with their preferences and hourly timer job (lib/notifications.ts). Off in
+   * production until an email provider is set up and reviewed; on in staging and tests.
+   */
+  EMAIL_FLOWS?: string;
+  /**
+   * "1" (with EMAIL_FLOWS) turns on the getting-started emails: a welcome after the
+   * address is confirmed and one follow-up with tips (lib/onboarding.ts). Off in
+   * production until their legal review (register item 29); on in staging.
+   */
+  ONBOARDING_EMAILS?: string;
+  /**
+   * Who sends the emails (lib/email.ts): "scaleway", "test" (tests only: an in-memory
+   * capture) or unset (sending is off: the routes answer the same, nothing is sent).
+   */
+  EMAIL_PROVIDER?: string;
+  /** Sender, e.g. "Naykit <no-reply@naykit.com>" (wrangler vars). */
+  EMAIL_FROM?: string;
+  /** Optional Reply-To, e.g. "support@naykit.com" (wrangler vars). */
+  EMAIL_REPLY_TO?: string;
+  /**
+   * Where the landing's contact form sends messages (routes/contact.ts). Unset or blank:
+   * "hello@naykit.com". Not a plain address (no name, one address): the form is off.
+   */
+  CONTACT_EMAIL?: string;
+  /** The provider's API key (wrangler secret). */
+  EMAIL_API_KEY?: string;
+  /** Scaleway project id (wrangler vars). */
+  EMAIL_PROJECT_ID?: string;
+  /**
+   * At most this many emails of each kind (reset, verify, service, security, notify, contact) per UTC day leave
+   * the Worker (lib/email.ts claimSendSlot); contact at most 100 whatever this says. Whole number; "0" stops all
+   * email. Unset or invalid: 250.
+   */
+  EMAIL_DAILY_LIMIT?: string;
+  /** Tests only (vitest.config.ts): "1" lets EMAIL_PROVIDER "test" keep emails in memory. */
+  EMAIL_TEST_CAPTURE?: string;
+  /**
+   * The app's own host, e.g. "app.naykit.com" (wrangler.jsonc vars). Set: pages on any
+   * other host (workers.dev) redirect there. Unset: every host serves the app. See hosts.ts.
+   */
+  APP_HOST?: string;
+  /**
+   * The public site's host, e.g. "naykit.com": the landing at "/" and /legal/*. Only
+   * used together with APP_HOST; set it when the landing and legal texts go public.
+   */
+  SITE_HOST?: string;
+  /**
+   * "Continue with Google" (routes/google.ts): the OAuth client id from Google Cloud
+   * Console (wrangler.jsonc vars, public). Off unless GOOGLE_CLIENT_SECRET is set too.
+   */
+  GOOGLE_CLIENT_ID?: string;
+  /** The OAuth client secret of GOOGLE_CLIENT_ID (wrangler secret). */
+  GOOGLE_CLIENT_SECRET?: string;
+  /** "1" keeps every host of this deployment out of search engines (staging). See hosts.ts. */
+  NOINDEX?: string;
+  /**
+   * Google Analytics 4 measurement id (G-...) for the landing on SITE_HOST only. The
+   * page loads Google's script only after the visitor accepts analytics cookies
+   * (public/landing/analytics.js); unset: no analytics and no banner.
+   */
+  GA_MEASUREMENT_ID?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

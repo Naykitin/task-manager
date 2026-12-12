@@ -1,19 +1,29 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { AccountMember, Client } from "../../shared/types.ts";
-import { api, type AppSettings, type DeletionSummary, type DeviceSession, type MemberInput, type SignOutResult } from "../api.ts";
+import {
+  api,
+  type AppSettings,
+  type DeletionSummary,
+  type DeviceSession,
+  type EmailPrefs,
+  type MemberInput,
+  type SignOutResult,
+} from "../api.ts";
 import { formatDateTime } from "../format.ts";
 import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
 import { ProBadge, ProGate } from "./ProGate.tsx";
 import { getTeamMode, setTeamMode, useFeatures, type TeamMode } from "../features.ts";
-import { PERMISSIONS_EVENT } from "../api.ts";
+import { ApiError, PERMISSIONS_EVENT } from "../api.ts";
 import { AVATARS, AVATAR_TONES, type AvatarKey, type AvatarTone } from "../../shared/avatars.ts";
 import { Avatar } from "../people.tsx";
 import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notify.ts";
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
 import { viewportInfo } from "../pwaViewport.ts";
+import { promptInstall, useInstall } from "../install.ts";
+import { useSiteLinks } from "../siteLinks.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { CsvImport } from "./CsvImport.tsx";
 import { Clients } from "./Clients.tsx";
@@ -21,29 +31,10 @@ import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
+import { GoogleButton } from "./AuthPage.tsx";
+import { GOOGLE_REAUTH, takeGoogleResult } from "../googleResult.ts";
 
-type Section =
-  | "account"
-  | "members"
-  | "time"
-  | "pomodoro"
-  | "notifications"
-  | "clients"
-  | "appearance"
-  | "data"
-  | "integrations";
-
-const SECTIONS: { id: Section; label: string }[] = [
-  { id: "account", label: "Account" },
-  { id: "members", label: "Members" },
-  { id: "time", label: "Time tracking" },
-  { id: "pomodoro", label: "Pomodoro" },
-  { id: "notifications", label: "Notifications" },
-  { id: "clients", label: "Clients" },
-  { id: "appearance", label: "Appearance" },
-  { id: "data", label: "Data" },
-  { id: "integrations", label: "Integrations" },
-];
+import { visibleSections, type Section } from "../settingsSections.ts";
 
 // The raccoon under the section list takes a pose that fits the section.
 const SECTION_POSE: Record<Section, RaccoonPose> = {
@@ -160,6 +151,116 @@ function ProfileForm() {
   );
 }
 
+type SignInMethodsState = Awaited<ReturnType<typeof api.signInMethods>> | "off" | null;
+
+/**
+ * Settings > Account > Sign-in methods: Google connected or not (worker/routes/google.ts).
+ * Shown only while Google sign-in is configured on the server.
+ */
+function SignInMethods({ methods, onChange }: { methods: SignInMethodsState; onChange: () => void }) {
+  // "Connect Google" comes back to /settings/account with a result in the address.
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(() => {
+    const r = takeGoogleResult();
+    if (!r) return null;
+    return r.kind === "linked" ? { ok: true, text: "Google is connected." } : { ok: false, text: r.message };
+  });
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // Connecting asks for the password first: a stolen session must not add a way in.
+  const [connecting, setConnecting] = useState(false);
+  const [password, setPassword] = useState("");
+  if (!methods || methods === "off") return null;
+
+  async function connect(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const { url } = await api.linkGoogle(methods && methods !== "off" && methods.has_password ? password : null);
+      location.assign(url); // Google, then back to /settings/account
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    setConfirm(false);
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.disconnectGoogle();
+      setMsg({ ok: true, text: "Google is disconnected. Sign in with your email and password from now on." });
+      onChange();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="settings-form">
+      <h4>Sign-in methods</h4>
+      <p className="muted">Password: {methods.has_password ? "set" : "not set"}</p>
+      {methods.google ? (
+        <>
+          <p className="muted">
+            Google: connected as <strong>{methods.google.email ?? "a Google account"}</strong>
+          </p>
+          {!methods.has_password && (
+            <p className="muted small">
+              To disconnect Google, first set a password with &ldquo;Forgot password?&rdquo; on the sign-in page, or you
+              could not sign in any more.
+            </p>
+          )}
+          <div className="settings-actions">
+            <button type="button" className="btn" disabled={busy || !methods.has_password} onClick={() => setConfirm(true)}>
+              Disconnect Google
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted">Google: not connected. Connect it to sign in with your Google account instead of the password.</p>
+          {!connecting ? (
+            <div className="settings-actions">
+              <button type="button" className="btn" onClick={() => setConnecting(true)}>
+                Connect Google…
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={connect} className="settings-form">
+              <label className="field">
+                <span>Your password</span>
+                <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </label>
+              <div className="settings-actions">
+                <button type="submit" className="btn-google inline" disabled={busy || !password}>
+                  <img src="/icons/google-g.svg" alt="" width="18" height="18" />
+                  <span>{busy ? "Opening Google…" : "Continue with Google"}</span>
+                </button>
+                <button type="button" className="btn" onClick={() => setConnecting(false)} disabled={busy}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+      {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}
+      {confirm && (
+        <ConfirmModal
+          title="Disconnect Google"
+          message="You will sign in with your email and password only. Continue?"
+          onCancel={() => setConfirm(false)}
+          onConfirm={disconnect}
+        />
+      )}
+    </div>
+  );
+}
+
 function AccountSection() {
   const { user } = useAuth();
   const [current, setCurrent] = useState("");
@@ -170,10 +271,20 @@ function AccountSection() {
   const [confirmOut, setConfirmOut] = useState(false);
   // Someone who learned the password may have created an API key: revoke keys too by default.
   const [revokeKeys, setRevokeKeys] = useState(true);
+  // Password and Google status; "off" while Google sign-in is not configured (404).
+  const [methods, setMethods] = useState<SignInMethodsState>(null);
+  const loadMethods = useCallback(() => {
+    api
+      .signInMethods()
+      .then(setMethods)
+      .catch(() => setMethods("off"));
+  }, []);
+  useEffect(loadMethods, [loadMethods]);
   const revokedNote = (r: SignOutResult) =>
     [
       r.revoked.oauth_tokens > 0 ? "connected AI apps will ask you to sign in again" : "",
       r.revoked.api_keys > 0 ? "your API keys were revoked" : "",
+      (r.revoked.google ?? 0) > 0 ? "Google sign-in was disconnected" : "",
     ]
       .filter(Boolean)
       .join("; ");
@@ -238,27 +349,39 @@ function AccountSection() {
 
       <ProfileForm />
 
-      <form onSubmit={changePassword} className="settings-form">
-        <h4>Change password</h4>
-        <label className="field">
-          <span>Current password</span>
-          <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>New password (min. 8 characters)</span>
-          <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Repeat new password</span>
-          <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-        </label>
-        {keysCheckbox}
-        <button className="btn primary" disabled={busy || !current || next.length < 8}>
-          {busy ? "Saving…" : "Change password"}
-        </button>
-      </form>
+      <SignInMethods methods={methods} onChange={loadMethods} />
 
-      <div className="settings-form">
+      {methods && methods !== "off" && !methods.has_password ? (
+        <div className="settings-form">
+          <h4>Password</h4>
+          <p className="muted">
+            This login signs in with Google and has no password. To add one, log out and use &ldquo;Forgot password?&rdquo; on
+            the sign-in page.
+          </p>
+        </div>
+      ) : (
+        <form onSubmit={changePassword} className="settings-form">
+          <h4>Change password</h4>
+          <label className="field">
+            <span>Current password</span>
+            <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>New password (min. 8 characters)</span>
+            <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Repeat new password</span>
+            <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+          </label>
+          {keysCheckbox}
+          <button className="btn primary" disabled={busy || !current || next.length < 8}>
+            {busy ? "Saving…" : "Change password"}
+          </button>
+        </form>
+      )}
+
+      <div className="settings-form settings-wide">
         <h4>Devices</h4>
         <DeviceList />
         <p className="muted">
@@ -299,11 +422,23 @@ function YourDataSection() {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A login without a password (Continue with Google) confirms by signing in again.
+  const [noPassword, setNoPassword] = useState(false);
+  const [reauth, setReauth] = useState(false);
 
   useEffect(() => {
     if (!open || summary) return;
     api.deletionSummary().then(setSummary).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+    api
+      .signInMethods()
+      .then((m) => setNoPassword(!m.has_password))
+      .catch(() => setNoPassword(false)); // Google sign-in off: every login has a password
   }, [open, summary]);
+
+  async function signInAgain() {
+    await logout();
+    location.assign(GOOGLE_REAUTH);
+  }
 
   function close() {
     setOpen(false);
@@ -317,9 +452,10 @@ function YourDataSection() {
     setBusy(true);
     setError(null);
     try {
-      await api.deleteAccount(password);
+      await api.deleteAccount(noPassword ? null : password);
       await logout(); // the server already cleared the session; this resets the app
     } catch (err) {
+      setReauth(err instanceof ApiError && (err.data as { code?: string } | null)?.code === "reauth_required");
       setError(err instanceof Error ? err.message : "Failed");
       setBusy(false);
     }
@@ -363,10 +499,14 @@ function YourDataSection() {
               <p>{plural(summary.time_entries, "time entry", "time entries")} you tracked will be kept for the owner.</p>
             )}
             <p className="muted">Download your data first if you want to keep a copy.</p>
-            <label className="field">
-              <span>Your password</span>
-              <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            </label>
+            {noPassword ? (
+              <p className="muted">You sign in with Google: if you signed in more than 10 minutes ago, you will be asked to sign in again.</p>
+            ) : (
+              <label className="field">
+                <span>Your password</span>
+                <PasswordInput autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+              </label>
+            )}
             <label className="field">
               <span>
                 Type <strong>DELETE</strong> to confirm
@@ -374,7 +514,7 @@ function YourDataSection() {
               <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
             </label>
             <div className="settings-actions">
-              <button className="btn danger" disabled={busy || !password || typed !== "DELETE"}>
+              <button className="btn danger" disabled={busy || (!noPassword && !password) || typed !== "DELETE"}>
                 {busy ? "Deleting…" : isOwner ? "Delete account forever" : "Delete my login forever"}
               </button>
               <button type="button" className="btn" onClick={close} disabled={busy}>
@@ -384,6 +524,11 @@ function YourDataSection() {
           </form>
         )}
         {error && <div className="auth-error">{error}</div>}
+        {reauth && (
+          <div className="settings-actions">
+            <GoogleButton href={GOOGLE_REAUTH} label="Sign out and sign in with Google again" inline onClick={signInAgain} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -974,6 +1119,7 @@ function NotificationsSection() {
     setNotifyPrefs(next);
   };
   return (
+    <>
     <div className="settings-card">
       <h3>Notifications</h3>
       <p className="muted">
@@ -1093,6 +1239,127 @@ function NotificationsSection() {
         Push to a closed app and email summaries are not here yet.
       </p>
     </div>
+    <EmailPrefsCard />
+    </>
+  );
+}
+
+/**
+ * Settings > Notifications > Email: the switchable emails, kept on the server for this
+ * login (worker/routes/emailPrefs.ts). Shown only while the server sends email.
+ */
+function EmailPrefsCard() {
+  const { canTrack } = usePerms();
+  // Getting-started emails go to account owners only (worker/lib/onboarding.ts).
+  const isOwner = useAuth().user?.role === "owner";
+  const [enabled, setEnabled] = useState(false);
+  const [prefs, setPrefsState] = useState<EmailPrefs | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .authConfig()
+      .then((c) => {
+        if (!live || c.email_flows !== true) return;
+        setEnabled(true);
+        return api.getEmailPrefs().then((r) => live && setPrefsState(r.prefs));
+      })
+      .catch((e) => live && setError(e instanceof Error ? e.message : "Failed"));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function save(patch: Partial<EmailPrefs>) {
+    if (!prefs) return;
+    const before = prefs;
+    setPrefsState({ ...prefs, ...patch });
+    setSaving(true);
+    setError(null);
+    try {
+      const r = await api.updateEmailPrefs(patch);
+      setPrefsState(r.prefs);
+    } catch (e) {
+      setPrefsState(before);
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!enabled) return null;
+  return (
+    <div className="settings-card">
+      <h3>Email</h3>
+      <p className="muted">
+        Sent to your email address, whichever device you use. Each of these emails has a link to turn it off.
+      </p>
+      {!prefs ? (
+        error ? <div className="auth-error">{error}</div> : <div className="spinner" />
+      ) : (
+        <>
+          <label className="notify-row">
+            <input
+              type="checkbox"
+              checked={prefs.security_alerts}
+              disabled={saving}
+              onChange={(e) => void save({ security_alerts: e.target.checked })}
+            />
+            <span>
+              <strong>Security alerts</strong>
+              <small>A sign-in from a new device, a new AI app connected, a new API key</small>
+            </span>
+          </label>
+          {canTrack && (
+            <label className="notify-row">
+              <input
+                type="checkbox"
+                checked={prefs.timer_running}
+                disabled={saving}
+                onChange={(e) => void save({ timer_running: e.target.checked })}
+              />
+              <span>
+                <strong>Timer still running</strong>
+                <small>Once per timer, when it has been running for</small>
+              </span>
+              <select
+                aria-label="Email when a timer has been running for"
+                value={prefs.timer_hours}
+                disabled={!prefs.timer_running || saving}
+                onChange={(e) => void save({ timer_hours: Number(e.target.value) })}
+              >
+                {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((h) => (
+                  <option key={h} value={h}>
+                    {h} h
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {isOwner && (
+            <label className="notify-row">
+              <input
+                type="checkbox"
+                checked={prefs.onboarding_tips}
+                disabled={saving}
+                onChange={(e) => void save({ onboarding_tips: e.target.checked })}
+              />
+              <span>
+                <strong>Getting started</strong>
+                <small>A welcome when you confirm your email, and one email with tips a few days later</small>
+              </span>
+            </label>
+          )}
+          {error && <div className="auth-error">{error}</div>}
+        </>
+      )}
+      <p className="muted small">
+        Emails about your password, your account or login being deleted, and being added to, changed in or removed
+        from an account are always sent.
+      </p>
+    </div>
   );
 }
 
@@ -1161,10 +1428,40 @@ function AppearanceSection() {
           </p>
         </div>
       )}
+      <InstallApp />
       <details className="display-info">
         <summary className="muted">Display info</summary>
         <DisplayInfo />
       </details>
+    </div>
+  );
+}
+
+/** Install as an app: the browser's dialog where it offers one, the Safari steps on iPhone/iPad. */
+function InstallApp() {
+  const { canPrompt, iosHint, installed } = useInstall();
+  return (
+    <div className="settings-form">
+      <h4>App</h4>
+      {installed ? (
+        <p className="muted small">Naykit is installed on this device and runs in its own window.</p>
+      ) : canPrompt ? (
+        <>
+          <p className="muted small">Install Naykit to open it from your dock or home screen, in its own window.</p>
+          <button type="button" className="btn" onClick={() => void promptInstall()}>
+            Install app
+          </button>
+        </>
+      ) : iosHint ? (
+        <p className="muted small">
+          To install Naykit, tap <strong>Share</strong> in Safari, then <strong>Add to Home Screen</strong>.
+        </p>
+      ) : (
+        <p className="muted small">
+          This browser does not offer to install Naykit from the page. In Chrome or Edge, use the install icon in
+          the address bar.
+        </p>
+      )}
     </div>
   );
 }
@@ -1215,18 +1512,13 @@ function DataSection() {
 // AGPL-3.0 section 13: users of the hosted service get a link to the source.
 const SOURCE_URL = "https://github.com/Naykitin/task-manager";
 
-export function Settings() {
+/** The open section is kept by the app, so the account menu can open Settings at one. */
+export function Settings({ section, onSection }: { section: Section; onSection: (s: Section) => void }) {
   const { user } = useAuth();
   const perms = usePerms();
   const features = useFeatures();
-  const [section, setSection] = useState<Section>("account");
-  // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
-  const sections = SECTIONS.filter((s) => {
-    if (s.id === "members") return features.membersTab;
-    // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
-    if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
-    return true;
-  });
+  const setSection = onSection;
+  const sections = visibleSections(user, features);
   // The role may change while Settings is open: fall back to a section that still exists.
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
   return (
@@ -1276,9 +1568,38 @@ export function Settings() {
           <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
             Source code
           </a>
+          <SiteFooterLinks />
         </p>
       </div>
     </div>
+  );
+}
+
+/** About / Terms / Privacy / Support after the source link, once the public site is served. */
+function SiteFooterLinks() {
+  const links = useSiteLinks();
+  if (!links) return null;
+  return (
+    <>
+      {" · "}
+      <a href={links.about} target="_blank" rel="noopener">
+        About Naykit
+      </a>
+      {" · "}
+      <a href={links.terms} target="_blank" rel="noopener">
+        Terms
+      </a>
+      {" · "}
+      <a href={links.privacy} target="_blank" rel="noopener">
+        Privacy
+      </a>
+      {links.support && (
+        <>
+          {" · "}
+          <a href={links.support}>Support</a>
+        </>
+      )}
+    </>
   );
 }
 

@@ -35,11 +35,16 @@ const KNOWN_TABLES = [
   "columns",
   "d1_migrations",
   "deleted_accounts",
+  "email_prefs",
+  "email_recipient_counts",
+  "email_send_counts",
+  "email_tokens",
   "mcp_audit_log",
   "oauth_clients",
   "oauth_codes",
   "oauth_tokens",
   "plan_grants",
+  "login_devices",
   "pomodoro_done",
   "pomodoro_sessions",
   "sessions",
@@ -48,15 +53,26 @@ const KNOWN_TABLES = [
   "tasks",
   "terms_acceptances",
   "time_entries",
+  "user_identities",
   "user_settings",
   "users",
   "viewer_clients",
   "voice_notes",
 ];
 
-/** Not user data: app-level registrations (e.g. "Claude"), the deletion log and
- * the operator log (ids only). */
-const NOT_ACCOUNT_DATA = new Set(["admin_audit", "deleted_accounts", "oauth_clients", "d1_migrations"]);
+/** Not user data: app-level registrations (e.g. "Claude"), the deletion log, the
+ * operator log (ids only), the global email count per day (no ids at all) and the
+ * short-lived per-address email cap. */
+const NOT_ACCOUNT_DATA = new Set([
+  "admin_audit",
+  "deleted_accounts",
+  "email_send_counts",
+  // Per-address email cap: an address hash, no login id, pruned after two days; it must
+  // outlive a deletion, or deleting and re-creating a login would reset it.
+  "email_recipient_counts",
+  "oauth_clients",
+  "d1_migrations",
+]);
 
 async function tables(): Promise<string[]> {
   const { results } = await env.DB.prepare(
@@ -133,6 +149,32 @@ async function enrich(A: AccountData, member: Session, viewer: Session): Promise
     ).bind(crypto.randomUUID(), clientId, viewer.id),
   ]);
 
+  // Reset links for the member and the viewer (the owner has a verify link from sign-up).
+  for (const who of [member, viewer]) {
+    await env.DB.prepare(
+      "INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES (?, ?, 'reset', '2099-01-01T00:00:00.000Z')",
+    )
+      .bind(crypto.randomUUID(), who.id)
+      .run();
+  }
+
+  // Email switches and known sign-in devices for every login.
+  for (const who of [A.owner, member, viewer]) {
+    await ok("/api/account/email-prefs", { method: "PATCH", as: who, body: { timer_hours: 5 } });
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT OR IGNORE INTO login_devices (user_id, device_hash, first_seen_at, last_seen_at) VALUES (?, 'test-device', '2026-11-06T09:00:00.000Z', '2026-11-06T09:00:00.000Z')",
+      ).bind(who.id),
+    ]);
+  }
+
+  // A Google sign-in for every login (routes/google.ts).
+  for (const who of [A.owner, member, viewer]) {
+    await env.DB.prepare("INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
+      .bind(`sub-${who.id}`, who.id, who.email)
+      .run();
+  }
+
   // Personal settings for the member, a money switch for the owner.
   await ok("/api/settings", { method: "PATCH", as: member, body: { auto_stop_hours: 8 } });
   await ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_money: true } });
@@ -178,6 +220,9 @@ describe("schema guard", () => {
     // Content belongs to the account; these tables hold rows of the login itself.
     const perLogin = [
       "api_keys",
+      "email_prefs",
+      "email_tokens",
+      "login_devices",
       "mcp_audit_log",
       "oauth_codes",
       "oauth_tokens",
@@ -185,6 +230,7 @@ describe("schema guard", () => {
       "pomodoro_sessions",
       "terms_acceptances",
       "time_entries",
+      "user_identities",
       "user_settings",
       "users",
       "viewer_clients",

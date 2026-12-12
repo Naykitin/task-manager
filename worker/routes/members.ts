@@ -4,11 +4,19 @@ import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
 import { requirePlan } from "../plan.ts";
-import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
+import { requireVerifiedOwner } from "../verification.ts";
+import {
+  inBackground,
+  memberLoginInfo,
+  notifyMemberAdded,
+  notifyMemberLoginGone,
+  notifyMemberRoleChanged,
+} from "../lib/notifications.ts";
 
 // Account members: extra logins that work inside the owner's account, as a
 // member (works on the boards they may see) or a viewer (read-only). Either can
@@ -117,9 +125,11 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
  * role defaults to "member". A viewer gets viewer_scope "all" or "selected"
  * (default "selected", which with no client_ids sees nothing).
  */
-export async function createMember(req: Request, who: Identity, env: Env): Promise<Response> {
+export async function createMember(req: Request, who: Identity, env: Env, ctx?: ExecutionContext): Promise<Response> {
   requireCan(who, "account:manage");
   requirePlan(who, "members");
+  // A squatted address (someone else's email) cannot build a team (verification.ts).
+  requireVerifiedOwner(env, who, "adding people");
   const body = await readJson<{
     email?: string;
     password?: string;
@@ -128,7 +138,7 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     client_ids?: unknown;
   }>(req);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
-  const password = requireString(body.password, "password", { min: 8, max: 200 });
+  const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
   if (!EMAIL_RE.test(email)) throw new HttpError(400, "Please enter a valid email address");
   const role = body.role === undefined ? "member" : parseRole(body.role);
   // A viewer defaults to "selected" (nothing until clients are listed), a member to "all".
@@ -163,6 +173,8 @@ export async function createMember(req: Request, who: Identity, env: Env): Promi
     throw e;
   }
 
+  // The new login hears who added them and where to sign in (never the password).
+  await inBackground(ctx, () => notifyMemberAdded(env, id, who.accountId, role, req));
   const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });
 }
@@ -179,6 +191,7 @@ export async function updateMember(
   memberId: string,
   who: Identity,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   requireCan(who, "account:manage");
   const body = await readJson<{ role?: unknown; viewer_scope?: unknown; client_ids?: unknown }>(
@@ -232,6 +245,9 @@ export async function updateMember(
   // Their live socket was opened with the old access: it reconnects and is checked again.
   await closeActorSockets(env, who.accountId, memberId);
 
+  if (role !== current.role) {
+    await inBackground(ctx, () => notifyMemberRoleChanged(env, memberId, who.accountId, current.role, role, req));
+  }
   const [member] = await loadMembers(env, who.accountId, memberId);
   return json({ member });
 }
@@ -245,9 +261,11 @@ export async function updateMember(
  * next request because requireAuth no longer finds the user.
  */
 export async function deleteMember(
+  req: Request,
   memberId: string,
   who: Identity,
   env: Env,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   requireCan(who, "account:manage");
   // Only members of THIS account; the owner's own id never matches.
@@ -256,7 +274,10 @@ export async function deleteMember(
     .first<{ id: string }>();
   if (!member) throw new HttpError(404, "Member not found");
 
+  // Read before the login goes: the address to tell, and whose account it was.
+  const info = await memberLoginInfo(env, memberId, who.accountId);
   await removeMemberLogin(env, memberId, who.accountId);
+  if (info) await inBackground(ctx, () => notifyMemberLoginGone(env, info, "removed", req));
   return json({ ok: true });
 }
 
@@ -308,6 +329,10 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM user_identities WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM login_devices WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM user_settings WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(memberId),
     purgeOldDeletedIds(env, now),

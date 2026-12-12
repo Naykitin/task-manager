@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import type { Plugin } from "vite";
@@ -72,7 +72,7 @@ const { version } = JSON.parse(readFileSync(new URL("./package.json", import.met
   version: string;
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [legalPages(), minifyLanding(), sharePage(), react(), cloudflare()],
   // Two pages: the app, and the public client page (no sign-in, its own small bundle).
   // Client environment only: the Worker build has its own entry.
@@ -88,6 +88,13 @@ export default defineConfig({
       },
     },
   },
-  // App version for error reports (Sentry release), in the client and the Worker.
-  define: { __APP_VERSION__: JSON.stringify(version) },
-});
+  define: {
+    // App version for error reports (Sentry release), in the client and the Worker.
+    __APP_VERSION__: JSON.stringify(version),
+    // The browser DSN the client is built with, for the Worker's error tunnel
+    // (worker/routes/monitoring.ts): it accepts reports for this DSN only. Empty: off.
+    __BROWSER_SENTRY_DSN__: JSON.stringify(
+      loadEnv(mode, fileURLToPath(new URL(".", import.meta.url)), "VITE_").VITE_SENTRY_DSN ?? "",
+    ),
+  },
+}));

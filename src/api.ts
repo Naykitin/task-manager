@@ -144,9 +144,20 @@ export interface DeviceSession {
   current: boolean;
 }
 
+/** Switchable emails of the signed-in login (GET/PATCH /api/account/email-prefs). */
+export interface EmailPrefs {
+  security_alerts: boolean;
+  timer_running: boolean;
+  /** 1-12 */
+  timer_hours: number;
+  /** The welcome and one follow-up with tips (owners only receive them). */
+  onboarding_tips: boolean;
+}
+
 export interface SignOutResult {
   ok: true;
-  revoked: { oauth_tokens: number; api_keys: number };
+  /** google: "Continue with Google" links removed (with "also revoke"). */
+  revoked: { oauth_tokens: number; api_keys: number; google?: number };
 }
 
 /** What "Delete account" removes: the whole account (owner) or one login. */
@@ -192,29 +203,69 @@ async function request<T>(
 export const api = {
   // ---- Auth ----
   /** terms_version: the version the person ticked (null while consent is off). */
-  register: (email: string, password: string, terms_version: string | null, turnstile_token: string | null) =>
+  register: (
+    email: string,
+    password: string,
+    terms_version: string | null,
+    turnstile_token: string | null,
+    /** Ticked "send me getting-started tips" (opt-in, off unless ticked). */
+    tips = false,
+    /** Ticked "Keep me signed in" (a 30-day cookie; otherwise it ends with the browser). */
+    remember = false,
+  ) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify({
         email,
         password,
+        ...(tips ? { tips: true } : {}),
+        ...(remember ? { remember: true } : {}),
         ...(terms_version ? { terms_version } : {}),
         ...(turnstile_token ? { turnstile_token } : {}),
       }),
     }),
   /** What the sign-in forms need; each null when that feature is off. */
   authConfig: () =>
-    request<{ terms_version: string | null; turnstile_site_key: string | null }>("/api/auth/config"),
+    request<{
+      terms_version: string | null;
+      turnstile_site_key: string | null;
+      email_flows?: boolean;
+      site_url?: string | null;
+      support_email?: string | null;
+      /** "Continue with Google" is configured on the server. */
+      google_enabled?: boolean;
+    }>("/api/auth/config"),
+  /** Always the same answer, whether or not the address has an account. */
+  requestPasswordReset: (email: string, turnstile_token: string | null) =>
+    request<{ ok: true; message: string }>("/api/auth/password-reset/request", {
+      method: "POST",
+      body: JSON.stringify({ email, ...(turnstile_token ? { turnstile_token } : {}) }),
+    }),
+  confirmPasswordReset: (token: string, password: string) =>
+    request<{ ok: true }>("/api/auth/password-reset/confirm", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    }),
+  verifyEmail: (token: string) =>
+    request<{ ok: true }>("/api/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+  resendVerification: () =>
+    request<{ ok: true; email_verified: boolean }>("/api/account/verify-email/resend", { method: "POST", body: "{}" }),
   finishOnboarding: () => request<{ user: User }>("/api/account/onboarding", { method: "POST", body: "{}" }),
   acceptTerms: (version: string) =>
     request<{ user: User }>("/api/account/terms", {
       method: "POST",
       body: JSON.stringify({ version }),
     }),
-  login: (email: string, password: string, turnstile_token: string | null) =>
+  /** remember: "Keep me signed in" (a 30-day cookie; otherwise it ends with the browser). */
+  login: (email: string, password: string, turnstile_token: string | null, remember = false) =>
     request<{ user: User }>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password, ...(turnstile_token ? { turnstile_token } : {}) }),
+      body: JSON.stringify({
+        email,
+        password,
+        ...(remember ? { remember: true } : {}),
+        ...(turnstile_token ? { turnstile_token } : {}),
+      }),
     }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: User }>("/api/auth/me"),
@@ -432,6 +483,27 @@ export const api = {
       body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
   listSessions: () => request<{ sessions: DeviceSession[] }>("/api/account/sessions"),
+  /** The signed-in login's password and Google status (404 while Google sign-in is off). */
+  signInMethods: () =>
+    request<{ has_password: boolean; google: { email: string | null; created_at: string } | null }>(
+      "/api/account/sign-in-methods",
+    ),
+  /** Re-authenticates (password; none for a login without one) and answers the Google URL to open. */
+  linkGoogle: (password: string | null) =>
+    request<{ url: string }>("/api/account/sign-in-methods/google/link", {
+      method: "POST",
+      body: JSON.stringify(password ? { password } : {}),
+    }),
+  disconnectGoogle: () => request<{ ok: true }>("/api/account/sign-in-methods/google", { method: "DELETE" }),
+  getEmailPrefs: () => request<{ prefs: EmailPrefs }>("/api/account/email-prefs"),
+  updateEmailPrefs: (patch: Partial<EmailPrefs>) =>
+    request<{ prefs: EmailPrefs }>("/api/account/email-prefs", { method: "PATCH", body: JSON.stringify(patch) }),
+  /** One-click unsubscribe from a link in an email (no sign-in). */
+  unsubscribe: (token: string) =>
+    request<{ ok: true; type: keyof Omit<EmailPrefs, "timer_hours"> }>("/api/email/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
   revokeSession: (id: string) => request<{ ok: true }>(`/api/account/sessions/${id}`, { method: "DELETE" }),
   signOutEverywhere: (revoke_api_keys: boolean) =>
     request<SignOutResult>("/api/account/sign-out-everywhere", {
@@ -442,10 +514,11 @@ export const api = {
   // ---- Your data: export and deletion ----
   accountExportUrl: "/api/account/export",
   deletionSummary: () => request<DeletionSummary>("/api/account/deletion-summary"),
-  deleteAccount: (password: string) =>
+  /** `password` null for a login without one (it must have signed in within minutes). */
+  deleteAccount: (password: string | null) =>
     request<{ ok: true }>("/api/account/delete", {
       method: "POST",
-      body: JSON.stringify({ password, confirm: "DELETE" }),
+      body: JSON.stringify(password === null ? { confirm: "DELETE" } : { password, confirm: "DELETE" }),
     }),
 
   // ---- Account members (owner only) ----

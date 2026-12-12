@@ -4,19 +4,67 @@ import { api, ApiError } from "../api.ts";
 import { PRIVACY_URL, TERMS_URL } from "../legal.ts";
 import { PasswordInput } from "./PasswordInput.tsx";
 import { TurnstileWidget } from "./TurnstileWidget.tsx";
+import { googleStartUrl, takeGoogleResult } from "../googleResult.ts";
+
+/**
+ * Google's sign-in button: a plain link, the Worker redirects to Google (no script).
+ * `onClick` replaces the navigation (it must navigate itself, e.g. after signing out).
+ */
+export function GoogleButton({
+  href,
+  label,
+  inline,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  inline?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <a
+      className={inline ? "btn-google inline" : "btn-google"}
+      href={href}
+      onClick={
+        onClick
+          ? (e) => {
+              e.preventDefault();
+              onClick();
+            }
+          : undefined
+      }
+    >
+      <img src="/icons/google-g.svg" alt="" width="18" height="18" />
+      <span>{label}</span>
+    </a>
+  );
+}
 
 export function AuthPage() {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+  // "Forgot password?" exists only while the server has email flows on.
+  const [emailFlows, setEmailFlows] = useState(false);
+  const [google, setGoogle] = useState(false);
+  const [sent, setSent] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // A failed "Continue with Google" comes back here with a code in the address.
+  const [error, setError] = useState<string | null>(() => {
+    const r = takeGoogleResult();
+    return r?.kind === "error" ? r.message : null;
+  });
   const [busy, setBusy] = useState(false);
   // From the server: the Terms version to accept and the Turnstile site key
   // (null when that feature is off).
   const [termsVersion, setTermsVersion] = useState<string | null>(null);
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
+  // Getting-started emails: opt-in, unticked by default (legal register row 30).
+  const [tips, setTips] = useState(false);
+  // "Keep me signed in": unticked by default, so the login cookie ends with the browser
+  // (legal self-check, AEPD cookie guide); ticked, it lasts 30 days. Also for Google.
+  const [remember, setRemember] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   // Bumped after every attempt: a Turnstile token works only once.
   const [resetKey, setResetKey] = useState(0);
@@ -29,6 +77,8 @@ export function AuthPage() {
         if (!live) return;
         setTermsVersion(c.terms_version);
         setSiteKey(c.turnstile_site_key);
+        setEmailFlows(c.email_flows === true);
+        setGoogle(c.google_enabled === true);
       })
       .catch(() => {
         /* the server still checks; a missing value shows its error on submit */
@@ -43,10 +93,14 @@ export function AuthPage() {
     setError(null);
     setBusy(true);
     try {
-      if (mode === "login") {
-        await login(email, password, token);
+      if (mode === "forgot") {
+        const r = await api.requestPasswordReset(email, token);
+        setResetKey((k) => k + 1);
+        setSent(r.message);
+      } else if (mode === "login") {
+        await login(email, password, token, remember);
       } else {
-        await register(email, password, termsVersion && accepted ? termsVersion : null, token);
+        await register(email, password, termsVersion && accepted ? termsVersion : null, token, tips, remember);
       }
     } catch (err) {
       setResetKey((k) => k + 1);
@@ -65,13 +119,30 @@ export function AuthPage() {
           <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
         </div>
         <h1 className="auth-title">
-          {mode === "login" ? "Welcome back" : "Create your account"}
+          {mode === "login" ? "Welcome back" : mode === "forgot" ? "Reset your password" : "Create your account"}
         </h1>
         <p className="auth-sub">
           {mode === "login"
             ? "Log in to your private board."
-            : "Sign up with your email and a password."}
+            : mode === "forgot"
+              ? "Enter your email and we will send you a link to choose a new password."
+              : "Sign up with your email and a password."}
         </p>
+
+        {/* Above the Google button: it applies to both ways of signing in. */}
+        {mode !== "forgot" && (
+          <label className="auth-consent">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <span>Keep me signed in (30 days; unticked, you are signed out when the browser closes)</span>
+          </label>
+        )}
+
+        {google && mode !== "forgot" && (
+          <>
+            <GoogleButton href={googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
+            <div className="auth-or">or with email</div>
+          </>
+        )}
 
         <label className="field">
           <span>Email</span>
@@ -84,16 +155,34 @@ export function AuthPage() {
           />
         </label>
 
-        <label className="field">
-          <span>Password</span>
-          <PasswordInput
-            value={password}
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            required
-            minLength={8}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
+        {mode !== "forgot" && (
+          <label className="field">
+            <span>Password</span>
+            <PasswordInput
+              value={password}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              required
+              minLength={8}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+        )}
+
+        {mode === "login" && emailFlows && (
+          <div className="auth-forgot">
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMode("forgot");
+                setError(null);
+                setSent(null);
+              }}
+            >
+              Forgot password?
+            </button>
+          </div>
+        )}
 
         {mode === "register" && termsVersion && (
           <label className="auth-consent">
@@ -104,11 +193,11 @@ export function AuthPage() {
               onChange={(e) => setAccepted(e.target.checked)}
             />
             <span>
-              I accept the{" "}
+              I am 18 or older, I accept the{" "}
               <a href={TERMS_URL} target="_blank" rel="noopener noreferrer">
                 Terms of Service
               </a>{" "}
-              and the{" "}
+              and I have read the{" "}
               <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
                 Privacy Policy
               </a>
@@ -116,22 +205,48 @@ export function AuthPage() {
           </label>
         )}
 
+        {mode === "register" && (
+          <label className="auth-consent">
+            <input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />
+            <span>Email me two short getting-started tips (optional; turn off any time)</span>
+          </label>
+        )}
+
         {siteKey && (
-          <TurnstileWidget siteKey={siteKey} action={mode} resetKey={resetKey} onToken={setToken} />
+          <TurnstileWidget siteKey={siteKey} action={mode === "forgot" ? "reset" : mode} resetKey={resetKey} onToken={setToken} />
         )}
 
         {error && <div className="auth-error">{error}</div>}
+        {mode === "forgot" && sent && (
+          <div className="auth-info" role="status">
+            {sent}
+          </div>
+        )}
 
         <button className="btn primary block" type="submit" disabled={busy || (Boolean(siteKey) && !token)}>
           {busy
             ? "Please wait…"
             : mode === "login"
               ? "Log in"
-              : "Create account"}
+              : mode === "forgot"
+                ? "Send link"
+                : "Create account"}
         </button>
 
         <div className="auth-switch">
-          {mode === "login" ? (
+          {mode === "forgot" ? (
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setMode("login");
+                setError(null);
+                setSent(null);
+              }}
+            >
+              Back to log in
+            </button>
+          ) : mode === "login" ? (
             <>
               No account?{" "}
               <button

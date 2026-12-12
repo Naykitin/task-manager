@@ -29,7 +29,8 @@ node node_modules/vite/bin/vite.js preview   # production build + Worker, port 4
                    # node/workerd running and locking node_modules)
 npx wrangler d1 migrations apply task-manager-db-eu --local   # local DB schema
 npm run build:staging   # build for the staging Worker (Vite mode staging -> .env.staging)
-# Staging deploys/migrations (deploy:staging, db:staging:migrate) are run by the user.
+# Staging deploys/migrations (db:staging:migrate, deploy:staging): Claude may run them
+# (owner's standing permission, 2026-12-11) from develop, after tests pass.
 npm run db:local   # apply schema.sql to the local D1
 npm test           # Vitest inside workerd (@cloudflare/vitest-plugin), ~3 s
 npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator CLI (scripts/admin);
@@ -64,9 +65,17 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 
 ## Rules
 
-- **Deploys, migrations on the remote DB and anything touching production are
-  run by the user.** Give the exact command; do not run `wrangler deploy`,
-  `wrangler d1 ... --remote`, `wrangler secret`, `git push` yourself.
+- **Production deploys, production migrations and anything touching production
+  are run by the user.** Give the exact command; do not run `npm run deploy`,
+  `wrangler deploy` for production, `wrangler d1 ... task-manager-db-eu --remote`,
+  `wrangler secret` (any environment) or push `master`, release branches or tags
+  yourself.
+- **Pushing `develop` is allowed** (owner's standing permission, 2026-12-11): push
+  it after merging and green tests. Never force-push.
+- **Staging is the exception:** Claude may run `npm run db:staging:migrate` and
+  `npm run deploy:staging` itself, from `develop` (check the branch first), once
+  `npx tsc -b` and `npm test` pass, then verify staging (e.g. `curl` the health and
+  config endpoints) and report the version id. Staging secrets stay with the user.
 - **Never print raw user data** (emails, password hashes, tokens, task content)
   from DB dumps or queries. Report counts and aggregates only.
 - `private/` is local-only (excluded via `.git/info/exclude`; the repo is
@@ -147,6 +156,10 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   `time_entries` and `pomodoro_done` (migration `0029`). Never write them by hand;
   a dump must create triggers after the rows (`lib/backup.ts` does), or a restore
   counts time twice. `test/task-totals.test.ts` checks them against a live sum.
+- `boards.task_count` is kept the same way by triggers on `tasks` and `columns`
+  (migration `0034`); the task cap (`plan.ts` `ACCOUNT_TASK_COUNT`) sums it per
+  account. Never write it by hand; `lib/backup.ts` recomputes it on restore;
+  `test/board-task-counts.test.ts` checks it against a live count.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 

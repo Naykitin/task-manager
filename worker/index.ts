@@ -24,13 +24,22 @@ import { handleMcp } from "./mcp/server.ts";
 import { handleOAuth } from "./oauth.ts";
 import { notifyUser } from "./hub.ts";
 import { liveKinds } from "./lib/liveKinds.ts";
-import { isCrossSiteWrite, withSecurityHeaders } from "./security.ts";
-import { runBackup } from "./lib/backup.ts";
-import { pendingTerms } from "./lib/terms.ts";
+import { isCrossSiteWrite, isOneClickUnsubscribe, ONE_CLICK_UNSUBSCRIBE_PATH, withSecurityHeaders } from "./security.ts";
+import { routeByHost } from "./hosts.ts";
+import { accountHub } from "./lib/live.ts";
+import { termsPendingFor } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
 import * as share from "./routes/share.ts";
+import * as email from "./routes/email.ts";
+import { emailFlowsEnabled } from "./lib/flags.ts";
+import * as emailPrefs from "./routes/emailPrefs.ts";
+import * as contact from "./routes/contact.ts";
+import * as google from "./routes/google.ts";
+import { errorTunnel } from "./routes/monitoring.ts";
+import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
+import { requireWritable, restWriteOpen } from "./verification.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
 const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
@@ -42,21 +51,25 @@ export { UserHub } from "./hub.ts";
 const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
-    // Only /api/*, /mcp, /oauth/* and /.well-known/* reach the Worker
-    // (run_worker_first). Anything else is a static asset, whose headers come
-    // from public/_headers; delegate defensively just in case.
-    if (!isWorkerPath(url.pathname)) return env.ASSETS.fetch(req);
+    // Pages and small static files reach the Worker too (run_worker_first), only to
+    // pick the host that serves them (hosts.ts); their headers still come from
+    // public/_headers. Without APP_HOST they are served as before.
+    const api = isWorkerPath(url.pathname);
+    const byHost = await routeByHost(req, env, url, api);
+    if (byHost) return api ? withSecurityHeaders(byHost) : byHost;
+    if (!api) return env.ASSETS.fetch(req);
     return withSecurityHeaders(await handle(req, env, url, ctx));
   },
 
   /**
-   * Cron trigger (wrangler.jsonc "triggers"): daily D1 backup to R2. Awaited
-   * and not caught, so a failed backup shows as a failed cron run (and can
-   * alert) instead of a silent success.
+   * Cron triggers (wrangler.jsonc "triggers"), dispatched by their schedule string:
+   *   BACKUP_CRON  daily D1 backup to R2 (off until the bucket exists; see wrangler.jsonc)
+   *   NOTIFY_CRON  hourly service emails (timer still running), only while EMAIL_FLOWS is on
+   * Awaited and not caught, so a failure shows as a failed cron run (and can alert)
+   * instead of a silent success.
    */
-  async scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-    const r = await runBackup(env);
-    console.log(`backup ok: ${r.key}, ${r.tables} tables, ${r.rows} rows, ${r.deleted.length} expired removed`);
+  async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
+    await runScheduled(controller.cron, env);
   },
 } satisfies ExportedHandler<Env>;
 
@@ -120,6 +133,18 @@ async function route(
   const seg = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
   const [a, b, c, d] = seg;
 
+  // One-click unsubscribe (RFC 8058): mail providers post from another site with no
+  // cookie, so this one path and method is answered before the CSRF check. The token
+  // alone decides (routes/emailPrefs.ts); no session is read. Limited per token inside;
+  // per IP only loosely here (Gmail and Yahoo post from shared addresses).
+  if (isOneClickUnsubscribe(req, url)) {
+    if (!(await allow(env.MCP_LIMITER, `unsub:${clientIp(req)}`))) return tooManyRequests();
+    return emailPrefs.unsubscribeOneClick(req, url, env);
+  }
+  if (url.pathname === ONE_CLICK_UNSUBSCRIBE_PATH && (method === "GET" || method === "HEAD")) {
+    return emailPrefs.unsubscribePage(url);
+  }
+
   // CSRF: the session cookie is SameSite=Lax; also refuse any cross-site write,
   // including login/register (login CSRF).
   if (isCrossSiteWrite(req, url)) return error(403, "Cross-origin request blocked");
@@ -127,6 +152,24 @@ async function route(
   // ---- Health check for uptime monitors: no auth, no user data ----
   if (a === "health" && !b && (method === "GET" || method === "HEAD")) {
     return health(env);
+  }
+
+  // ---- Browser error reports, relayed to Sentry without the visitor's IP: no sign-in
+  // (errors happen before it), same-origin only (above), checks in routes/monitoring.ts. ----
+  if (a === "monitoring" && b === "errors" && !c) {
+    if (method !== "POST") return json({ error: "Method not allowed" }, { status: 405, headers: { allow: "POST" } });
+    return errorTunnel(req, env, ctx);
+  }
+
+  // ---- The landing's contact form: no sign-in, no cookie (routes/contact.ts). Also
+  // answered on SITE_HOST (hosts.ts SITE_API); 10 a minute per IP (AUTH_LIMITER). ----
+  if (a === "contact") {
+    if (b === "config" && !c && method === "GET") return contact.contactConfig(env);
+    if (!b && method === "POST") {
+      if (!(await allow(env.AUTH_LIMITER, `contact:${clientIp(req)}`))) return contact.contactTooManyRequests();
+      return contact.submitContact(req, env);
+    }
+    return json({ error: "Not found" }, { status: 404 });
   }
 
   // ---- Public client link: no sign-in, no cookie; the token is in the body ----
@@ -144,10 +187,33 @@ async function route(
     ) {
       return tooManyRequests();
     }
-    if (b === "register" && method === "POST") return authRoutes.register(req, env);
-    if (b === "login" && method === "POST") return authRoutes.login(req, env);
+    if (b === "register" && method === "POST") return authRoutes.register(req, env, ctx);
+    if (b === "login" && method === "POST") return authRoutes.login(req, env, ctx);
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
+    // "Continue with Google" (routes/google.ts): top-level GET navigations, no JSON. Off
+    // (no GOOGLE_CLIENT_ID/SECRET or no EMAIL_FLOWS): 404. The callback has the login
+    // limits inside. Connecting to a signed-in login is POST .../sign-in-methods/google/link.
+    if (b === "google" && (c === "start" || c === "callback") && !d && method === "GET") {
+      if (c === "start") {
+        if (!(await allow(env.AUTH_LIMITER, `google-start:${clientIp(req)}`))) return tooManyRequests();
+        return google.googleStart(req, env, url);
+      }
+      return google.googleCallback(req, env, url, ctx);
+    }
+    // Password reset and email verification (routes/email.ts): no sign-in, per-IP
+    // limits here, per-address limits inside. Off: answered like a route that does not exist.
+    const resetRoute = b === "password-reset" && (c === "request" || c === "confirm") && !d;
+    const verifyRoute = b === "verify-email" && !c;
+    if ((resetRoute || verifyRoute) && method === "POST") {
+      if (!emailFlowsEnabled(env)) return json({ error: "Not found" }, { status: 404 });
+      if (!(await allow(env.AUTH_LIMITER, `${resetRoute ? `pwreset-${c}` : "verify"}:${clientIp(req)}`))) {
+        return tooManyRequests();
+      }
+      if (c === "request") return email.requestPasswordReset(req, env, ctx);
+      if (c === "confirm") return email.confirmPasswordReset(req, env, ctx);
+      return email.verifyEmail(req, env, ctx);
+    }
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);
       return authRoutes.me(actorId, env);
@@ -161,9 +227,13 @@ async function route(
   // Until this login accepts the current Terms, only accepting, leaving with
   // its data (export, deletion) and live sync are open. The app shows the
   // Terms screen; this stops the API being used around it.
-  if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && (await pendingTerms(env, who.actorId))) {
+  if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && termsPendingFor(env, who)) {
     return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
   }
+
+  // An account whose owner has not confirmed their email in time is read-only for every
+  // login in it (verification.ts); the writes that let people confirm or leave stay open.
+  if (method !== "GET" && method !== "HEAD" && !restWriteOpen(method, seg)) requireWritable(env, who);
 
   // Writes per login: 120 a minute (the MCP limiter's budget, under its own key), so
   // one account cannot flood the shared database through the REST API.
@@ -186,10 +256,10 @@ async function route(
     // change of its access can close it.
     const headers = new Headers(req.headers);
     headers.set("x-actor-id", who.actorId);
-    return env.USER_HUB.getByName(who.accountId).fetch(new Request(req, { headers }));
+    return accountHub(env.USER_HUB, who.accountId).fetch(new Request(req, { headers }));
   }
 
-  const res = await authedRoute(req, env, url, who, [a, b, c, d]);
+  const res = await authedRoute(req, env, url, who, [a, b, c, d], ctx);
   // Any successful change tells the user's other devices to refresh (search is a read
   // sent as POST: it changes nothing, and it runs on every keystroke).
   if (method !== "GET" && method !== "HEAD" && !isSearch && res.ok) {
@@ -204,6 +274,7 @@ async function authedRoute(
   url: URL,
   who: Identity,
   [a, b, c, d]: (string | undefined)[],
+  ctx: ExecutionContext,
 ): Promise<Response> {
   const method = req.method;
   // Shared data (boards, tasks, clients, checklists, voice, backup) is keyed by
@@ -268,7 +339,7 @@ async function authedRoute(
   // ---- API keys (for the MCP endpoint; session-cookie only) ----
   if (a === "api-keys" && !b) {
     if (method === "GET") return apikeys.listApiKeys(actorId, env);
-    if (method === "POST") return apikeys.createApiKey(req, who, env);
+    if (method === "POST") return apikeys.createApiKey(req, who, env, ctx);
   }
   if (a === "api-keys" && b && !c && method === "DELETE") {
     return apikeys.revokeApiKey(b, actorId, env);
@@ -334,19 +405,19 @@ async function authedRoute(
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
     if (!(await allow(env.AUTH_LIMITER, `pwcheck:${actorId}`))) return tooManyRequests(); // shared with account delete: one budget of password guesses
-    return account.changePassword(req, actorId, env);
+    return account.changePassword(req, actorId, env, who.sessionPersistent === true, ctx);
   }
   if (a === "account" && b === "members" && !c) {
     if (method === "GET") return members.listMembers(who, env);
     if (method === "POST") {
       requireCan(who, "account:manage");
       if (!(await allow(env.AUTH_LIMITER, `members:${actorId}`))) return tooManyRequests();
-      return members.createMember(req, who, env);
+      return members.createMember(req, who, env, ctx);
     }
   }
   if (a === "account" && b === "members" && c && !d) {
-    if (method === "PATCH") return members.updateMember(req, c, who, env);
-    if (method === "DELETE") return members.deleteMember(c, who, env);
+    if (method === "PATCH") return members.updateMember(req, c, who, env, ctx);
+    if (method === "DELETE") return members.deleteMember(req, c, who, env, ctx);
   }
   if (a === "account" && b === "profile" && !c && method === "PATCH") {
     return account.updateProfile(req, actorId, env);
@@ -364,7 +435,25 @@ async function authedRoute(
     return authRoutes.acceptTerms(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
-    return account.signOutEverywhere(req, actorId, env);
+    return account.signOutEverywhere(req, actorId, env, who.sessionPersistent === true);
+  }
+  if (a === "account" && b === "verify-email" && c === "resend" && !d && method === "POST" && emailFlowsEnabled(env)) {
+    if (!(await allow(env.AUTH_LIMITER, `verify-resend:${actorId}`))) return tooManyRequests();
+    return email.resendVerification(req, who, env);
+  }
+  // Email preferences of the signed-in login (any role); off with EMAIL_FLOWS.
+  if (a === "account" && b === "email-prefs" && !c && emailFlowsEnabled(env)) {
+    if (method === "GET") return emailPrefs.getPrefs(who, env);
+    if (method === "PATCH") return emailPrefs.updatePrefs(req, who, env);
+  }
+  // Sign-in methods of the signed-in login (password, Google); routes/google.ts.
+  if (a === "account" && b === "sign-in-methods" && !c && method === "GET") return google.listSignInMethods(who, env);
+  // Connecting needs the password (or a fresh sign-in) first; it answers the Google URL.
+  if (a === "account" && b === "sign-in-methods" && c === "google" && d === "link" && method === "POST") {
+    return google.googleLinkStart(req, who, env, url);
+  }
+  if (a === "account" && b === "sign-in-methods" && c === "google" && !d && method === "DELETE") {
+    return google.disconnectGoogle(who, env);
   }
   if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
   if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);
@@ -375,7 +464,7 @@ async function authedRoute(
     return accountData.deletionSummary(who, env);
   }
   if (a === "account" && b === "delete" && !c && method === "POST") {
-    return accountData.deleteAccount(req, who, env);
+    return accountData.deleteAccount(req, who, env, ctx);
   }
 
   // ---- Checklist ----

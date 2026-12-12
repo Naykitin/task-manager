@@ -45,3 +45,13 @@ export async function pendingTerms(env: Env, userId: string): Promise<string | n
     .first();
   return row ? null : current;
 }
+
+/**
+ * The same answer as pendingTerms() for a login whose Identity is already loaded:
+ * IDENTITY_COLUMNS carries the versions it accepted, so the per-request gate needs no query.
+ */
+export function termsPendingFor(env: Env, who: { termsAccepted: readonly string[] }): string | null {
+  const current = currentTermsVersion(env);
+  if (!current) return null;
+  return who.termsAccepted.includes(current) ? null : current;
+}

@@ -23,11 +23,29 @@ export default defineConfig({
           CLIENT_LINKS: "1",
           // Colleagues' activity: who is tracking now, People in the report (register item 14).
           TEAM_ACTIVITY: "1",
+          // Password reset and email verification (off in production until a provider is set up).
+          EMAIL_FLOWS: "1",
+          // "Sent" emails stay in memory for the tests (worker/lib/email.ts capturedEmails).
+          EMAIL_PROVIDER: "test",
+          EMAIL_TEST_CAPTURE: "1",
+          // No host split in tests (worker/hosts.ts, blank = off), whatever the production
+          // vars say: test/hosts.test.ts passes its own hosts.
+          APP_HOST: "",
+          SITE_HOST: "",
+          // "Continue with Google" on (routes/google.ts); Google's token endpoint is mocked
+          // in test/google.test.ts, nothing reaches Google.
+          GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+          GOOGLE_CLIENT_SECRET: "test-google-secret-not-used-anywhere-else",
         },
       },
     })),
   ],
-  define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
+  define: {
+    __APP_VERSION__: JSON.stringify("0.0.0-test"),
+    // A made-up browser DSN for the error tunnel (test/sentry-tunnel.test.ts); outbound
+    // fetch is mocked there, nothing reaches Sentry.
+    __BROWSER_SENTRY_DSN__: JSON.stringify("https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42"),
+  },
   test: {
     include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],

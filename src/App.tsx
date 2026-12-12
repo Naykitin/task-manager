@@ -3,6 +3,11 @@ import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
+// Reads a "Continue with Google" result from the address before the paths below drop it.
+import "./googleResult.ts";
+import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
+import { UnsubscribePage, isUnsubscribePage } from "./components/UnsubscribePage.tsx";
+import { needsVerifyBanner, VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
@@ -11,6 +16,7 @@ import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
+import type { Section } from "./settingsSections.ts";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
@@ -70,9 +76,35 @@ const pageLoading = (
   </div>
 );
 
+/**
+ * /settings/notifications (the footer link of our emails) opens Settings there; the
+ * address bar goes back to "/". Read once per page load.
+ */
+const openAtNotifications = (() => {
+  if (location.pathname.replace(/\/+$/, "") !== "/settings/notifications") return false;
+  history.replaceState(null, "", "/");
+  return true;
+})();
+
+/**
+ * /settings/account: where "Connect Google" comes back (worker/routes/google.ts); the
+ * result in its query is read by googleResult.ts first (imported above).
+ */
+const openAtAccount = (() => {
+  if (location.pathname.replace(/\/+$/, "") !== "/settings/account") return false;
+  history.replaceState(null, "", "/");
+  return true;
+})();
+
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>("board");
+  const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : "board");
+  // Which Settings section is open; the account menu opens Settings at one of them.
+  const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
+  const openSettings = (section: Section) => {
+    setSettingsSection(section);
+    setView("settings");
+  };
   const shell = useShell();
   const isPhone = shell === "phone";
 
@@ -93,6 +125,12 @@ export function App() {
   const signedIn = Boolean(user);
   useEffect(() => (signedIn ? startLive() : undefined), [signedIn]);
 
+  // /reset#token and /verify#token from an email: their own page, signed in or not.
+  const linkKind = emailLinkKind();
+  if (linkKind) return <EmailLinkPage kind={linkKind} />;
+  // /unsubscribe#token from a switchable email: no sign-in needed.
+  if (isUnsubscribePage()) return <UnsubscribePage />;
+
   if (loading) {
     return (
       <div className="center-screen">
@@ -108,23 +146,23 @@ export function App() {
     <StatusProvider>
     <div className={shell === "rail" ? "app shell-rail" : "app"}>
       {shell === "rail" ? (
-        <SideRail view={view} onView={setView} onOpenBoard={openBoard} />
+        <SideRail view={view} onView={setView} onOpenBoard={openBoard} onOpenSettings={openSettings} />
       ) : isPhone ? (
         <header className="topbar topbar-phone">
-          <div className="brand">
+          <button type="button" className="brand brand-btn" onClick={() => setView("board")} title="Board">
             <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" />
-            <span className="sr-only">Naykit</span>
-          </div>
+            <span className="sr-only">Naykit: go to the board</span>
+          </button>
           <div className="topbar-right">
-            <AccountMenu />
+            <AccountMenu onOpenSettings={openSettings} />
           </div>
         </header>
       ) : (
         <>
           <header className="topbar">
-            <div className="brand">
+            <button type="button" className="brand brand-btn" onClick={() => setView("board")} title="Board">
               <img className="brand-logo" src="/icons/raccoon-head.svg" alt="" width="26" height="26" /> Naykit
-            </div>
+            </button>
             <Segmented
               kind="nav"
               label="Main"
@@ -165,12 +203,14 @@ export function App() {
         </div>
       )}
 
+      {needsVerifyBanner(user) && <VerifyEmailBanner user={user} />}
+
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}
         <PartBoundary key={view}>
           <Suspense fallback={pageLoading}>
             {view === "timesheet" && <TimeView />}
-            {view === "settings" && <Settings />}
+            {view === "settings" && <Settings section={settingsSection} onSection={setSettingsSection} />}
           </Suspense>
         </PartBoundary>
       </main>

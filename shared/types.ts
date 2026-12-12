@@ -36,6 +36,18 @@ export interface User {
   client_links?: boolean;
   /** Colleagues' activity (who is tracking now, People in the report) is switched on (TEAM_ACTIVITY). */
   team_activity?: boolean;
+  /**
+   * Whether this login confirmed its email address (a verify link or a password reset).
+   * Present only while email flows are switched on (EMAIL_FLOWS); the app shows a banner on false.
+   */
+  email_verified?: boolean;
+  /**
+   * While the ACCOUNT OWNER has not confirmed their email (EMAIL_FLOWS only): when the
+   * whole account becomes read-only (ISO). Absent once confirmed.
+   */
+  verify_deadline?: string;
+  /** EMAIL_FLOWS only: true while the account is read-only because the owner has not confirmed in time. */
+  read_only_unverified?: boolean;
   /** True until this login finishes or skips the welcome steps (POST /api/account/onboarding). */
   onboarding_pending?: boolean;
 }

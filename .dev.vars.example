@@ -13,3 +13,23 @@ SETTINGS_ENCRYPTION_KEY=replace-with-a-long-random-string
 # Encrypts database backups (only used when the BACKUPS R2 binding and the cron are on;
 # 32+ characters, a value of its own). In production: `wrangler secret put BACKUP_ENCRYPTION_KEY`.
 BACKUP_ENCRYPTION_KEY=replace-with-another-long-random-string-of-32-plus
+
+# No host split locally (worker/hosts.ts): production sets APP_HOST/SITE_HOST in
+# wrangler.jsonc vars, which would redirect localhost to app.naykit.com. Blank = off.
+APP_HOST=
+SITE_HOST=
+
+# Password reset and email verification (worker/routes/email.ts), off unless "1".
+# Without EMAIL_PROVIDER nothing is sent (the routes answer the same). To send for
+# real: EMAIL_PROVIDER=scaleway, EMAIL_FROM, EMAIL_PROJECT_ID, EMAIL_API_KEY
+# (EMAIL_REPLY_TO optional); see README. EMAIL_DAILY_LIMIT caps emails per UTC day
+# and kind (reset, verify; default 250 each when unset; 0 stops all email).
+EMAIL_FLOWS=1
+
+# "Continue with Google" (worker/routes/google.ts): off unless both are set (and
+# EMAIL_FLOWS=1). A Web
+# application OAuth client in Google Cloud Console with the authorized redirect URI
+#   http://localhost:5173/api/auth/google/callback
+# (see README "Continue with Google"). Never commit real values.
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=

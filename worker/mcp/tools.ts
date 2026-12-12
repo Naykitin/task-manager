@@ -224,8 +224,7 @@ export const TOOLS: Tool[] = [
       if (clientId) binds.push(clientId);
       const { results } = await env.DB.prepare(
         `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.private, b.created_at,
-                (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id
-                  WHERE c.board_id = b.id) AS task_count
+                b.task_count -- kept by triggers (migration 0034)
            FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
           WHERE ${vis.sql} ${filter} ORDER BY b.created_at ASC`,
       )

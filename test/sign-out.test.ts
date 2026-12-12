@@ -52,7 +52,7 @@ describe("changing the password", () => {
       body: { current_password: PASSWORD, new_password: "a brand new password" },
     });
     expect(r.status).toBe(200);
-    expect(r.body.revoked).toEqual({ oauth_tokens: 1, api_keys: 1 });
+    expect(r.body.revoked).toEqual({ oauth_tokens: 1, api_keys: 1, google: 0 });
     expect(await tokenRevoked(token)).toBe(true);
     expect(await keyWorks(key)).toBe(false);
     const codes = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_codes WHERE user_id = ?").bind(me.id).first<{ n: number }>();
@@ -71,7 +71,7 @@ describe("changing the password", () => {
       as: me,
       body: { current_password: PASSWORD, new_password: "a brand new password", revoke_api_keys: false },
     });
-    expect(r.revoked).toEqual({ oauth_tokens: 1, api_keys: 0 });
+    expect(r.revoked).toEqual({ oauth_tokens: 1, api_keys: 0, google: 0 });
     expect(await tokenRevoked(token)).toBe(true);
     expect(await keyWorks(key)).toBe(true);
   });

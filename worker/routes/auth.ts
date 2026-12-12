@@ -1,23 +1,30 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
-import { clientLinksEnabled, teamActivityEnabled } from "../lib/flags.ts";
+import { clientLinksEnabled, emailFlowsEnabled, googleEnabled, teamActivityEnabled } from "../lib/flags.ts";
+import { linkOrigin, sendVerificationQuietly } from "./email.ts";
+import { isHeaderSafeAddress } from "../lib/email.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
   createSessionToken,
   hashPassword,
+  hasUsablePassword,
   identityFromRow,
   readSessionCookie,
   revokeSessionToken,
   sessionCookie,
   verifyPassword,
+  wantsRemember,
   type IdentityRow,
 } from "../auth.ts";
-import { HttpError, isUniqueViolation, json, newId, readJson, requireString } from "../util.ts";
-import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
+import { HttpError, isUniqueViolation, json, newId, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
+import { currentTermsVersion, recordAcceptance, requireTermsConsent, termsPendingFor } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
+import { hosts } from "../hosts.ts";
 import { closeActorSockets } from "../lib/live.ts";
+import { inBackground, recordSignIn } from "../lib/notifications.ts";
+import { ownerUnverified, readOnlyUnverified, verifyDeadline } from "../verification.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -45,7 +52,7 @@ export const GETTING_STARTED = {
  * Statements that seed a fresh account with one default board (To Do / In Progress / Done)
  * and the Getting started task in To Do.
  */
-function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[] {
+export function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[] {
   const boardId = newId();
   const stmts = [
     env.DB.prepare(
@@ -92,6 +99,7 @@ interface UserRow extends IdentityRow {
   created_at: string;
   owner_email: string | null;
   onboarded_at: string | null;
+  email_verified_at: string | null;
 }
 
 /** The user as the client sees it: role, whether money is visible, viewer scope. */
@@ -116,7 +124,13 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   if (!row.onboarded_at) user.onboarding_pending = true;
   if (clientLinksEnabled(env)) user.client_links = true;
   if (teamActivityEnabled(env)) user.team_activity = true;
-  const pending = await pendingTerms(env, row.id);
+  if (emailFlowsEnabled(env)) {
+    user.email_verified = Boolean(row.email_verified_at);
+    // The account owner's confirmation deadline (verification.ts), while it applies.
+    if (ownerUnverified(env, who)) user.verify_deadline = verifyDeadline(who);
+    user.read_only_unverified = readOnlyUnverified(env, who);
+  }
+  const pending = termsPendingFor(env, who);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {
     user.viewer_scope = who.clientScope ?? "selected";
@@ -132,7 +146,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   return user;
 }
 
-const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
+const USER_SELECT = `SELECT u.id, u.email, u.created_at, u.onboarded_at, u.email_verified_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id`;
 
 /** The user plus their role, read from the database (never from the JWT). */
@@ -142,17 +156,23 @@ async function loadUser(env: Env, id: string): Promise<User> {
   return toUser(env, row);
 }
 
-export async function register(req: Request, env: Env): Promise<Response> {
+export async function register(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{
     email?: string;
     password?: string;
     /** The version of the Terms the person saw and ticked (see lib/terms.ts). */
     terms_version?: string;
     turnstile_token?: string;
+    /** Opted in to the getting-started emails (lib/onboarding.ts); off unless true. */
+    tips?: boolean;
+    /** "Keep me signed in": a 30-day cookie instead of a browser-session one; off unless true. */
+    remember?: unknown;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
-  const password = requireString(body.password, "password", { min: 8, max: 200 });
+  const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
+  const tips = body.tips === true;
+  const remember = wantsRemember(body.remember);
 
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
@@ -176,6 +196,11 @@ export async function register(req: Request, env: Env): Promise<Response> {
     await env.DB.batch([
       env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
       ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+      // The opt-in is stored either way, so "off" is an explicit choice too.
+      env.DB.prepare("INSERT INTO email_prefs (user_id, onboarding_tips, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").bind(
+        id,
+        tips ? 1 : 0,
+      ),
       ...defaultBoardStatements(env, id),
     ]);
   } catch (e) {
@@ -185,18 +210,29 @@ export async function register(req: Request, env: Env): Promise<Response> {
     throw e;
   }
 
+  // A link to confirm the address, sent after the answer (the provider's response time is
+  // not the sign-up's); it never fails the sign-up.
+  const origin = emailFlowsEnabled(env) ? linkOrigin(env, req) : null;
+  if (origin) {
+    const sending = sendVerificationQuietly(env, id, origin);
+    if (ctx) ctx.waitUntil(sending);
+    else await sending;
+  }
 
   const user: User = { ...(await loadUser(env, id)) };
 
-  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent") });
+  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent"), persistent: remember });
+  // The sign-up device is this login's first: later sign-ins elsewhere are "new devices".
+  await inBackground(undefined, () => recordSignIn(env, id, req.headers.get("user-agent"), req));
   return json(
     { user },
-    { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
+    { status: 201, headers: { "Set-Cookie": sessionCookie(token, remember) } },
   );
 }
 
-export async function login(req: Request, env: Env): Promise<Response> {
-  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string }>(req);
+export async function login(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string; remember?: unknown }>(req);
+  const remember = wantsRemember(body.remember);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { max: 200 });
   // Before the password hash: no PBKDF2 work for bots.
@@ -206,28 +242,36 @@ export async function login(req: Request, env: Env): Promise<Response> {
   }
 
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
+    `SELECT u.id, u.email, u.password_hash, u.created_at, u.onboarded_at, u.email_verified_at, u.display_name, u.avatar, u.avatar_tone, o.email AS owner_email, ${IDENTITY_COLUMNS}
        FROM users u LEFT JOIN users o ON o.id = u.account_id
       WHERE u.email = ?`,
   )
     .bind(email)
     .first<UserRow & { password_hash: string }>();
 
-  // Always run a verify — including for unknown emails, against a dummy
-  // hash — so response time doesn't reveal whether the account exists.
+  // Always run a verify — including for unknown emails and logins without a password
+  // (Google sign-in only), against a dummy hash — so response time doesn't reveal
+  // whether the account exists or how it signs in.
+  const usable = row !== null && hasUsablePassword(row.password_hash);
   const ok = await verifyPassword(
     password,
-    row ? row.password_hash : DUMMY_PASSWORD_HASH,
+    usable ? row.password_hash : DUMMY_PASSWORD_HASH,
   );
-  if (!row || !ok) {
+  if (!row || !usable || !ok) {
     throw new HttpError(401, "Invalid email or password");
   }
 
-  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash });
+  const token = await createSessionToken(row.id, env, {
+    userAgent: req.headers.get("user-agent"),
+    passwordHash: row.password_hash,
+    persistent: remember,
+  });
+  // A device this login has not used before: a security alert (EMAIL_FLOWS, after the answer).
+  await inBackground(ctx, () => recordSignIn(env, row.id, req.headers.get("user-agent"), req));
   const user = await toUser(env, row);
   return json(
     { user },
-    { headers: { "Set-Cookie": sessionCookie(token) } },
+    { headers: { "Set-Cookie": sessionCookie(token, remember) } },
   );
 }
 
@@ -252,10 +296,21 @@ export async function me(userId: string, env: Env): Promise<Response> {
 
 /**
  * Public settings the sign-in and sign-up forms need: the Terms version to
- * accept and the Turnstile site key (each null when that feature is off).
+ * accept and the Turnstile site key (each null when that feature is off), and
+ * whether "Forgot password?" is available (EMAIL_FLOWS).
  */
 export function authConfig(env: Env): Response {
-  return json({ terms_version: currentTermsVersion(env), turnstile_site_key: turnstileSiteKey(env) });
+  return json({
+    terms_version: currentTermsVersion(env),
+    turnstile_site_key: turnstileSiteKey(env),
+    email_flows: emailFlowsEnabled(env),
+    // "Continue with Google" (routes/google.ts): both GOOGLE_* values are set.
+    google_enabled: googleEnabled(env),
+    // The public site (landing, legal texts), or null where it is not served yet.
+    site_url: hosts(env).site ? `https://${hosts(env).site}` : null,
+    // Where people write for help (the address replies to service emails go to).
+    support_email: hosts(env).site && isHeaderSafeAddress(env.EMAIL_REPLY_TO) ? env.EMAIL_REPLY_TO : null,
+  });
 }
 
 /** The signed-in login accepts the current Terms (any role, including viewers). */
