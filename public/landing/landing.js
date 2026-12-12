@@ -1,3 +1,4 @@
+import "./analytics.js";
 // Naykit landing (draft): the pill menu, the scroll-scrubbed scenes, the mosaic entrance.
 // Module script from 'self' only (CSP): no inline handlers, styles set through the CSSOM.
 
@@ -408,6 +409,7 @@ if (contact) {
         form.hidden = true;
         done.hidden = false;
         contact.querySelector(".contact__thanks").focus();
+        window.dispatchEvent(new Event("naykit:contact-sent"));
       } else if (r.status === 400) {
         const msg = data.error || "Please check the form.";
         const field = /email/i.test(msg) ? fields.email : /message|more/i.test(msg) ? fields.message : /name/i.test(msg) ? fields.name : null;

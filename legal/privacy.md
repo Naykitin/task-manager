@@ -37,6 +37,7 @@ controller of that data and we process it on your behalf as a processor. The
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
 | **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
 | **Error reports:** error message, stack trace, page or API path (without query strings), browser, operating system, device type and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
+| **Website analytics** (home page naykit.com only, only if you accept the cookie banner): pages and parts of the page you use, approximate location, device and browser type, through Google Analytics cookies (see the [Cookie Policy](/legal/cookies)) | Understand which parts of the website help, to improve it | Consent (6.1.a), withdrawable at any time with Cookie settings on the home page. Not used in the app; no account data, no advertising features |
 | **Billing:** plan, subscription status and dates, and the identifiers our payment provider gives us | Run your subscription | Contract (6.1.b); invoices: legal obligation (6.1.c) |
 | **Support messages** you send us, by email or with the contact form on our website (your email address, your message and, if you give it, your name) | Answer you | Contract or legitimate interest (6.1.b, 6.1.f). Contact form messages are not stored in our database: they are sent as an email to our support mailbox, and the form is protected by the bot check (Turnstile) |
 
@@ -70,6 +71,7 @@ section 4).
 | Operator log (ids of accounts looked up or deleted on request) | 2 years. |
 | Security logs (IP, path) at our hosting provider | A few days. VERIFY (Cloudflare Workers Logs retention on the plan used). |
 | Error reports | 90 days. VERIFY (Sentry plan retention). |
+| Website analytics (Google Analytics) | 2 months at Google; the cookies up to 2 years unless you reject them; your choice in your browser for 1 year |
 | Billing and invoice records | As long as tax and commercial law requires (in Spain generally 4–6 years). VERIFY (gestor). |
 | Support messages | Up to 2 years after the conversation ends, unless needed longer for a claim. |
 
@@ -85,6 +87,7 @@ use the data to provide their service to us.
 | Provider | Role | Where |
 |---|---|---|
 | **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile) | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
+| **Google Ireland Ltd / Google LLC** (Google Analytics) | Website analytics on naykit.com, only with your consent | Google LLC is a US company: Data Privacy Framework and Standard Contractual Clauses (Google's data processing terms). |
 | **Functional Software, Inc. (Sentry)** | Error reports (no account data; approximate location derived from the IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
 | **Scaleway SAS** | Sending service emails, and delivering contact form messages to our mailbox: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active. VERIFY (Scaleway retention, DPA) | France (EU). No transfer outside the EU. |
 | **Paddle.com Market Limited** | Checkout, payments, invoices, VAT, subscription management | United Kingdom (adequacy decision). |

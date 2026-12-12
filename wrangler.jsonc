@@ -143,7 +143,12 @@
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl",
         // Continue with Google (OAuth client "Naykit staging"); also needs the
         // GOOGLE_CLIENT_SECRET secret (`wrangler secret put GOOGLE_CLIENT_SECRET --env staging`).
-        "GOOGLE_CLIENT_ID": "753749105415-2gtu0kb434bijja79b4v5q56ktc4hde9.apps.googleusercontent.com"
+        "GOOGLE_CLIENT_ID": "753749105415-2gtu0kb434bijja79b4v5q56ktc4hde9.apps.googleusercontent.com",
+        // Google Analytics 4 on the landing (staging.naykit.com) after cookie consent
+        // (public/landing/analytics.js, legal register row 29). Production: property
+        // "Naykit" G-0CYXG3L77K, added at launch (private/launch-day-checklist.md).
+        // Empty: off (waiting for the "Naykit staging" property id).
+        "GA_MEASUREMENT_ID": ""
       }
     }
   }

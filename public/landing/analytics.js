@@ -1,0 +1,179 @@
+// Google Analytics 4 on the landing, only with the visitor's consent (LSSI-CE art. 22.2,
+// ePrivacy art. 5(3); legal register row 29).
+//
+// - The Worker puts the measurement id in <meta name="naykit-ga"> on SITE_HOST only
+//   (worker/hosts.ts withAnalytics). No id: no banner, nothing happens.
+// - Nothing is loaded from Google and no cookie is set until "Accept". "Reject" is just
+//   as easy, and "Cookie settings" in the footer changes the choice at any time.
+// - Consent Mode v2: ads signals stay denied; Google signals and ad personalisation off;
+//   cookies are host-only (never sent to the app's subdomain).
+// - Events carry no personal data: which button, which tab, which question.
+// Module script from 'self' (CSP: no inline scripts); the banner is styled in landing.css.
+
+const KEY = "naykit_consent";
+const VERSION = 1;
+/** Ask again after a year (the AEPD allows at most 24 months). */
+const MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+
+const id = document.querySelector('meta[name="naykit-ga"]')?.getAttribute("content") ?? "";
+const enabled = /^G-[A-Z0-9]{4,16}$/.test(id);
+
+function readChoice() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (!v || v.v !== VERSION || typeof v.analytics !== "boolean") return null;
+    if (!(Date.now() - Date.parse(v.at) < MAX_AGE_MS)) return null;
+    return v.analytics;
+  } catch {
+    return null;
+  }
+}
+
+function saveChoice(analytics) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ v: VERSION, analytics, at: new Date().toISOString() }));
+  } catch {
+    /* private mode: the banner simply comes back next time */
+  }
+}
+
+let loaded = false;
+window.dataLayer = window.dataLayer || [];
+function gtag() {
+  window.dataLayer.push(arguments);
+}
+
+function load() {
+  if (loaded) return;
+  loaded = true;
+  gtag("consent", "default", {
+    ad_storage: "denied",
+    ad_user_data: "denied",
+    ad_personalization: "denied",
+    analytics_storage: "granted",
+  });
+  gtag("js", new Date());
+  gtag("config", id, {
+    cookie_domain: location.hostname,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
+  const s = document.createElement("script");
+  s.async = true;
+  s.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(id)}`;
+  document.head.appendChild(s);
+}
+
+/** Drops Google Analytics cookies (_ga, _ga_<id>) after consent is withdrawn. */
+function clearCookies() {
+  const host = location.hostname;
+  const parent = host.split(".").slice(-2).join(".");
+  for (const part of document.cookie.split(";")) {
+    const name = part.split("=")[0].trim();
+    if (name !== "_ga" && !name.startsWith("_ga_")) continue;
+    for (const domain of ["", `; domain=${host}`, `; domain=.${parent}`]) {
+      document.cookie = `${name}=; Max-Age=0; path=/${domain}`;
+    }
+  }
+}
+
+function track(name, params) {
+  if (loaded) gtag("event", name, params);
+}
+
+// ---- banner ----------------------------------------------------------------------
+
+let banner = null;
+
+function showBanner() {
+  if (banner) {
+    banner.hidden = false;
+    banner.querySelector("button").focus();
+    return;
+  }
+  banner = document.createElement("section");
+  banner.className = "consent";
+  banner.setAttribute("role", "dialog");
+  banner.setAttribute("aria-label", "Cookies");
+  const p = document.createElement("p");
+  p.append("May we use Google Analytics cookies to see which parts of this page help? Only with your OK; the app itself never uses them. ");
+  const more = document.createElement("a");
+  more.href = "/legal/cookies";
+  more.textContent = "Cookie Policy";
+  p.append(more);
+  const row = document.createElement("div");
+  row.className = "consent__row";
+  const reject = document.createElement("button");
+  reject.type = "button";
+  reject.className = "consent__btn";
+  reject.textContent = "Reject";
+  const accept = document.createElement("button");
+  accept.type = "button";
+  accept.className = "consent__btn";
+  accept.textContent = "Accept";
+  row.append(reject, accept);
+  banner.append(p, row);
+  document.body.append(banner);
+
+  reject.addEventListener("click", () => {
+    const wasOn = loaded;
+    saveChoice(false);
+    clearCookies();
+    banner.hidden = true;
+    // gtag cannot be unloaded: a reload makes sure nothing more is sent.
+    if (wasOn) location.reload();
+  });
+  accept.addEventListener("click", () => {
+    saveChoice(true);
+    banner.hidden = true;
+    load();
+  });
+}
+
+if (enabled) {
+  const settings = document.querySelector("[data-cookie-settings]");
+  if (settings) {
+    settings.hidden = false;
+    settings.addEventListener("click", showBanner);
+  }
+  const choice = readChoice();
+  if (choice === true) load();
+  else if (choice === null) showBanner();
+
+  // ---- events (no personal data) ----
+  document.addEventListener("click", (e) => {
+    const el = e.target instanceof Element ? e.target : null;
+    if (!el) return;
+    const a = el.closest("a[href]");
+    if (a) {
+      const href = a.getAttribute("href") || "";
+      const where = a.closest("section, header, footer, nav, article")?.getAttribute("aria-label") || a.closest("[id]")?.id || "page";
+      if (/^https:\/\/app[.-]/.test(href) || href === "/") {
+        track("cta_click", { location: where, label: (a.textContent || "").trim().slice(0, 40) });
+      } else if (href.startsWith("#")) {
+        track("nav_click", { target: href.slice(1, 40) });
+      } else if (href.startsWith("/legal/")) {
+        track("legal_open", { page: href.slice(7, 20) });
+      }
+      return;
+    }
+    const tab = el.closest(".tour__tab");
+    if (tab) track("tour_tab", { tab: tab.id.replace("tour-tab-", "") });
+  });
+  document.querySelectorAll(".faq details").forEach((d, i) => {
+    d.addEventListener("toggle", () => {
+      if (d.open) track("faq_open", { question: i + 1, text: (d.querySelector("summary")?.textContent || "").trim().slice(0, 60) });
+    });
+  });
+  const pricing = document.querySelector("#pricing");
+  if (pricing && "IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((x) => x.isIntersecting)) {
+        track("pricing_view", {});
+        io.disconnect();
+      }
+    }, { threshold: 0.4 });
+    io.observe(pricing);
+  }
+  window.addEventListener("naykit:contact-sent", () => track("contact_sent", {}));
+}

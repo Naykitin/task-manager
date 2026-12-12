@@ -144,7 +144,9 @@ DPA and the Terms conflict on data protection, this DPA prevails.
 - **Development:** code review and automated tests before release;
   dependency updates and vulnerability alerts; separate staging environment
   with its own database.
-- **Data minimisation:** no advertising or analytics trackers; error reports
+- **Data minimisation:** no advertising or analytics trackers in the
+  app (the public website uses Google Analytics only with the visitor's consent,
+  never with Customer Data); error reports
   minimised and pseudonymous; data deleted on account deletion.
 
 ## Annex III: Sub-processors

@@ -60,7 +60,8 @@ ask for refunds.
 - No access to account content by the operator except at the user's request
   or when the law requires it; admin tools show metadata only (`scripts/admin`).
 - Deletion is immediate in the live database; backups expire after 30 days.
-- Only strictly necessary cookies; no analytics or advertising cookies.
+- The app: only strictly necessary cookies. The website (landing only): Google
+  Analytics with consent (banner, `public/landing/analytics.js`, register row 29).
 - Error reports are minimised and pseudonymous: no user, email, cookies or
   content (`worker/lib/monitoring.ts`, `src/sentryClient.ts`); Sentry derives an
   approximate location from the IP (privacy §2).

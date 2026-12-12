@@ -26,7 +26,7 @@ import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
  * (run_worker_first exclusions) and are served on every host as they are.
  */
 const SITE_LEGAL = /^\/legal\/(terms|privacy|cookies|notice|dpa)$/;
-const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"]);
+const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/analytics.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"]);
 
 /**
  * The API paths the site host answers itself instead of redirecting: the landing's
@@ -121,7 +121,7 @@ function sitePath(path: string): string {
 }
 
 async function landing(req: Request, env: Env, url: URL, app: string, site: string): Promise<Response> {
-  const res = rewriteLinks(await env.ASSETS.fetch(new Request(new URL("/landing/", url), req)), app);
+  const res = withAnalytics(rewriteLinks(await env.ASSETS.fetch(new Request(new URL("/landing/", url), req)), app), env);
   // The source is a draft kept out of search engines (staging, workers.dev, preview).
   // Published on its own domain (and not a NOINDEX deployment) it becomes indexable,
   // with its canonical address and absolute share-card URLs.
@@ -142,6 +142,26 @@ async function landing(req: Request, env: Env, url: URL, app: string, site: stri
     .on("head", {
       element(el) {
         el.append(`<link rel="canonical" href="${base}/" /><meta property="og:url" content="${base}/" />`, { html: true });
+      },
+    })
+    .transform(res);
+}
+
+/** A GA4 measurement id: "G-" and upper-case letters or digits, nothing else. */
+const GA_ID = /^G-[A-Z0-9]{4,16}$/;
+
+/**
+ * Hands the landing its GA4 id in a meta tag (static files cannot read the Worker's
+ * vars). Nothing loads from Google until the visitor accepts the cookie banner
+ * (public/landing/analytics.js).
+ */
+function withAnalytics(res: Response, env: Env): Response {
+  const id = env.GA_MEASUREMENT_ID?.trim() ?? "";
+  if (!GA_ID.test(id) || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+  return new HTMLRewriter()
+    .on("head", {
+      element(el) {
+        el.append(`<meta name="naykit-ga" content="${id}" />`, { html: true });
       },
     })
     .transform(res);
