@@ -191,13 +191,16 @@ export interface Identity {
   autoStopHours: number;
   /** Terms versions this login has accepted (lib/terms.ts termsPendingFor). */
   termsAccepted: readonly string[];
+  /** The ACCOUNT OWNER's address confirmation and sign-up time (verification.ts). */
+  ownerEmail: { verified: boolean; createdAt: string | null };
 }
 
 /**
  * Columns every credential lookup selects from `users u` so one query yields
  * the whole Identity. members_see_money lives on the owner's settings row;
  * auto_stop_hours and the accepted Terms versions belong to the login (u.id), read
- * here so a request needs no separate query for the Terms gate or auto-stop.
+ * here so a request needs no separate query for the Terms gate or auto-stop. The
+ * account owner's email confirmation and sign-up time feed the gate in verification.ts.
  */
 export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
   COALESCE((SELECT s.members_see_money FROM user_settings s
@@ -206,7 +209,9 @@ export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
              WHERE s.user_id = COALESCE(u.account_id, u.id)), 1) AS members_see_activity,
   ${PLAN_SQL} AS plan,
   COALESCE((SELECT s.auto_stop_hours FROM user_settings s WHERE s.user_id = u.id), 0) AS auto_stop_hours,
-  (SELECT json_group_array(ta.version) FROM terms_acceptances ta WHERE ta.user_id = u.id) AS terms_accepted`;
+  (SELECT json_group_array(ta.version) FROM terms_acceptances ta WHERE ta.user_id = u.id) AS terms_accepted,
+  (SELECT ov.email_verified_at FROM users ov WHERE ov.id = COALESCE(u.account_id, u.id)) AS owner_verified_at,
+  (SELECT ov.created_at FROM users ov WHERE ov.id = COALESCE(u.account_id, u.id)) AS owner_created_at`;
 
 export interface IdentityRow {
   account_id: string | null;
@@ -217,6 +222,8 @@ export interface IdentityRow {
   plan: string | null;
   auto_stop_hours: number | null;
   terms_accepted: string | null;
+  owner_verified_at: string | null;
+  owner_created_at: string | null;
 }
 
 /** The JSON array from IDENTITY_COLUMNS; anything unreadable counts as nothing accepted (fails closed). */
@@ -236,7 +243,11 @@ function parseAccepted(raw: string | null): string[] {
  */
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   const plan = parsePlan(row.plan);
-  const own = { autoStopHours: Number(row.auto_stop_hours) || 0, termsAccepted: parseAccepted(row.terms_accepted) };
+  const own = {
+    autoStopHours: Number(row.auto_stop_hours) || 0,
+    termsAccepted: parseAccepted(row.terms_accepted),
+    ownerEmail: { verified: Boolean(row.owner_verified_at), createdAt: row.owner_created_at ?? null },
+  };
   if (!row.account_id) {
     return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, seesActivity: true, plan, ...own };
   }

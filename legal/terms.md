@@ -26,6 +26,19 @@ run.
 ## 2. Your account
 
 - You must be at least 18 years old and give a valid email address.
+- **Confirming your email.** After you sign up we send a link to confirm your
+  email address. Until you confirm it, you cannot add members or create client
+  links. If you have not confirmed it within 14 days of signing up, your account
+  (including its members and viewers) becomes read-only: you can still see and
+  export your data, change your password, manage your sessions and API keys and
+  delete your account, but you cannot add or change content until you confirm.
+  Confirming lifts this at once. Nothing is deleted because of it.
+
+> VERIFY (lawyer): that restricting a free account to read-only after 14 days
+> without email confirmation is a fair and clearly disclosed term for consumers
+> (TRLGDCU art. 82 ff., unfair terms), and whether paying customers need a
+> different rule or longer notice.
+
 - Keep your password and API keys secret. You are responsible for what is done
   with your account, its keys and the AI clients you connect.
 - **Members.** An account owner can add members and viewers. The owner decides

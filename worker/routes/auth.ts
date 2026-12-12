@@ -23,6 +23,7 @@ import { allowLoginAttempt } from "../ratelimit.ts";
 import { hosts } from "../hosts.ts";
 import { closeActorSockets } from "../lib/live.ts";
 import { inBackground, recordSignIn } from "../lib/notifications.ts";
+import { ownerUnverified, readOnlyUnverified, verifyDeadline } from "../verification.ts";
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -122,7 +123,12 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   if (!row.onboarded_at) user.onboarding_pending = true;
   if (clientLinksEnabled(env)) user.client_links = true;
   if (teamActivityEnabled(env)) user.team_activity = true;
-  if (emailFlowsEnabled(env)) user.email_verified = Boolean(row.email_verified_at);
+  if (emailFlowsEnabled(env)) {
+    user.email_verified = Boolean(row.email_verified_at);
+    // The account owner's confirmation deadline (verification.ts), while it applies.
+    if (ownerUnverified(env, who)) user.verify_deadline = verifyDeadline(who);
+    user.read_only_unverified = readOnlyUnverified(env, who);
+  }
   const pending = termsPendingFor(env, who);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {

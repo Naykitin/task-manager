@@ -9,7 +9,7 @@ import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
-import { emailFlowsEnabled } from "../lib/flags.ts";
+import { requireVerifiedOwner } from "../verification.ts";
 import {
   inBackground,
   memberLoginInfo,
@@ -121,25 +121,6 @@ export async function listMembers(who: Identity, env: Env): Promise<Response> {
 }
 
 /**
- * While email flows are on, an owner adds logins only after confirming their own
- * address: someone who registered with another person's email (a squatted account)
- * cannot build a team under it. 403 code "email_unverified".
- */
-async function requireVerifiedOwner(env: Env, who: Identity): Promise<void> {
-  if (!emailFlowsEnabled(env)) return;
-  const row = await env.DB.prepare("SELECT email_verified_at FROM users WHERE id = ?")
-    .bind(who.accountId)
-    .first<{ email_verified_at: string | null }>();
-  if (!row?.email_verified_at) {
-    throw new HttpError(
-      403,
-      "Confirm your email address before adding people: open the link we sent you, or use Resend link at the top of the app.",
-      "email_unverified",
-    );
-  }
-}
-
-/**
  * POST /api/account/members - { email, password, role?, viewer_scope?, client_ids? }.
  * role defaults to "member". A viewer gets viewer_scope "all" or "selected"
  * (default "selected", which with no client_ids sees nothing).
@@ -147,7 +128,8 @@ async function requireVerifiedOwner(env: Env, who: Identity): Promise<void> {
 export async function createMember(req: Request, who: Identity, env: Env, ctx?: ExecutionContext): Promise<Response> {
   requireCan(who, "account:manage");
   requirePlan(who, "members");
-  await requireVerifiedOwner(env, who);
+  // A squatted address (someone else's email) cannot build a team (verification.ts).
+  requireVerifiedOwner(env, who, "adding people");
   const body = await readJson<{
     email?: string;
     password?: string;

@@ -38,6 +38,7 @@ import * as contact from "./routes/contact.ts";
 import * as google from "./routes/google.ts";
 import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
+import { requireWritable, restWriteOpen } from "./verification.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
 const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
@@ -220,6 +221,10 @@ async function route(
   if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && termsPendingFor(env, who)) {
     return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
   }
+
+  // An account whose owner has not confirmed their email in time is read-only for every
+  // login in it (verification.ts); the writes that let people confirm or leave stay open.
+  if (method !== "GET" && method !== "HEAD" && !restWriteOpen(method, seg)) requireWritable(env, who);
 
   // Writes per login: 120 a minute (the MCP limiter's budget, under its own key), so
   // one account cannot flood the shared database through the REST API.
