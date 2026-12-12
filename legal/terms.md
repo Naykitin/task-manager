@@ -113,6 +113,20 @@ Do not use the Service to:
 We may limit or suspend access that breaks these rules, in proportion to the
 problem and, where possible, after warning you.
 
+**Reporting illegal content.** Our single point of contact for users and for
+authorities under the EU Digital Services Act (Regulation 2022/2065, arts. 11,
+12 and 16) is [support@naykit.com](mailto:support@naykit.com), in English or
+Spanish. Tell us where the content is (for example a client link), why you
+think it is illegal, and your name and email (unless the report concerns
+child sexual abuse material). We confirm receipt, decide carefully and without
+undue delay, and tell you and the person concerned what we decided and why;
+you can ask us to review a decision by replying to it. We do not use automated
+moderation. Content inside your account is private: we look at it only to
+handle a report or when the law requires it.
+
+> VERIFY (lawyer): DSA obligations for a micro-enterprise hosting service
+> (arts. 11-12, 14, 16-17); whether this paragraph is enough.
+
 ## 6. Your content
 
 Your content is yours. You give us only the permission needed to store,
