@@ -138,10 +138,13 @@ export function cleanEnvelope(text: string, dsn: BrowserDsn): string | null {
 }
 
 /** Drops the query string and fragment (search text, OAuth codes). */
-function stripQuery(url: unknown): string | undefined {
+/** Record ids (UUIDs: boards, tasks, clients…) in paths become ":id" (runtime audit, 2026-12-13). */
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+export function stripQuery(url: unknown): string | undefined {
   if (typeof url !== "string") return undefined;
   const i = url.search(/[?#]/);
-  return i === -1 ? url : url.slice(0, i);
+  return (i === -1 ? url : url.slice(0, i)).replace(UUID_RE, ":id");
 }
 
 function str(v: unknown, max = 8192): string | undefined {

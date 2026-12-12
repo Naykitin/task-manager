@@ -11,10 +11,13 @@ import {
 import { ApiError } from "./api.ts";
 
 /** Drops the query string and fragment (search text, OAuth codes). */
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** No query or fragment, and record ids (UUIDs) in paths replaced by ":id". */
 function stripQuery(url: string | undefined): string | undefined {
   if (!url) return url;
   const i = url.search(/[?#]/);
-  return i === -1 ? url : url.slice(0, i);
+  return (i === -1 ? url : url.slice(0, i)).replace(UUID_RE, ":id");
 }
 
 /** Same-origin relay (worker/routes/monitoring.ts): Sentry never sees the visitor's IP. */

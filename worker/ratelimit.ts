@@ -14,7 +14,10 @@ export async function allow(limiter: RateLimit | undefined, key: string): Promis
   if (!limiter) return true;
   try {
     return (await limiter.limit({ key })).success;
-  } catch {
+  } catch (e) {
+    // Fails open (a limiter outage must not lock everyone out), but say so: the
+    // runtime audit could not tell a failing binding from a lenient one.
+    console.error("rate limiter failed:", e instanceof Error ? e.message : "unknown error");
     return true;
   }
 }

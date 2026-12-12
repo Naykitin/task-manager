@@ -48,9 +48,36 @@ import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
 export { UserHub } from "./hub.ts";
 
+function isLocalHost(host: string): boolean {
+  // Also private LAN addresses (testing the dev server from a phone); production only
+  // ever receives the hostnames it is routed for.
+  return (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "[::1]" ||
+    host.endsWith(".localhost") ||
+    /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.\d+\.\d+(\.\d+)?$/.test(host)
+  );
+}
+
 const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    // Plain HTTP goes to HTTPS (runtime audit 2026-12-13: http:// answered 200). HSTS
+    // only works once a browser has seen HTTPS; local dev (localhost) stays on http.
+    if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
+      const read = req.method === "GET" || req.method === "HEAD";
+      // A write over http may carry a key or token in clear text: refuse it instead of
+      // a 308 that would quietly keep a misconfigured client working.
+      if (!read && isWorkerPath(url.pathname)) {
+        return new Response(JSON.stringify({ error: "Use https" }), {
+          status: 403,
+          headers: { "content-type": "application/json", "cache-control": "no-store" },
+        });
+      }
+      url.protocol = "https:";
+      return new Response(null, { status: read ? 301 : 308, headers: { location: url.toString(), "cache-control": "no-store" } });
+    }
     // Pages and small static files reach the Worker too (run_worker_first), only to
     // pick the host that serves them (hosts.ts); their headers still come from
     // public/_headers. Without APP_HOST they are served as before.
