@@ -467,16 +467,21 @@ async function linkToLogin(env: Env, who: Identity, claims: GoogleClaims): Promi
     .bind(who.actorId)
     .first();
   if (mine) return "linked_other";
-  try {
-    await env.DB.batch([
-      insertIdentity(env, who.actorId, claims),
-      // The same address as the login's: Google has just proved the mailbox.
+  // The same address as the login's marks it verified only where Google vouches for the
+  // mailbox today (gmail.com or a Workspace domain): for other addresses Google checked it
+  // once, maybe years ago, so the link is made but the address stays unconfirmed.
+  const stmts = [insertIdentity(env, who.actorId, claims)];
+  if (googleOwnsAddress(claims)) {
+    stmts.push(
       env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND email = ?").bind(
         new Date().toISOString(),
         who.actorId,
         claims.email,
       ),
-    ]);
+    );
+  }
+  try {
+    await env.DB.batch(stmts);
   } catch (e) {
     if (isUniqueViolation(e)) return "taken";
     throw e;

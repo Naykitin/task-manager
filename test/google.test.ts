@@ -484,6 +484,24 @@ describe("connect while signed in", () => {
     expect(again.status).toBe(409);
   });
 
+  it("verifies the login's address on connect only where Google vouches for it (gmail or hd)", async () => {
+    const verifiedAt = async (id: string) =>
+      (await env.DB.prepare("SELECT email_verified_at AS v FROM users WHERE id = ?").bind(id).first<{ v: string | null }>())!.v;
+    // Same non-Gmail address, no hd: linked, but the address stays unconfirmed.
+    const corp = await register(`corp-connect-${uid()}@example.test`, { verified: false });
+    googleUser.email = corp.email;
+    expect((await callback(await start({ as: corp, link: true }), { as: corp })).error).toBeNull();
+    expect((await identityOf(googleUser.sub))?.user_id).toBe(corp.id);
+    expect(await verifiedAt(corp.id)).toBeNull();
+    // A Workspace account (hd claim) on the same address confirms it.
+    googleUser = { sub: `sub-${crypto.randomUUID()}`, email: "" };
+    const ws = await register(`ws-connect-${uid()}@example.test`, { verified: false });
+    googleUser.email = ws.email;
+    claimsOverride = { hd: "example.test" };
+    expect((await callback(await start({ as: ws, link: true }), { as: ws })).error).toBeNull();
+    expect(await verifiedAt(ws.id)).not.toBeNull();
+  });
+
   it("the old GET start?link=1 is only a sign-in, never a connect", async () => {
     const owner = await register(`oldlink-${uid()}@example.test`);
     const r = await callback(await start({ as: owner, query: "?link=1" }), { as: owner });
