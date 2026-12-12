@@ -88,10 +88,14 @@ export function restWriteOpen(method: string, [a, b, c, d]: (string | undefined)
     if (b === "email-prefs" && !c && method === "PATCH") return true;
     if (b === "sessions" && c && method === "DELETE") return true;
   }
-  // Taking access away: API keys, connected apps, a public client link.
+  // Taking access away: API keys, connected apps, a public client link, members, the Anthropic key.
   if (a === "api-keys" && b && !c && method === "DELETE") return true;
   if (a === "oauth" && b === "grants" && c && !d && method === "DELETE") return true;
   if (a === "clients" && b && c === "link" && !d && method === "DELETE") return true;
+  // Removing a member or viewer (deleteMember still checks requireCan), and a stored
+  // third-party secret: access that must be revocable even while locked.
+  if (a === "account" && b === "members" && c && !d && method === "DELETE") return true;
+  if (a === "settings" && b === "anthropic-key" && !c && method === "DELETE") return true;
   // A running timer or Pomodoro may be stopped (starting one may not).
   if (a === "tasks" && b && c === "timer" && d === "stop" && method === "POST") return true;
   if (a === "pomodoro" && b === "stop" && !c && method === "POST") return true;

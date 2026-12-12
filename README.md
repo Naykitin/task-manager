@@ -652,7 +652,8 @@ headers; only its SHA-256 is stored (`email_tokens`, migration
   `code: "email_unverified"`; reads work. Still open: resend, verify link, password
   change/reset, Terms, onboarding, email preferences and unsubscribe, export,
   account deletion (or leaving, for a member), sign out and revoking sessions, API
-  keys, connected apps and a client link, and stopping a running timer or Pomodoro
+  keys, connected apps, a client link, a member or viewer login (owner) and the
+  stored Anthropic key, and stopping a running timer or Pomodoro
   (`stop_timer`, `pomodoro_action` stop). Nothing is deleted.
 - `GET /api/auth/me` has `email_verified`, `read_only_unverified` and, while the
   owner has not confirmed, `verify_deadline` (ISO); `GET /api/auth/config`

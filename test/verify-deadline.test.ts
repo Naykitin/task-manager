@@ -254,6 +254,11 @@ describe("after the deadline the account is read-only", () => {
     // A real API key revocation works.
     const keys = (await ok("/api/api-keys", { as: member })).keys as { id: string }[];
     expect((await api(`/api/api-keys/${keys[0].id}`, { method: "DELETE", as: member })).status).toBe(200);
+    // A stored Anthropic key can be removed, and the owner can remove a login.
+    expectOpen(await api("/api/settings/anthropic-key", { method: "DELETE", as: A.owner }));
+    expect((await api(`/api/account/members/${viewer.id}`, { method: "DELETE", as: A.owner })).status).toBe(200);
+    // Removing is open, but a member still may not remove anyone (requireCan).
+    expect((await api(`/api/account/members/${A.owner.id}`, { method: "DELETE", as: member })).status).toBe(403);
   });
 
   it("lifts at once when the owner confirms", async () => {
