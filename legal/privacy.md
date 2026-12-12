@@ -103,9 +103,9 @@ details to Paddle, not to us.
 **Data you choose to send elsewhere:**
 
 - **Anthropic (Claude).** If you save your own Anthropic API key and choose to
-  structure a voice note, the note's text (and its audio link, if it has one) and an overview of the
-  board you structure it for (board and column names, task ids, titles and
-  descriptions) are sent to
+  structure a voice note, the note's text and an overview of the board you structure it for (board
+  and column names, task ids, titles, the start of each description, and
+  links between those tasks) are sent to
   Anthropic PBC (USA) with your key, under your own agreement with Anthropic,
   so it can suggest where the note belongs. We send nothing to Anthropic
   without your key and your action.
