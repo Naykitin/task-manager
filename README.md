@@ -76,10 +76,11 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | --- | --- | --- |
 | POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
 | GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key, email_flows, google_enabled, … }` for the sign-in forms; each `null`/`false` when that feature is off |
-| GET  | `/api/auth/google/start` | "Continue with Google": 302 to Google (PKCE, state cookie); `?link=1` connects Google to the signed-in login. 404 while off (see [Continue with Google](#continue-with-google-optional)) |
+| GET  | `/api/auth/google/start` | "Continue with Google": 302 to Google (PKCE, state cookie) to sign in or up; `?return=account` comes back to Settings → Account. 404 while off (see [Continue with Google](#continue-with-google-optional)) |
 | GET  | `/api/auth/google/callback` | Google's redirect back; signs in (or links, or creates the account) and 302s to the app, errors as `?google_error=<code>` |
 | GET  | `/api/account/sign-in-methods` | the caller's own `{ has_password, google: { email, created_at } \| null }`; 404 while Google sign-in is off |
-| DELETE | `/api/account/sign-in-methods/google` | disconnect Google from the caller's login; 409 while the login has no password (set one with "Forgot password?" first) |
+| POST | `/api/account/sign-in-methods/google/link` | `{ password }`: re-authenticates (a login without a password: signed in within 10 minutes), sets the state cookie and answers `{ url }` to connect Google to the caller's login; rate-limited like a password check |
+| DELETE | `/api/account/sign-in-methods/google` | disconnect Google from the caller's login; 409 while the login has no password (set one with "Forgot password?" first); open while the account is read-only |
 | POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
 | GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a member or viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
@@ -625,9 +626,10 @@ local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
 ## Continue with Google (optional)
 
 OpenID Connect (authorization code + PKCE, server side; `worker/routes/google.ts`),
-scopes `openid email` only. Off unless both `GOOGLE_CLIENT_ID` (var) and
-`GOOGLE_CLIENT_SECRET` (secret) are set; off, its routes answer 404 and the button is
-hidden. Legal: Google becomes a recipient (privacy policy, DPA); see the register before
+scopes `openid email` only. Off unless `GOOGLE_CLIENT_ID` (var),
+`GOOGLE_CLIENT_SECRET` (secret) and `EMAIL_FLOWS=1` are all set (a login without a
+password gets one through "Forgot password?"); off, its routes answer 404 and the
+button is hidden. Legal: Google becomes a recipient (privacy policy, DPA); see the register before
 turning it on in production.
 
 1. Google Cloud Console → a project for the app → **Google Auth Platform** (APIs &
@@ -652,15 +654,27 @@ turning it on in production.
 4. `npx wrangler secret put GOOGLE_CLIENT_SECRET` (and `--env staging`; in `.dev.vars`
    locally).
 
-How sign-in maps to logins (`user_identities`, migration `0035`): a linked Google
-account (`sub`) opens its login; otherwise a login with the same email is linked (its
-email then counts as verified) — except that an **owner whose email was never verified**
-first loses its password and every session, API key and OAuth token (someone else may
-have registered that address; the mailbox owner can set a password with "Forgot
-password?"). Members and viewers keep their password. No login with that email: a new
-owner account (plan Free, no password, the Terms screen asks for consent). Settings →
-Account → Sign-in methods connects Google to the signed-in login (any Google address;
-a security email goes out) or disconnects it (only while the login has a password).
+How sign-in maps to logins (`user_identities`, migration `0035`):
+
+- A linked Google account (`sub`) opens its login.
+- A login with the same email is linked automatically only for `@gmail.com` /
+  `@googlemail.com` addresses or Google Workspace accounts (`hd` claim); any other
+  address answers `link_manually` (sign in with the password, connect in Settings).
+  An unconfirmed member or viewer: `email_in_team`. An **owner whose email was never
+  confirmed** (someone else may have registered the address) is taken over only when
+  alone in the account (else `link_manually`): its password is removed, every
+  session, API key and OAuth token revoked, its client links deleted and its Anthropic
+  key cleared; the mailbox owner can set a password with "Forgot password?". Every
+  automatic link sends a security email.
+- No login with that email: a new owner account (plan Free, no password, the Terms
+  screen asks for consent).
+
+Settings → Account → Sign-in methods connects Google to the signed-in login after the
+password (any Google address; a security email goes out), or disconnects it (only
+while the login has a password). A password reset, and a password change or "sign out
+everywhere" with "also revoke", remove the link too (never a login's only way in). A
+login without a password confirms account deletion by having signed in within the last
+10 minutes (`sessions.signed_in_at`); the app offers to sign in with Google again.
 
 ## Email: password reset and verification (off unless `EMAIL_FLOWS=1`)
 

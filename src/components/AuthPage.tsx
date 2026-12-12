@@ -6,10 +6,34 @@ import { PasswordInput } from "./PasswordInput.tsx";
 import { TurnstileWidget } from "./TurnstileWidget.tsx";
 import { GOOGLE_START, takeGoogleResult } from "../googleResult.ts";
 
-/** Google's sign-in button: a plain link, the Worker redirects to Google (no script). */
-export function GoogleButton({ href, label, inline }: { href: string; label: string; inline?: boolean }) {
+/**
+ * Google's sign-in button: a plain link, the Worker redirects to Google (no script).
+ * `onClick` replaces the navigation (it must navigate itself, e.g. after signing out).
+ */
+export function GoogleButton({
+  href,
+  label,
+  inline,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  inline?: boolean;
+  onClick?: () => void;
+}) {
   return (
-    <a className={inline ? "btn-google inline" : "btn-google"} href={href}>
+    <a
+      className={inline ? "btn-google inline" : "btn-google"}
+      href={href}
+      onClick={
+        onClick
+          ? (e) => {
+              e.preventDefault();
+              onClick();
+            }
+          : undefined
+      }
+    >
       <img src="/icons/google-g.svg" alt="" width="18" height="18" />
       <span>{label}</span>
     </a>

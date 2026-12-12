@@ -13,6 +13,10 @@ const MESSAGES: Record<string, string> = {
   linked_other:
     "This account is already connected to a different Google account. Use that one, or sign in with your password.",
   taken: "That Google account is already used to sign in to another Naykit login.",
+  link_manually:
+    "A Naykit login already uses this email. Sign in with its password, then connect Google in Settings > Account.",
+  email_in_team:
+    "This address belongs to a login in someone's team: sign in with its password, then connect Google in Settings > Account.",
   signin_required: "Please sign in first, then connect Google from Settings.",
 };
 
@@ -41,4 +45,5 @@ export function takeGoogleResult(): GoogleResult {
 
 /** Starts the Google flow (a top-level navigation: the Worker redirects to Google). */
 export const GOOGLE_START = "/api/auth/google/start";
-export const GOOGLE_CONNECT = "/api/auth/google/start?link=1";
+/** Signs in with Google and comes back to Settings > Account (to confirm a deletion). */
+export const GOOGLE_REAUTH = "/api/auth/google/start?return=account";

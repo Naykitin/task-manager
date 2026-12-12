@@ -154,7 +154,8 @@ export interface EmailPrefs {
 
 export interface SignOutResult {
   ok: true;
-  revoked: { oauth_tokens: number; api_keys: number };
+  /** google: "Continue with Google" links removed (with "also revoke"). */
+  revoked: { oauth_tokens: number; api_keys: number; google?: number };
 }
 
 /** What "Delete account" removes: the whole account (owner) or one login. */
@@ -468,6 +469,12 @@ export const api = {
     request<{ has_password: boolean; google: { email: string | null; created_at: string } | null }>(
       "/api/account/sign-in-methods",
     ),
+  /** Re-authenticates (password; none for a login without one) and answers the Google URL to open. */
+  linkGoogle: (password: string | null) =>
+    request<{ url: string }>("/api/account/sign-in-methods/google/link", {
+      method: "POST",
+      body: JSON.stringify(password ? { password } : {}),
+    }),
   disconnectGoogle: () => request<{ ok: true }>("/api/account/sign-in-methods/google", { method: "DELETE" }),
   getEmailPrefs: () => request<{ prefs: EmailPrefs }>("/api/account/email-prefs"),
   updateEmailPrefs: (patch: Partial<EmailPrefs>) =>
@@ -488,10 +495,11 @@ export const api = {
   // ---- Your data: export and deletion ----
   accountExportUrl: "/api/account/export",
   deletionSummary: () => request<DeletionSummary>("/api/account/deletion-summary"),
-  deleteAccount: (password: string) =>
+  /** `password` null for a login without one (it must have signed in within minutes). */
+  deleteAccount: (password: string | null) =>
     request<{ ok: true }>("/api/account/delete", {
       method: "POST",
-      body: JSON.stringify({ password, confirm: "DELETE" }),
+      body: JSON.stringify(password === null ? { confirm: "DELETE" } : { password, confirm: "DELETE" }),
     }),
 
   // ---- Account members (owner only) ----
