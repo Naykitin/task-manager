@@ -121,8 +121,10 @@ it except as described in the Privacy Policy.
 
 - **Export:** you can download all your data at any time, on every plan,
   including after a downgrade.
-- **Downgrade:** if your account exceeds the Free plan's limits, the extra
-  items become read-only. Nothing is deleted.
+- **Downgrade:** if your account exceeds the Free plan's limits, everything you
+  already have stays and keeps working; you cannot add more boards, clients or
+  people beyond the Free limits, and Pro-only screens (such as reports) are not
+  available. Nothing is deleted.
 - **Backups** are kept for 30 days for recovery from failures; they are not an
   archive you can ask us to restore for you, although we will try if you ask.
 
