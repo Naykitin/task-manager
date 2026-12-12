@@ -10,8 +10,8 @@ import { TaskCard } from "./TaskCard.tsx";
 import { KebabMenu } from "./Popover.tsx";
 import { usePerms } from "../permissions.ts";
 import { Raccoon } from "./Raccoon.tsx";
+import { BODY_DATA, COLUMN_PREFIX } from "../boardCollision.ts";
 
-export const COLUMN_PREFIX = "col:";
 export const columnSortId = (id: string) => COLUMN_PREFIX + id;
 
 interface Props {
@@ -52,7 +52,11 @@ export function ColumnView({
 }: Props) {
   // Droppable so an empty column still accepts task drops (raw column id).
   const { canEdit } = usePerms();
-  const { setNodeRef, isOver } = useDroppable({ id: column.id, disabled: !canEdit });
+  const { setNodeRef, isOver } = useDroppable({
+    id: column.id,
+    data: BODY_DATA,
+    disabled: !canEdit,
+  });
   // The whole column is sortable under a prefixed id so it never collides with
   // the task drop zone above; dragging starts only from the grip handle.
   const {
