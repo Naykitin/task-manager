@@ -210,6 +210,8 @@ export const api = {
     turnstile_token: string | null,
     /** Ticked "send me getting-started tips" (opt-in, off unless ticked). */
     tips = false,
+    /** Ticked "Keep me signed in" (a 30-day cookie; otherwise it ends with the browser). */
+    remember = false,
   ) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
@@ -217,6 +219,7 @@ export const api = {
         email,
         password,
         ...(tips ? { tips: true } : {}),
+        ...(remember ? { remember: true } : {}),
         ...(terms_version ? { terms_version } : {}),
         ...(turnstile_token ? { turnstile_token } : {}),
       }),
@@ -253,10 +256,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ version }),
     }),
-  login: (email: string, password: string, turnstile_token: string | null) =>
+  /** remember: "Keep me signed in" (a 30-day cookie; otherwise it ends with the browser). */
+  login: (email: string, password: string, turnstile_token: string | null, remember = false) =>
     request<{ user: User }>("/api/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password, ...(turnstile_token ? { turnstile_token } : {}) }),
+      body: JSON.stringify({
+        email,
+        password,
+        ...(remember ? { remember: true } : {}),
+        ...(turnstile_token ? { turnstile_token } : {}),
+      }),
     }),
   logout: () => request<{ ok: true }>("/api/auth/logout", { method: "POST" }),
   me: () => request<{ user: User }>("/api/auth/me"),

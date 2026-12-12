@@ -74,14 +74,14 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
+| POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token, tips?, remember? }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set. `remember: true` ("Keep me signed in", strictly `true`) makes the session cookie last 30 days; otherwise it is a browser-session cookie (no Max-Age). The server-side session lasts 30 days either way, and cookies re-issued later (password change, sign out everywhere) keep the choice (`sessions.persistent`) |
 | GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key, email_flows, google_enabled, … }` for the sign-in forms; each `null`/`false` when that feature is off |
-| GET  | `/api/auth/google/start` | "Continue with Google": 302 to Google (PKCE, state cookie) to sign in or up; `?return=account` comes back to Settings → Account. 404 while off (see [Continue with Google](#continue-with-google-optional)) |
+| GET  | `/api/auth/google/start` | "Continue with Google": 302 to Google (PKCE, state cookie) to sign in or up; `?return=account` comes back to Settings → Account; `?remember=1` (exactly) is "Keep me signed in", carried in the signed state cookie. 404 while off (see [Continue with Google](#continue-with-google-optional)) |
 | GET  | `/api/auth/google/callback` | Google's redirect back; signs in (or links, or creates the account) and 302s to the app, errors as `?google_error=<code>` |
 | GET  | `/api/account/sign-in-methods` | the caller's own `{ has_password, google: { email, created_at } \| null }`; 404 while Google sign-in is off |
 | POST | `/api/account/sign-in-methods/google/link` | `{ password }`: re-authenticates (a login without a password: signed in within 10 minutes), sets the state cookie and answers `{ url }` to connect Google to the caller's login; rate-limited like a password check |
 | DELETE | `/api/account/sign-in-methods/google` | disconnect Google from the caller's login; 409 while the login has no password (set one with "Forgot password?" first); open while the account is read-only |
-| POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
+| POST | `/api/auth/login` | `{ email, password, turnstile_token, remember? }`; the token only when Turnstile is on; `remember` as for register |
 | POST | `/api/auth/logout` | clears cookie |
 | GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a member or viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
 | GET  | `/api/account/members` | **owner only** — list `{ id, email, created_at, role, viewer_scope, client_ids }` |

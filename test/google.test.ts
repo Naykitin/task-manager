@@ -694,3 +694,41 @@ describe("turned off", () => {
   it("without the client secret every route answers 404", () => offWith({ GOOGLE_CLIENT_SECRET: undefined }));
   it("without email flows too (no way to set a password, no verified emails)", () => offWith({ EMAIL_FLOWS: undefined }));
 });
+
+describe("keep me signed in", () => {
+  /** A whole Google sign-in started with `query`; the full Set-Cookie of the session. */
+  async function signInWith(query: string): Promise<{ cookie: string; state: Record<string, unknown> }> {
+    const s = await start({ query });
+    // The choice travels in the signed state cookie (its body is base64url JSON).
+    const body = s.cookie.slice(`${STATE_COOKIE}=`.length).split(".")[0];
+    const state = JSON.parse(atob(body.replace(/-/g, "+").replace(/_/g, "/"))) as Record<string, unknown>;
+    const res = await raw(`/api/auth/google/callback?code=test-code&state=${encodeURIComponent(s.state)}`, [s.cookie]);
+    expect(res.status).toBe(302);
+    const cookie = cookieNamed(res, SESSION);
+    expect(cookie, "session cookie").toBeTruthy();
+    return { cookie: cookie!, state };
+  }
+
+  it("without remember=1 the session cookie ends with the browser", async () => {
+    const { cookie, state } = await signInWith("");
+    expect(state.k).toBeUndefined();
+    expect(cookie).not.toMatch(/Max-Age|Expires/i);
+    for (const flag of ["HttpOnly", "Secure", "SameSite=Lax", "Path=/"]) expect(cookie).toContain(flag);
+  });
+
+  it("remember=1 is carried through Google and gives a 30-day cookie, stored on the session", async () => {
+    const { cookie, state } = await signInWith("?remember=1");
+    expect(state.k).toBe(true);
+    expect(cookie).toContain(`Max-Age=${60 * 60 * 24 * 30}`);
+    const row = await env.DB.prepare("SELECT s.persistent FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ?")
+      .bind(googleUser.email)
+      .first<{ persistent: number }>();
+    expect(row?.persistent).toBe(1);
+  });
+
+  it.each([["?remember=yes"], ["?remember=true"], ["?remember=01"], ["?remember="]])("%s is not remember=1", async (query) => {
+    const { cookie, state } = await signInWith(query);
+    expect(state.k).toBeUndefined();
+    expect(cookie).not.toMatch(/Max-Age/i);
+  });
+});

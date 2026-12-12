@@ -70,6 +70,8 @@ async function invalidateOtherSessions(
   req: Request,
   env: Env,
   userId: string,
+  /** The current session's "Keep me signed in" choice: this device's new session keeps it. */
+  persistent: boolean,
   revokeApiKeys: boolean,
   /** A new password hash, written in the same batch: the cut happens with it or not at all. */
   newPasswordHash?: string,
@@ -87,10 +89,11 @@ async function invalidateOtherSessions(
     userAgent: req.headers.get("user-agent"),
     // A new password was just typed (a real sign-in); sign out everywhere is not one.
     signedIn: newPasswordHash !== undefined,
+    persistent,
   });
   const res = json(
     { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0, google } },
-    { headers: { "Set-Cookie": sessionCookie(token) } },
+    { headers: { "Set-Cookie": sessionCookie(token, persistent) } },
   );
   return { res, googleRemoved: google > 0, keysRevoked: revokeApiKeys ? (keys.meta.changes ?? 0) : 0 };
 }
@@ -103,7 +106,14 @@ export const NO_PASSWORD_YET =
 const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_keys !== false;
 
 /** POST /api/account/password - { current_password, new_password } */
-export async function changePassword(req: Request, userId: string, env: Env, ctx?: ExecutionContext): Promise<Response> {
+export async function changePassword(
+  req: Request,
+  userId: string,
+  env: Env,
+  /** This device's "Keep me signed in" choice (Identity.sessionPersistent), kept for its new cookie. */
+  persistent: boolean,
+  ctx?: ExecutionContext,
+): Promise<Response> {
   const body = await readJson<{ current_password?: unknown; new_password?: unknown; revoke_api_keys?: unknown }>(req);
   const current = requireString(body.current_password, "current_password", { max: 200 });
   const next = requireString(body.new_password, "new_password", NEW_PASSWORD_RULES);
@@ -117,13 +127,13 @@ export async function changePassword(req: Request, userId: string, env: Env, ctx
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  const { res, googleRemoved, keysRevoked } = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
+  const { res, googleRemoved, keysRevoked } = await invalidateOtherSessions(req, env, userId, persistent, revokeKeysOf(body), await hashPassword(next));
   await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req, googleRemoved, keysRevoked));
   return res;
 }
 
 /** POST /api/account/sign-out-everywhere - { revoke_api_keys? }: ends sessions on all other devices. */
-export async function signOutEverywhere(req: Request, userId: string, env: Env): Promise<Response> {
+export async function signOutEverywhere(req: Request, userId: string, env: Env, persistent: boolean): Promise<Response> {
   const text = await readBodyText(req);
   let body: { revoke_api_keys?: unknown } = {};
   if (text.trim()) {
@@ -133,7 +143,7 @@ export async function signOutEverywhere(req: Request, userId: string, env: Env):
       throw new HttpError(400, "Invalid JSON body");
     }
   }
-  return (await invalidateOtherSessions(req, env, userId, revokeKeysOf(body ?? {}))).res;
+  return (await invalidateOtherSessions(req, env, userId, persistent, revokeKeysOf(body ?? {}))).res;
 }
 
 /** GET /api/account/sessions - this login's signed-in devices (browser sessions). */

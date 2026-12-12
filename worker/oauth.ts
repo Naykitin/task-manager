@@ -609,8 +609,10 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
   if (verifiedHash) {
     try {
       cookie = {
+        // A browser-session cookie: this page has no "Keep me signed in" box (auth.ts sessionCookie).
         "set-cookie": sessionCookie(
           await createSessionToken(userId, env, { userAgent: req.headers.get("user-agent"), passwordHash: verifiedHash }),
+          false,
         ),
       };
     } catch (e) {

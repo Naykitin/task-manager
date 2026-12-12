@@ -397,7 +397,7 @@ async function authedRoute(
   }
   if (a === "account" && b === "password" && !c && method === "POST") {
     if (!(await allow(env.AUTH_LIMITER, `pwcheck:${actorId}`))) return tooManyRequests(); // shared with account delete: one budget of password guesses
-    return account.changePassword(req, actorId, env, ctx);
+    return account.changePassword(req, actorId, env, who.sessionPersistent === true, ctx);
   }
   if (a === "account" && b === "members" && !c) {
     if (method === "GET") return members.listMembers(who, env);
@@ -427,7 +427,7 @@ async function authedRoute(
     return authRoutes.acceptTerms(req, actorId, env);
   }
   if (a === "account" && b === "sign-out-everywhere" && !c && method === "POST") {
-    return account.signOutEverywhere(req, actorId, env);
+    return account.signOutEverywhere(req, actorId, env, who.sessionPersistent === true);
   }
   if (a === "account" && b === "verify-email" && c === "resend" && !d && method === "POST" && emailFlowsEnabled(env)) {
     if (!(await allow(env.AUTH_LIMITER, `verify-resend:${actorId}`))) return tooManyRequests();

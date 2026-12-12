@@ -104,6 +104,8 @@ interface StateData {
   u?: string;
   /** After a sign-in, open Settings > Account (re-authentication for deleting the account). */
   r?: "account";
+  /** "Keep me signed in" was ticked (sign-in only): a 30-day session cookie. Absent = no. */
+  k?: true;
   /** expires (ms) */
   x: number;
 }
@@ -140,6 +142,7 @@ async function readState(env: Env, raw: string | null): Promise<StateData | null
     const data = JSON.parse(new TextDecoder().decode(fromB64url(body))) as StateData;
     if (typeof data.s !== "string" || typeof data.n !== "string" || typeof data.v !== "string") return null;
     if (data.m !== "in" && data.m !== "link") return null;
+    if (data.k !== undefined && data.k !== true) return null;
     if (typeof data.x !== "number" || data.x < Date.now()) return null;
     return data;
   } catch {
@@ -193,7 +196,7 @@ async function sha256(s: string): Promise<Uint8Array> {
 const notFound = () => json({ error: "Not found" }, { status: 404 });
 
 /** The Google authorization URL for a new flow, and the state cookie that goes with it. */
-async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "u" | "r">): Promise<{ url: string; cookie: string }> {
+async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "u" | "r" | "k">): Promise<{ url: string; cookie: string }> {
   const data: StateData = { s: randomToken(), n: randomToken(), v: randomToken(), x: Date.now() + STATE_TTL_MS, ...opts };
   const auth = new URL(GOOGLE_AUTH_URL);
   auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID!.trim());
@@ -208,7 +211,11 @@ async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "
   return { url: auth.toString(), cookie: stateCookie(await signState(env, data)) };
 }
 
-/** GET /api/auth/google/start[?return=account]: sign in or sign up (never a connect). */
+/**
+ * GET /api/auth/google/start[?return=account][&remember=1]: sign in or sign up (never a
+ * connect). `remember=1` (exactly) is the "Keep me signed in" box: carried in the signed
+ * state cookie to the callback, which then sets a 30-day session cookie.
+ */
 export async function googleStart(_req: Request, env: Env, url: URL): Promise<Response> {
   if (!googleEnabled(env)) return notFound();
   // The state cookie must live on the host Google sends the browser back to.
@@ -218,7 +225,11 @@ export async function googleStart(_req: Request, env: Env, url: URL): Promise<Re
   }
   // Only a fixed place to come back to: never a URL from the query (no open redirect).
   const r = url.searchParams.get("return") === "account" ? "account" : undefined;
-  const flow = await beginFlow(env, appOrigin(env, url), { m: "in", r });
+  // Exactly "1"; anything else (or nothing) is a browser-session cookie. The Settings
+  // re-authentication (return=account) has no box: it signs out first and is followed by
+  // deleting the account, so a session cookie is right there.
+  const k = url.searchParams.get("remember") === "1" ? (true as const) : undefined;
+  const flow = await beginFlow(env, appOrigin(env, url), { m: "in", r, k });
   return redirect(flow.url, [flow.cookie]);
 }
 
@@ -367,7 +378,8 @@ export async function googleCallback(req: Request, env: Env, url: URL, ctx?: Exe
   const found = await resolveLogin(env, claims);
   if (typeof found === "string") return fail(found);
   const ua = req.headers.get("user-agent");
-  const sessionToken = await createSessionToken(found.userId, env, { userAgent: ua, issuedAt: found.issuedAt });
+  const persistent = state.k === true;
+  const sessionToken = await createSessionToken(found.userId, env, { userAgent: ua, issuedAt: found.issuedAt, persistent });
   await inBackground(ctx, async () => {
     if (found.linked) await notifyGoogleLinked(env, found.userId, req, found.linked);
     await recordSignIn(env, found.userId, ua, req);
@@ -375,7 +387,7 @@ export async function googleCallback(req: Request, env: Env, url: URL, ctx?: Exe
     // anyone welcomed before, a member, or a login confirmed long ago.
     await sendWelcomeIfDue(env, found.userId, req);
   });
-  return redirect(back(origin, state, {}), [clearStateCookie(), sessionCookie(sessionToken)]);
+  return redirect(back(origin, state, {}), [clearStateCookie(), sessionCookie(sessionToken, persistent)]);
 }
 
 interface LoginRow {

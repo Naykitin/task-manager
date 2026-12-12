@@ -153,6 +153,13 @@ export async function createSessionToken(
      * (sessionIsRecent). Default true.
      */
     signedIn?: boolean;
+    /**
+     * "Keep me signed in" was ticked: the cookie lasts SESSION_TTL_SECONDS instead of
+     * ending with the browser (sessionCookie). Stored on the row so a cookie re-issued for
+     * this device later (password change, sign out everywhere) keeps the choice.
+     * Default false. The server-side lifetime is the same either way.
+     */
+    persistent?: boolean;
   } = {},
 ): Promise<string> {
   const sid = newId();
@@ -164,14 +171,15 @@ export async function createSessionToken(
     // (idx_mcp_audit_created covers it).
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE created_at < ?").bind(auditCutoff()),
     env.DB.prepare(
-      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at, signed_in_at)
-       SELECT ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
+      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at, signed_in_at, persistent)
+       SELECT ?, ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
     ).bind(
       sid,
       userId,
       opts.userAgent ? opts.userAgent.slice(0, 200) : null,
       new Date().toISOString(),
       opts.signedIn === false ? null : new Date().toISOString(),
+      opts.persistent === true ? 1 : 0,
       opts.passwordHash ?? null,
       userId,
       opts.passwordHash ?? null,
@@ -208,6 +216,8 @@ export interface Identity {
   actorId: string;
   /** The browser session making the request (sessions.id); absent for API keys and OAuth. */
   sessionId?: string;
+  /** That session's "Keep me signed in" choice (sessions.persistent); absent without a session. */
+  sessionPersistent?: boolean;
   accountId: string;
   role: Role;
   clientScope: "all" | "selected" | null;
@@ -321,12 +331,20 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
     if (typeof payload.sid !== "string") return null;
     const row = await env.DB.prepare(
       `SELECT u.sessions_valid_after, s.revoked_at AS session_revoked_at, s.last_seen_at AS session_seen_at,
+              s.persistent AS session_persistent,
               ${IDENTITY_COLUMNS}
          FROM users u JOIN sessions s ON s.id = ? AND s.user_id = u.id
         WHERE u.id = ?`,
     )
       .bind(payload.sid, payload.sub)
-      .first<{ sessions_valid_after: string | null; session_revoked_at: string | null; session_seen_at: string | null } & IdentityRow>();
+      .first<
+        {
+          sessions_valid_after: string | null;
+          session_revoked_at: string | null;
+          session_seen_at: string | null;
+          session_persistent: number | null;
+        } & IdentityRow
+      >();
     if (!row || row.session_revoked_at) return null;
     if (
       row.sessions_valid_after &&
@@ -344,7 +362,7 @@ export async function resolveSession(token: string, env: Env): Promise<Identity 
         .run()
         .catch(() => undefined);
     }
-    return { ...identityFromRow(payload.sub, row), sessionId: payload.sid };
+    return { ...identityFromRow(payload.sub, row), sessionId: payload.sid, sessionPersistent: row.session_persistent === 1 };
   } catch {
     return null;
   }
@@ -355,15 +373,27 @@ export async function verifySessionToken(token: string, env: Env): Promise<strin
   return (await resolveSession(token, env))?.actorId ?? null;
 }
 
-export function sessionCookie(token: string): string {
+/**
+ * The session cookie. Without "Keep me signed in" (`persistent` false) it has no Max-Age
+ * or Expires: a browser-session cookie, gone when the browser closes (AEPD cookie guide,
+ * WP194 3.2: a login cookie should last the session unless the person chooses longer).
+ * With it, 30 days as the session itself. Every caller states the choice; a cookie
+ * re-issued for an existing session passes that session's (Identity.sessionPersistent).
+ */
+export function sessionCookie(token: string, persistent: boolean): string {
   return [
     `${COOKIE_NAME}=${token}`,
     "HttpOnly",
     "Secure",
     "SameSite=Lax",
     "Path=/",
-    `Max-Age=${SESSION_TTL_SECONDS}`,
+    ...(persistent === true ? [`Max-Age=${SESSION_TTL_SECONDS}`] : []),
   ].join("; ");
+}
+
+/** A request body's `remember`: only a real `true` keeps the person signed in. */
+export function wantsRemember(value: unknown): boolean {
+  return value === true;
 }
 
 /** Revokes the session a token names (sign out); a bad or expired token is ignored. */

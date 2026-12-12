@@ -45,5 +45,7 @@ export function takeGoogleResult(): GoogleResult {
 
 /** Starts the Google flow (a top-level navigation: the Worker redirects to Google). */
 export const GOOGLE_START = "/api/auth/google/start";
+/** The start URL carrying "Keep me signed in" (the Worker accepts exactly remember=1). */
+export const googleStartUrl = (remember: boolean) => (remember ? `${GOOGLE_START}?remember=1` : GOOGLE_START);
 /** Signs in with Google and comes back to Settings > Account (to confirm a deletion). */
 export const GOOGLE_REAUTH = "/api/auth/google/start?return=account";

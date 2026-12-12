@@ -4,7 +4,7 @@ import { api, ApiError } from "../api.ts";
 import { PRIVACY_URL, TERMS_URL } from "../legal.ts";
 import { PasswordInput } from "./PasswordInput.tsx";
 import { TurnstileWidget } from "./TurnstileWidget.tsx";
-import { GOOGLE_START, takeGoogleResult } from "../googleResult.ts";
+import { googleStartUrl, takeGoogleResult } from "../googleResult.ts";
 
 /**
  * Google's sign-in button: a plain link, the Worker redirects to Google (no script).
@@ -62,6 +62,9 @@ export function AuthPage() {
   const [accepted, setAccepted] = useState(false);
   // Getting-started emails: opt-in, unticked by default (legal register row 30).
   const [tips, setTips] = useState(false);
+  // "Keep me signed in": unticked by default, so the login cookie ends with the browser
+  // (legal self-check, AEPD cookie guide); ticked, it lasts 30 days. Also for Google.
+  const [remember, setRemember] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   // Bumped after every attempt: a Turnstile token works only once.
   const [resetKey, setResetKey] = useState(0);
@@ -95,9 +98,9 @@ export function AuthPage() {
         setResetKey((k) => k + 1);
         setSent(r.message);
       } else if (mode === "login") {
-        await login(email, password, token);
+        await login(email, password, token, remember);
       } else {
-        await register(email, password, termsVersion && accepted ? termsVersion : null, token, tips);
+        await register(email, password, termsVersion && accepted ? termsVersion : null, token, tips, remember);
       }
     } catch (err) {
       setResetKey((k) => k + 1);
@@ -128,7 +131,7 @@ export function AuthPage() {
 
         {google && mode !== "forgot" && (
           <>
-            <GoogleButton href={GOOGLE_START} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
+            <GoogleButton href={googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
             <div className="auth-or">or with email</div>
           </>
         )}
@@ -198,6 +201,13 @@ export function AuthPage() {
           <label className="auth-consent">
             <input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />
             <span>Email me two short getting-started tips (optional; turn off any time)</span>
+          </label>
+        )}
+
+        {mode !== "forgot" && (
+          <label className="auth-consent">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <span>Keep me signed in (30 days; unticked, you are signed out when the browser closes)</span>
           </label>
         )}
 
