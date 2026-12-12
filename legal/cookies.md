@@ -114,8 +114,8 @@ the Standard Contractual Clauses in Google's data processing terms (GDPR art.
 > retention is 2 months, Google signals and data sharing are off, and Google's
 > data processing terms are accepted. These are console settings, not code.
 
-**Change or withdraw your choice** at any time with **Cookie settings** at the
-bottom of the home page: Reject stops Google Analytics (the page reloads if it
+**Change or withdraw your choice** at any time: [open Cookie settings](/#cookie-settings)
+(also at the bottom of the home page). Reject stops Google Analytics (the page reloads if it
 was running) and deletes the `_ga` cookies. You can also delete them in your
 browser settings.
 
