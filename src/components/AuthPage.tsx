@@ -129,6 +129,14 @@ export function AuthPage() {
               : "Sign up with your email and a password."}
         </p>
 
+        {/* Above the Google button: it applies to both ways of signing in. */}
+        {mode !== "forgot" && (
+          <label className="auth-consent">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <span>Keep me signed in (30 days; unticked, you are signed out when the browser closes)</span>
+          </label>
+        )}
+
         {google && mode !== "forgot" && (
           <>
             <GoogleButton href={googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
@@ -201,13 +209,6 @@ export function AuthPage() {
           <label className="auth-consent">
             <input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />
             <span>Email me two short getting-started tips (optional; turn off any time)</span>
-          </label>
-        )}
-
-        {mode !== "forgot" && (
-          <label className="auth-consent">
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            <span>Keep me signed in (30 days; unticked, you are signed out when the browser closes)</span>
           </label>
         )}
 
