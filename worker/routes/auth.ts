@@ -162,10 +162,13 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
     /** The version of the Terms the person saw and ticked (see lib/terms.ts). */
     terms_version?: string;
     turnstile_token?: string;
+    /** Opted in to the getting-started emails (lib/onboarding.ts); off unless true. */
+    tips?: boolean;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
+  const tips = body.tips === true;
 
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
@@ -189,6 +192,11 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
     await env.DB.batch([
       env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
       ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
+      // The opt-in is stored either way, so "off" is an explicit choice too.
+      env.DB.prepare("INSERT INTO email_prefs (user_id, onboarding_tips, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").bind(
+        id,
+        tips ? 1 : 0,
+      ),
       ...defaultBoardStatements(env, id),
     ]);
   } catch (e) {

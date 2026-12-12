@@ -59,7 +59,7 @@ export interface EmailPrefs {
   onboarding_tips: boolean;
 }
 
-export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true };
+export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: false };
 export const TIMER_HOURS_MIN = 1;
 export const TIMER_HOURS_MAX = 12;
 
@@ -192,8 +192,12 @@ const PREF_COLUMN: Record<SwitchableType, string> = {
 export async function unsubscribe(env: Env, userId: string, type: SwitchableType): Promise<void> {
   // The column comes from this fixed map, never from the request.
   const column = PREF_COLUMN[type];
+  // A new row writes onboarding_tips = 0 explicitly: the getting-started emails are
+  // opt-in, and the column default (1, migration 0036) must never switch them on.
+  const extra = column === "onboarding_tips" ? "" : ", onboarding_tips";
+  const extraValue = column === "onboarding_tips" ? "" : ", 0";
   await env.DB.prepare(
-    `INSERT INTO email_prefs (user_id, ${column}, updated_at) SELECT ?1, 0, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
+    `INSERT INTO email_prefs (user_id, ${column}${extra}, updated_at) SELECT ?1, 0${extraValue}, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
      ON CONFLICT(user_id) DO UPDATE SET ${column} = 0, updated_at = ?2`,
   )
     .bind(userId, new Date().toISOString())
@@ -440,6 +444,8 @@ export async function notifyPasswordChanged(
   req?: Request,
   /** "Continue with Google" was disconnected with it (routes/account.ts cutAccessStatements). */
   googleRemoved = false,
+  /** API keys revoked with it (0: none existed, or the person kept them). */
+  keysRevoked = 0,
 ): Promise<void> {
   const origin = appOrigin(env, req);
   const user = await loadLogin(env, userId);
@@ -454,6 +460,11 @@ export async function notifyPasswordChanged(
         ? `The password of your Naykit login ${user.email} was changed with a reset link at ${utcTime(Date.now())}.`
         : `The password of your Naykit login ${user.email} was changed at ${utcTime(Date.now())}.`,
       "You were signed out on your other devices, and connected AI apps were disconnected.",
+      ...(keysRevoked > 0
+        ? [
+            `Your API keys (${keysRevoked}) were revoked too: tools that used them stop working until you create a new key in Settings > Integrations.`,
+          ]
+        : []),
       ...(googleRemoved
         ? ["Google sign-in was disconnected from this login too; connect it again in Settings > Account if you use it."]
         : []),

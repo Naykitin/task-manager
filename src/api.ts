@@ -203,12 +203,20 @@ async function request<T>(
 export const api = {
   // ---- Auth ----
   /** terms_version: the version the person ticked (null while consent is off). */
-  register: (email: string, password: string, terms_version: string | null, turnstile_token: string | null) =>
+  register: (
+    email: string,
+    password: string,
+    terms_version: string | null,
+    turnstile_token: string | null,
+    /** Ticked "send me getting-started tips" (opt-in, off unless ticked). */
+    tips = false,
+  ) =>
     request<{ user: User }>("/api/auth/register", {
       method: "POST",
       body: JSON.stringify({
         email,
         password,
+        ...(tips ? { tips: true } : {}),
         ...(terms_version ? { terms_version } : {}),
         ...(turnstile_token ? { turnstile_token } : {}),
       }),

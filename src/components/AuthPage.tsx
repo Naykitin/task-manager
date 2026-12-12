@@ -60,6 +60,8 @@ export function AuthPage() {
   const [termsVersion, setTermsVersion] = useState<string | null>(null);
   const [siteKey, setSiteKey] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(false);
+  // Getting-started emails: opt-in, unticked by default (legal register row 30).
+  const [tips, setTips] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   // Bumped after every attempt: a Turnstile token works only once.
   const [resetKey, setResetKey] = useState(0);
@@ -95,7 +97,7 @@ export function AuthPage() {
       } else if (mode === "login") {
         await login(email, password, token);
       } else {
-        await register(email, password, termsVersion && accepted ? termsVersion : null, token);
+        await register(email, password, termsVersion && accepted ? termsVersion : null, token, tips);
       }
     } catch (err) {
       setResetKey((k) => k + 1);
@@ -180,15 +182,22 @@ export function AuthPage() {
               onChange={(e) => setAccepted(e.target.checked)}
             />
             <span>
-              I accept the{" "}
+              I am 18 or older, I accept the{" "}
               <a href={TERMS_URL} target="_blank" rel="noopener noreferrer">
                 Terms of Service
               </a>{" "}
-              and the{" "}
+              and I have read the{" "}
               <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
                 Privacy Policy
               </a>
             </span>
+          </label>
+        )}
+
+        {mode === "register" && (
+          <label className="auth-consent">
+            <input type="checkbox" checked={tips} onChange={(e) => setTips(e.target.checked)} />
+            <span>Email me two short getting-started tips (optional; turn off any time)</span>
           </label>
         )}
 

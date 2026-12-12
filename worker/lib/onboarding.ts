@@ -21,7 +21,7 @@
 // emails ever count as commercial, would not cover them). There is no way for a member to
 // sign up on their own: whoever signs up is an owner.
 //
-// Only to a confirmed address, only while email_prefs.onboarding_tips is on (default on;
+// Only to a confirmed address, only while email_prefs.onboarding_tips is on (opt-in: ticked at sign-up or in Settings;
 // both emails carry a one-click opt-out with List-Unsubscribe headers, and Settings >
 // Notifications has the switch), within the global daily cap of kind "onboarding" and the
 // per-address cap of lib/notifications.ts. A deleted login has no row: nothing is sent.
@@ -147,7 +147,7 @@ const WELCOME_DUE = `
      AND u.email_verified_at IS NOT NULL AND u.email_verified_at > ?1
      AND u.created_at > ?2
      AND u.welcome_email_at IS NULL
-     AND COALESCE(p.onboarding_tips, 1) = 1`;
+     AND COALESCE(p.onboarding_tips, 0) = 1`;
 
 /** Claims, sends and settles one welcome. True when it went out. */
 async function sendWelcomeTo(env: Env, origin: string, user: { id: string; email: string }, now: number): Promise<boolean> {
@@ -215,7 +215,7 @@ export async function runOnboardingEmails(env: Env, now = Date.now()): Promise<{
           AND u.email_verified_at IS NOT NULL
           AND u.welcome_email_at IS NOT NULL AND u.welcome_email_at <= ?1 AND u.welcome_email_at > ?2
           AND u.getting_started_email_at IS NULL
-          AND COALESCE(p.onboarding_tips, 1) = 1)
+          AND COALESCE(p.onboarding_tips, 0) = 1)
       WHERE NOT (tasked AND tracked AND ai)
       ORDER BY welcome_email_at
       LIMIT ?4`,

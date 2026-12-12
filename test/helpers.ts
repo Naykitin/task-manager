@@ -93,9 +93,12 @@ export async function waitForEmail(match: (m: EmailMessage) => boolean, what = "
  */
 export async function register(
   email: string,
-  opts: { plan?: "free" | "pro" | "team"; verified?: boolean } = {},
+  opts: { plan?: "free" | "pro" | "team"; verified?: boolean; tips?: boolean } = {},
 ): Promise<Session> {
-  const r = await api("/api/auth/register", { method: "POST", body: { email, password: PASSWORD, terms_version: TERMS } });
+  const r = await api("/api/auth/register", {
+    method: "POST",
+    body: { email, password: PASSWORD, terms_version: TERMS, ...(opts.tips ? { tips: true } : {}) },
+  });
   if (r.status !== 201) throw new Error(`register ${email} -> ${r.status}: ${r.text}`);
   const id: string = r.body.user.id;
   if (env.EMAIL_FLOWS === "1" && env.EMAIL_PROVIDER === "test") {
