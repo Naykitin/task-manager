@@ -182,11 +182,11 @@ export function AuthPage() {
               onChange={(e) => setAccepted(e.target.checked)}
             />
             <span>
-              I accept the{" "}
+              I am 18 or older, I accept the{" "}
               <a href={TERMS_URL} target="_blank" rel="noopener noreferrer">
                 Terms of Service
               </a>{" "}
-              and the{" "}
+              and I have read the{" "}
               <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
                 Privacy Policy
               </a>

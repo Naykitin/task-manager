@@ -33,11 +33,11 @@ export function TermsGate({ version }: { version: string }) {
           Terms of Service
         </h1>
         <p className="auth-sub">
-          To continue, please read and accept the{" "}
+          To continue, please confirm you are 18 or older and accept the{" "}
           <a href={TERMS_URL} target="_blank" rel="noopener noreferrer">
             Terms of Service
           </a>{" "}
-          and the{" "}
+          after reading the{" "}
           <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
             Privacy Policy
           </a>
@@ -45,7 +45,7 @@ export function TermsGate({ version }: { version: string }) {
         </p>
         {error && <div className="auth-error">{error}</div>}
         <button className="btn primary block" type="button" disabled={busy} onClick={() => void accept()}>
-          {busy ? "Please wait…" : "I accept"}
+          {busy ? "Please wait…" : "I am 18+ and accept"}
         </button>
         <div className="auth-switch">
           <button type="button" className="link" onClick={() => void logout()}>
