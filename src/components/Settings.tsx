@@ -22,6 +22,8 @@ import { getPrefs, setPrefs as setNotifyPrefs, type NotifyPrefs } from "../notif
 import { usePerms } from "../permissions.ts";
 import { getSkin, getThemeMode, setSkin, setThemeMode, type Skin, type ThemeMode } from "../theme.ts";
 import { viewportInfo } from "../pwaViewport.ts";
+import { promptInstall, useInstall } from "../install.ts";
+import { useSiteLinks } from "../siteLinks.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { CsvImport } from "./CsvImport.tsx";
 import { Clients } from "./Clients.tsx";
@@ -1253,10 +1255,40 @@ function AppearanceSection() {
           </p>
         </div>
       )}
+      <InstallApp />
       <details className="display-info">
         <summary className="muted">Display info</summary>
         <DisplayInfo />
       </details>
+    </div>
+  );
+}
+
+/** Install as an app: the browser's dialog where it offers one, the Safari steps on iPhone/iPad. */
+function InstallApp() {
+  const { canPrompt, iosHint, installed } = useInstall();
+  return (
+    <div className="settings-form">
+      <h4>App</h4>
+      {installed ? (
+        <p className="muted small">Naykit is installed on this device and runs in its own window.</p>
+      ) : canPrompt ? (
+        <>
+          <p className="muted small">Install Naykit to open it from your dock or home screen, in its own window.</p>
+          <button type="button" className="btn" onClick={() => void promptInstall()}>
+            Install app
+          </button>
+        </>
+      ) : iosHint ? (
+        <p className="muted small">
+          To install Naykit, tap <strong>Share</strong> in Safari, then <strong>Add to Home Screen</strong>.
+        </p>
+      ) : (
+        <p className="muted small">
+          This browser does not offer to install Naykit from the page. In Chrome or Edge, use the install icon in
+          the address bar.
+        </p>
+      )}
     </div>
   );
 }
@@ -1363,9 +1395,38 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
           <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
             Source code
           </a>
+          <SiteFooterLinks />
         </p>
       </div>
     </div>
+  );
+}
+
+/** About / Terms / Privacy / Support after the source link, once the public site is served. */
+function SiteFooterLinks() {
+  const links = useSiteLinks();
+  if (!links) return null;
+  return (
+    <>
+      {" · "}
+      <a href={links.about} target="_blank" rel="noopener">
+        About Naykit
+      </a>
+      {" · "}
+      <a href={links.terms} target="_blank" rel="noopener">
+        Terms
+      </a>
+      {" · "}
+      <a href={links.privacy} target="_blank" rel="noopener">
+        Privacy
+      </a>
+      {links.support && (
+        <>
+          {" · "}
+          <a href={links.support}>Support</a>
+        </>
+      )}
+    </>
   );
 }
 

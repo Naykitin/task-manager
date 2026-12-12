@@ -1338,6 +1338,24 @@ select {
 .menu-item.danger {
   color: var(--rose);
 }
+a.menu-item {
+  text-decoration: none;
+}
+.menu-links {
+  display: flex;
+  gap: 14px;
+  padding: 4px 10px 6px;
+  font-size: 12px;
+}
+.menu-links a {
+  color: var(--text-dim);
+  text-decoration: none;
+}
+.menu-links a:hover,
+.menu-links a:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}
 .menu-sep {
   height: 1px;
   margin: 4px 6px;

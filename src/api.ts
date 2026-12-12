@@ -212,7 +212,7 @@ export const api = {
     }),
   /** What the sign-in forms need; each null when that feature is off. */
   authConfig: () =>
-    request<{ terms_version: string | null; turnstile_site_key: string | null; email_flows?: boolean }>("/api/auth/config"),
+    request<{ terms_version: string | null; turnstile_site_key: string | null; email_flows?: boolean; site_url?: string | null; support_email?: string | null }>("/api/auth/config"),
   /** Always the same answer, whether or not the address has an account. */
   requestPasswordReset: (email: string, turnstile_token: string | null) =>
     request<{ ok: true; message: string }>("/api/auth/password-reset/request", {

@@ -1,3 +1,4 @@
+import { authConfig } from "../worker/routes/auth.ts";
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
 import { hosts, routeByHost } from "../worker/hosts.ts";
@@ -320,5 +321,21 @@ describe("through the Worker", () => {
     const r = await api("/api/health");
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ ok: true, db: "ok" });
+  });
+});
+
+describe("authConfig: links to the public site", () => {
+  it("no site: no site_url and no support address", async () => {
+    const r = await (authConfig({ ...env, APP_HOST: "", SITE_HOST: "", EMAIL_REPLY_TO: "support@naykit.test" } as unknown as Env)).json<Record<string, unknown>>();
+    expect(r.site_url).toBeNull();
+    expect(r.support_email).toBeNull();
+  });
+  it("site served: its https URL and the support address, a header-unsafe address left out", async () => {
+    const base = { ...env, APP_HOST: APP, SITE_HOST: " Naykit.TEST " } as unknown as Env;
+    const r = await authConfig({ ...base, EMAIL_REPLY_TO: "support@naykit.test" } as Env).json<Record<string, unknown>>();
+    expect(r.site_url).toBe("https://naykit.test");
+    expect(r.support_email).toBe("support@naykit.test");
+    const bad = await authConfig({ ...base, EMAIL_REPLY_TO: "x@naykit.test\r\nBcc: y@evil.test" } as Env).json<Record<string, unknown>>();
+    expect(bad.support_email).toBeNull();
   });
 });
