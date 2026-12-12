@@ -198,7 +198,7 @@ describe("email preferences belong to each login", () => {
     const s = who();
     const ownerBefore = (await ok("/api/account/email-prefs", { as: A.owner })).prefs;
     const r = await ok("/api/account/email-prefs", { method: "PATCH", as: s, body: { security_alerts: false, timer_hours: 9 } });
-    expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 9 });
+    expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 9, onboarding_tips: true });
     expect((await ok("/api/account/email-prefs", { as: A.owner })).prefs).toEqual(ownerBefore);
   });
 

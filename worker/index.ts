@@ -204,7 +204,7 @@ async function route(
       }
       if (c === "request") return email.requestPasswordReset(req, env, ctx);
       if (c === "confirm") return email.confirmPasswordReset(req, env, ctx);
-      return email.verifyEmail(req, env);
+      return email.verifyEmail(req, env, ctx);
     }
     if (b === "me" && method === "GET") {
       const { actorId } = await requireAuth(req, env);

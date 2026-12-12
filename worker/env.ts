@@ -60,6 +60,12 @@ export interface Env {
    */
   EMAIL_FLOWS?: string;
   /**
+   * "1" (with EMAIL_FLOWS) turns on the getting-started emails: a welcome after the
+   * address is confirmed and one follow-up with tips (lib/onboarding.ts). Off in
+   * production until their legal review (register item 29); on in staging.
+   */
+  ONBOARDING_EMAILS?: string;
+  /**
    * Who sends the emails (lib/email.ts): "scaleway", "test" (tests only: an in-memory
    * capture) or unset (sending is off: the routes answer the same, nothing is sent).
    */

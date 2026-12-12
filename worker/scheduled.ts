@@ -4,6 +4,7 @@ import type { Env } from "./env.ts";
 import { runBackup } from "./lib/backup.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import { runTimerReminders } from "./lib/notifications.ts";
+import { runOnboardingEmails } from "./lib/onboarding.ts";
 
 /** The backup's schedule (03:17 UTC); keep it equal to the string in wrangler.jsonc. */
 export const BACKUP_CRON = "17 3 * * *";
@@ -21,6 +22,11 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     if (!emailFlowsEnabled(env)) return;
     const sent = await runTimerReminders(env, now);
     if (sent) console.log(`timer reminders: ${sent} sent`);
+    // Getting-started emails (lib/onboarding.ts): only with ONBOARDING_EMAILS on too.
+    const onboarding = await runOnboardingEmails(env, now);
+    if (onboarding.welcome || onboarding.followUp) {
+      console.log(`getting-started emails: ${onboarding.welcome} welcome, ${onboarding.followUp} follow-up sent`);
+    }
     return;
   }
   console.warn(`scheduled: no job for cron "${cron}"`);

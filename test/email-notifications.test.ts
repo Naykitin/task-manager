@@ -130,7 +130,7 @@ const hoursAgo = (h: number, from = Date.now()) => new Date(from - h * 3_600_000
 describe("email preferences", () => {
   it("default to security alerts and timer reminders on at 4 hours", async () => {
     const s = await register("prefs-default@example.test");
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true });
   });
 
   it("validate every field and refuse unknown ones", async () => {
@@ -144,6 +144,7 @@ describe("email preferences", () => {
       { timer_hours: 2.5 },
       { timer_hours: "3" },
       { timer_hours: null },
+      { onboarding_tips: "no" },
       { weekly: true },
       [],
     ];
@@ -151,9 +152,9 @@ describe("email preferences", () => {
       const r = await api("/api/account/email-prefs", { method: "PATCH", as: s, body });
       expect(r.status, JSON.stringify(body)).toBe(400);
     }
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true });
     const r = await ok("/api/account/email-prefs", { method: "PATCH", as: s, body: { timer_hours: 12, security_alerts: false } });
-    expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 12 });
+    expect(r.prefs).toEqual({ security_alerts: false, timer_running: true, timer_hours: 12, onboarding_tips: true });
     expect(await prefsOf(s)).toEqual(r.prefs);
   });
 
@@ -164,13 +165,13 @@ describe("email preferences", () => {
     await ok("/api/account/email-prefs", { method: "PATCH", as: owner, body: { security_alerts: false } });
     await ok("/api/account/email-prefs", { method: "PATCH", as: viewer, body: { timer_running: false } });
     expect((await prefsOf(owner)).security_alerts).toBe(false);
-    expect(await prefsOf(member)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
-    expect(await prefsOf(viewer)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4 });
+    expect(await prefsOf(member)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true });
+    expect(await prefsOf(viewer)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4, onboarding_tips: true });
   });
 
   it("need a session", async () => {
     expect((await api("/api/account/email-prefs")).status).toBe(401);
-    expect((await api("/api/account/email-prefs", { method: "PATCH", body: { timer_hours: 4 } })).status).toBe(401);
+    expect((await api("/api/account/email-prefs", { method: "PATCH", body: { timer_hours: 4, onboarding_tips: true } })).status).toBe(401);
   });
 
   it("are in the login's own export", async () => {
@@ -605,7 +606,7 @@ describe("one-click unsubscribe", () => {
     expect((await prefsOf(s)).security_alerts).toBe(false);
     const again = await oneClick(`?t=${token}`, { origin: "https://mail.yahoo.com" });
     expect(again.status).toBe(200);
-    expect(await prefsOf(s)).toEqual({ security_alerts: false, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: false, timer_running: true, timer_hours: 4, onboarding_tips: true });
   });
 
   it("the /unsubscribe page posts the token in the body; GET only redirects to the page", async () => {
@@ -618,7 +619,7 @@ describe("one-click unsubscribe", () => {
     const r = await api("/api/email/unsubscribe", { method: "POST", body: { token } });
     expect(r.status, r.text).toBe(200);
     expect(r.body).toEqual({ ok: true, type: "timer_running" });
-    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4 });
+    expect(await prefsOf(s)).toEqual({ security_alerts: true, timer_running: false, timer_hours: 4, onboarding_tips: true });
   });
 
   it("garbage and forged tokens get the same 400 and change nothing", async () => {
@@ -635,8 +636,8 @@ describe("one-click unsubscribe", () => {
     for (const r of answers) expect(r.status).toBe(400);
     expect(new Set(answers.map((r) => r.text)).size).toBe(1);
     expect(answers[0].text).not.toContain(a.email);
-    expect(await prefsOf(a)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
-    expect(await prefsOf(b)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4 });
+    expect(await prefsOf(a)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true });
+    expect(await prefsOf(b)).toEqual({ security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true });
     // A signed-in cookie does not turn a bad token into anything.
     const withCookie = await oneClick(`?t=${forged}`, { cookie: a.cookie });
     expect(withCookie.status).toBe(400);

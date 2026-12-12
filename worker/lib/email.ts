@@ -1,5 +1,6 @@
 // Sending email (password reset and verification links, routes/email.ts; service
-// emails, lib/notifications.ts; the landing's contact form, routes/contact.ts).
+// emails, lib/notifications.ts; getting-started emails, lib/onboarding.ts; the landing's
+// contact form, routes/contact.ts).
 //
 // Provider-agnostic: sendEmail() picks a provider by EMAIL_PROVIDER.
 //   unset       sending is off: nothing leaves the Worker, the routes answer the same.
@@ -188,11 +189,13 @@ export function activeProvider(env: Env): string | null {
  *             login deleted, membership added/changed/removed
  *   security  switchable security alerts: new sign-in, new AI app, new API key
  *   notify    reminders the person can switch off: timer still running
+ *   onboarding  getting-started emails (lib/onboarding.ts): the welcome and its one
+ *             follow-up; switchable
  *   contact   the landing's contact form, to our own inbox (CONTACT_EMAIL); its budget
  *             is the lower of EMAIL_DAILY_LIMIT and CONTACT_DAILY_LIMIT
  * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
  */
-export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact";
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact" | "onboarding";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /**

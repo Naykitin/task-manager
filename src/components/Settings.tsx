@@ -1250,6 +1250,8 @@ function NotificationsSection() {
  */
 function EmailPrefsCard() {
   const { canTrack } = usePerms();
+  // Getting-started emails go to account owners only (worker/lib/onboarding.ts).
+  const isOwner = useAuth().user?.role === "owner";
   const [enabled, setEnabled] = useState(false);
   const [prefs, setPrefsState] = useState<EmailPrefs | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1334,6 +1336,20 @@ function EmailPrefsCard() {
                   </option>
                 ))}
               </select>
+            </label>
+          )}
+          {isOwner && (
+            <label className="notify-row">
+              <input
+                type="checkbox"
+                checked={prefs.onboarding_tips}
+                disabled={saving}
+                onChange={(e) => void save({ onboarding_tips: e.target.checked })}
+              />
+              <span>
+                <strong>Getting started</strong>
+                <small>A welcome when you confirm your email, and one email with tips a few days later</small>
+              </span>
             </label>
           )}
           {error && <div className="auth-error">{error}</div>}

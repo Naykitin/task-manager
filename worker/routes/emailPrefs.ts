@@ -1,7 +1,8 @@
 // Email preferences and one-click unsubscribe (lib/notifications.ts).
 //
 //   GET   /api/account/email-prefs      the signed-in login's own switches (any role)
-//   PATCH /api/account/email-prefs      { security_alerts?, timer_running?, timer_hours? }
+//   PATCH /api/account/email-prefs      { security_alerts?, timer_running?, timer_hours?,
+//                                         onboarding_tips? }
 //   POST  /api/email/unsubscribe?t=…    RFC 8058 one-click (mail providers post here,
 //                                       cross-site, with no cookie)
 //   POST  /api/email/unsubscribe        { token } from the /unsubscribe page
@@ -31,7 +32,7 @@ export async function getPrefs(who: Identity, env: Env): Promise<Response> {
   return json({ prefs: await getEmailPrefs(env, who.actorId) });
 }
 
-const PREF_KEYS = new Set(["security_alerts", "timer_running", "timer_hours"]);
+const PREF_KEYS = new Set(["security_alerts", "timer_running", "timer_hours", "onboarding_tips"]);
 
 /** PATCH /api/account/email-prefs */
 export async function updatePrefs(req: Request, who: Identity, env: Env): Promise<Response> {
@@ -42,7 +43,7 @@ export async function updatePrefs(req: Request, who: Identity, env: Env): Promis
   const unknown = keys.find((k) => !PREF_KEYS.has(k));
   if (unknown) throw new HttpError(400, `Unknown setting: ${unknown.slice(0, 40)}`);
   const next: EmailPrefs = await getEmailPrefs(env, who.actorId);
-  for (const k of ["security_alerts", "timer_running"] as const) {
+  for (const k of ["security_alerts", "timer_running", "onboarding_tips"] as const) {
     if (body[k] === undefined) continue;
     if (typeof body[k] !== "boolean") throw new HttpError(400, `${k} must be true or false`);
     next[k] = body[k] as boolean;

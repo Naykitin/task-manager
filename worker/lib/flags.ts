@@ -30,6 +30,17 @@ export function emailFlowsEnabled(env: Env): boolean {
 }
 
 /**
+ * Getting-started emails (lib/onboarding.ts): the welcome after the address is confirmed
+ * and one follow-up with tips. Needs EMAIL_FLOWS too. A flag of its own because these
+ * emails sit in the grey zone between service and commercial communication (LSSI-CE
+ * art. 21, register item 29): EMAIL_FLOWS goes on in production with the provider, these
+ * stay off until a lawyer has looked at them.
+ */
+export function onboardingEmailsEnabled(env: Env): boolean {
+  return emailFlowsEnabled(env) && env.ONBOARDING_EMAILS === "1";
+}
+
+/**
  * "Continue with Google" (routes/google.ts): on only when both the OAuth client id (vars)
  * and its secret (wrangler secret) are set, and EMAIL_FLOWS is on (a login without a
  * password needs "Forgot password?" to get one, and linking relies on verified emails).
