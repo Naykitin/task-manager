@@ -98,7 +98,7 @@ function showBanner() {
   banner.setAttribute("role", "dialog");
   banner.setAttribute("aria-label", "Cookies");
   const p = document.createElement("p");
-  p.append("May we use Google Analytics cookies to see which parts of this page help? Only with your OK; the app itself never uses them. ");
+  p.append("May we use Google Analytics (third-party) cookies to see which parts of this page help? Only with your OK; the app itself never uses them. ");
   const more = document.createElement("a");
   more.href = "/legal/cookies";
   more.textContent = "Cookie Policy";
@@ -116,6 +116,7 @@ function showBanner() {
   row.append(reject, accept);
   banner.append(p, row);
   document.body.append(banner);
+  reject.focus({ preventScroll: true });
 
   reject.addEventListener("click", () => {
     const wasOn = loaded;
@@ -140,7 +141,14 @@ if (enabled) {
   }
   const choice = readChoice();
   if (choice === true) load();
-  else if (choice === null) showBanner();
+  else {
+    // Rejected, never asked, or the consent expired (a year): no Google cookie may
+    // outlive it (gtag renews _ga on every visit while it runs).
+    clearCookies();
+    if (choice === null) showBanner();
+  }
+  // /legal/cookies links here ("/#cookie-settings") to change the choice.
+  if (location.hash === "#cookie-settings" && choice !== null) showBanner();
 
   // ---- events (no personal data) ----
   document.addEventListener("click", (e) => {
