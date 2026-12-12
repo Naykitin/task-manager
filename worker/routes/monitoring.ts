@@ -122,6 +122,9 @@ export function cleanEnvelope(text: string, dsn: BrowserDsn): string | null {
     const clean = cleanEvent(event);
     eventId ??= typeof clean.event_id === "string" ? clean.event_id : undefined;
     events.push(`{"type":"event"}\n${JSON.stringify(clean)}`);
+    // The SDK sends one event per envelope: never forward more, so one request costs
+    // at most one event of the Sentry quota.
+    break;
   }
   return events.length ? build() : "";
 

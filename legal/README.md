@@ -72,8 +72,8 @@ ask for refunds.
 - Error reports are minimised and pseudonymous: no user, email, cookies or
   content, no device details (`worker/lib/monitoring.ts`, `src/sentryClient.ts`);
   browser reports go through our Worker (`worker/routes/monitoring.ts`), so Sentry
-  never sees the visitor's IP and only derives the Cloudflare data centre's
-  location (privacy §2).
+  never sees the visitor's IP; any location it derives is Cloudflare's network
+  address (privacy §2).
 - The sub-processor lists in `privacy.md` and `dpa.md` match what the code
   calls. Adding a provider (Google sign-in, an email sender, analytics) means
   updating both lists, and the DPA promises notice before it happens.

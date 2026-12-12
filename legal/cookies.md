@@ -80,10 +80,13 @@ server (error message, stack trace, page path without query string and app
 version). It does not read or send details of your device: no browser,
 operating system, device type, screen size, language, time zone or referring
 page. Our server checks the report, removes anything else and passes it on to
-Sentry, so Sentry does not see your IP address and derives no location from
-it. Nothing is stored in your browser for this, and the report carries no
+Sentry, so Sentry does not see your IP address. Nothing is stored in your browser for this, and the report carries no
 account data, cookies or content. Details are in the
 [Privacy Policy](/legal/privacy), section 2.
+
+> VERIFY (lawyer): the report still uses what the app itself has in the
+> browser (the error, the page path, recent requests); whether that is covered
+> by the art. 5(3) ePrivacy / LSSI 22.2 exemption as strictly necessary.
 
 ## Website analytics (only with your consent)
 
