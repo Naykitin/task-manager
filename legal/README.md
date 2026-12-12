@@ -61,8 +61,9 @@ ask for refunds.
   or when the law requires it; admin tools show metadata only (`scripts/admin`).
 - Deletion is immediate in the live database; backups expire after 30 days.
 - Only strictly necessary cookies; no analytics or advertising cookies.
-- Error reports carry no personal data (`worker/lib/monitoring.ts`,
-  `src/sentryClient.ts`).
+- Error reports are minimised and pseudonymous: no user, email, cookies or
+  content (`worker/lib/monitoring.ts`, `src/sentryClient.ts`); Sentry derives an
+  approximate location from the IP (privacy §2).
 - The sub-processor lists in `privacy.md` and `dpa.md` match what the code
   calls. Adding a provider (Google sign-in, an email sender, analytics) means
   updating both lists, and the DPA promises notice before it happens.
@@ -78,8 +79,7 @@ switched on yet; publish only when they are, or edit the texts:
   through Paddle** (terms §3–4, §6): the subscription stage.
 - **Service emails** (verification, password reset) and their sender
   (privacy §2, DPA Annex III).
-- **Bot check** (cookies, DPA Annex II): code ready, needs the Turnstile
-  widget and keys.
+- **Bot check** (cookies, DPA Annex II): on in production (Turnstile).
 - **Continue with Google** (privacy §2 and §4, DPA Annex III note): code ready,
   off until `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set; needs the
   Google Cloud OAuth client, its consent screen published (External, scopes

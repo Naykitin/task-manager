@@ -35,8 +35,8 @@ controller of that data and we process it on your behalf as a processor. The
 | **Email preferences and sign-in devices:** which optional emails you want (new sign-in and connection alerts, timer reminder and its threshold); for each device you sign in from, a label of browser family and operating system (for example "Chrome on Windows", stored as a hash, no IP address) with when it was first and last seen | Send the emails you chose; warn you about a sign-in from a device we have not seen for your account | Contract and legitimate interest in security (6.1.b, 6.1.f) |
 | **Sign-in with Google** (only if you use "Continue with Google"): the identifier Google gives your Google account for our app, and the email address Google confirmed, as it was when you connected it; when connected | Let you sign in with your Google account; link it to your login | Contract (6.1.b). We ask Google only for your email address (scopes `openid` and `email`), never for your contacts, files or profile. You can disconnect it in Settings |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
-| **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks at sign-up and sign-in, abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
-| **Error reports:** error message, stack trace, page or API path (without query strings), browser and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
+| **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
+| **Error reports:** error message, stack trace, page or API path (without query strings), browser, operating system, device type and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
 | **Billing:** plan, subscription status and dates, and the identifiers our payment provider gives us | Run your subscription | Contract (6.1.b); invoices: legal obligation (6.1.c) |
 | **Support messages** you send us, by email or with the contact form on our website (your email address, your message and, if you give it, your name) | Answer you | Contract or legitimate interest (6.1.b, 6.1.f). Contact form messages are not stored in our database: they are sent as an email to our support mailbox, and the form is protected by the bot check (Turnstile) |
 
@@ -103,8 +103,9 @@ details to Paddle, not to us.
 **Data you choose to send elsewhere:**
 
 - **Anthropic (Claude).** If you save your own Anthropic API key and choose to
-  structure a voice note, the note's text and an overview of your boards
-  (board and column names, task titles and descriptions) are sent to
+  structure a voice note, the note's text (and its audio link, if it has one) and an overview of the
+  board you structure it for (board and column names, task ids, titles and
+  descriptions) are sent to
   Anthropic PBC (USA) with your key, under your own agreement with Anthropic,
   so it can suggest where the note belongs. We send nothing to Anthropic
   without your key and your action.
