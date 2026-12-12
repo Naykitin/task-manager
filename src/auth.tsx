@@ -23,6 +23,7 @@ interface AuthState {
     password: string,
     termsVersion: string | null,
     turnstileToken: string | null,
+    tips?: boolean,
   ) => Promise<void>;
   acceptTerms: (version: string) => Promise<void>;
   /** Marks the welcome steps done (finished or skipped). */
@@ -117,8 +118,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(
-    async (email: string, password: string, termsVersion: string | null, turnstileToken: string | null) => {
-      const { user } = await api.register(email, password, termsVersion, turnstileToken);
+    async (email: string, password: string, termsVersion: string | null, turnstileToken: string | null, tips = false) => {
+      const { user } = await api.register(email, password, termsVersion, turnstileToken, tips);
       setUser(user);
     },
     [],

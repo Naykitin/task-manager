@@ -444,7 +444,9 @@ CREATE TABLE IF NOT EXISTS email_prefs (
   timer_hours     INTEGER NOT NULL DEFAULT 4 CHECK (timer_hours BETWEEN 1 AND 12),
   unsub_version   INTEGER NOT NULL DEFAULT 0,
   updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  -- Getting-started emails (migrations/0036_onboarding_emails.sql).
+  -- Getting-started emails (migrations/0036_onboarding_emails.sql). Opt-in: the code always
+  -- writes it (sign-up stores the tick, 0 or 1) and a missing row means off; the column
+  -- default of 1 is never relied on.
   onboarding_tips INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_tips IN (0, 1))
 );
 -- Devices a login signed in from: SHA-256 of "browser family + OS" (no IP, no raw UA).

@@ -39,6 +39,7 @@ import { closeLoginSockets, cutAccessStatements } from "./account.ts";
 import { appOrigin, inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { sendWelcomeIfDue } from "../lib/onboarding.ts";
+import { verifyDeadline } from "../verification.ts";
 
 /** A link's purpose; also the kind of email (and daily budget) that carries it. */
 export type EmailPurpose = Extract<EmailKind, "reset" | "verify">;
@@ -184,7 +185,16 @@ function resetEmail(to: string, link: string): EmailMessage {
   };
 }
 
-function verifyEmailMessage(to: string, link: string): EmailMessage {
+/** "13 January 2027" (UTC), for the read-only date in the verify email. */
+function longDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * @param deadline the owner's read-only date (verification.ts verifyDeadline); null for a
+ *   member or viewer, whose login the gate does not lock.
+ */
+function verifyEmailMessage(to: string, link: string, deadline: string | null): EmailMessage {
   return {
     to,
     subject: "Confirm your email for Naykit",
@@ -192,7 +202,13 @@ function verifyEmailMessage(to: string, link: string): EmailMessage {
       "Please confirm that this is your email address for Naykit:",
       link,
       "",
-      "The link works for 24 hours. If you did not sign up for Naykit, ignore this email.",
+      ...(deadline
+        ? [
+            `Please confirm by ${longDate(deadline)}. Until then everything works; after that your account becomes read-only until you confirm (nothing is deleted).`,
+            "",
+          ]
+        : []),
+      "The link works for 24 hours; a new one can be sent from the app. If you did not sign up for Naykit, ignore this email.",
       "",
       "Naykit",
     ].join("\n"),
@@ -256,8 +272,9 @@ export async function confirmPasswordReset(req: Request, env: Env, ctx?: Executi
   ]);
   await closeLoginSockets(env, userId);
   const googleRemoved = (results[5].meta.changes ?? 0) > 0;
+  const keysRevoked = body.revoke_api_keys !== false ? (results[2].meta.changes ?? 0) : 0;
   await inBackground(ctx, async () => {
-    await notifyPasswordChanged(env, userId, "reset", req, googleRemoved);
+    await notifyPasswordChanged(env, userId, "reset", req, googleRemoved, keysRevoked);
     // A reset proves the mailbox: an owner confirmed by it now gets the welcome.
     await sendWelcomeIfDue(env, userId, req);
   });
@@ -290,13 +307,14 @@ export async function verifyEmail(req: Request, env: Env, ctx?: ExecutionContext
  */
 export async function sendVerificationQuietly(env: Env, userId: string, origin: string): Promise<void> {
   try {
-    const user = await env.DB.prepare("SELECT email FROM users WHERE id = ? AND email_verified_at IS NULL")
+    const user = await env.DB.prepare("SELECT email, account_id, created_at FROM users WHERE id = ? AND email_verified_at IS NULL")
       .bind(userId)
-      .first<{ email: string }>();
+      .first<{ email: string; account_id: string | null; created_at: string | null }>();
     if (!user) return;
     const token = await issueToken(env, userId, "verify");
     if (!token) return;
-    const outcome = await sendEmailQuietly(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`), "verify");
+    const deadline = user.account_id ? null : verifyDeadline({ ownerEmail: { verified: false, createdAt: user.created_at } });
+    const outcome = await sendEmailQuietly(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`, deadline), "verify");
     if (outcome !== "sent") await voidToken(env, token, userId, "verify", outcome);
   } catch (e) {
     console.error("verification: could not issue a link:", e instanceof Error ? e.message : "unknown error");
@@ -308,6 +326,8 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
   const user = await env.DB.prepare("SELECT email, email_verified_at FROM users WHERE id = ?")
     .bind(who.actorId)
     .first<{ email: string; email_verified_at: string | null }>();
+  // Only the owner's own address decides the read-only date (verification.ts).
+  const deadline = who.role === "owner" ? verifyDeadline(who) : null;
   if (!user) throw new HttpError(401, "Not authenticated");
   if (user.email_verified_at) return json({ ok: true, email_verified: true });
   const origin = linkOrigin(env, req);
@@ -320,7 +340,7 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
     );
   }
   try {
-    await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`), "verify");
+    await sendEmail(env, verifyEmailMessage(user.email, `${origin}/verify#${token}`, deadline), "verify");
   } catch (e) {
     // The global daily cap (EmailCapReached) answers the same 503 as a provider
     // failure, so the answer tells nothing more than "not now". This link never went

@@ -14,7 +14,10 @@ import {
 } from "../worker/lib/onboarding.ts";
 import { textToHtml, unsubscribeToken } from "../worker/lib/notifications.ts";
 import { NOTIFY_CRON, runScheduled } from "../worker/scheduled.ts";
-import { addMember, api, createApiKey, ok, PASSWORD, register, waitForEmail, type Session } from "./helpers.ts";
+import { addMember, api, createApiKey, ok, PASSWORD, register as registerPlain, waitForEmail, type Session } from "./helpers.ts";
+
+/** Sign-up with the getting-started opt-in ticked (the emails are opt-in). */
+const register = (email: string, opts: Parameters<typeof registerPlain>[1] = {}) => registerPlain(email, { tips: true, ...opts });
 
 const DAY = 24 * 60 * 60 * 1000;
 const mutable = env as { ONBOARDING_EMAILS?: string; EMAIL_FLOWS?: string; EMAIL_DAILY_LIMIT?: string };
@@ -347,3 +350,27 @@ describe("every getting-started email", () => {
     expect(joined).not.toMatch(/tips\.[A-Za-z0-9-]{8,}\.[A-Za-z0-9_-]{43}/);
   });
 });
+
+describe("opt-in at sign-up", () => {
+  it("no tick, no getting-started emails: the choice is stored as off", async () => {
+    const s = await registerPlain("onb-no-tick@example.test");
+    const row = await env.DB.prepare("SELECT onboarding_tips FROM email_prefs WHERE user_id = ?").bind(s.id).first<{ onboarding_tips: number }>();
+    expect(row?.onboarding_tips).toBe(0);
+    await runScheduled(NOTIFY_CRON, env);
+    expect(capturedEmails().some((m) => m.to === s.email && /Welcome to Naykit/.test(m.subject))).toBe(false);
+  });
+
+  it("the tick is stored as on; anything but true counts as no", async () => {
+    const yes = await register("onb-tick@example.test");
+    const odd = await api("/api/auth/register", {
+      method: "POST",
+      body: { email: "onb-odd@example.test", password: PASSWORD, terms_version: env.TERMS_VERSION, tips: "yes" },
+    });
+    expect(odd.status).toBe(201);
+    const of = async (id: string) =>
+      (await env.DB.prepare("SELECT onboarding_tips FROM email_prefs WHERE user_id = ?").bind(id).first<{ onboarding_tips: number }>())?.onboarding_tips;
+    expect(await of(yes.id)).toBe(1);
+    expect(await of(odd.body.user.id)).toBe(0);
+  });
+});
+

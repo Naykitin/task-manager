@@ -74,6 +74,9 @@
     // publishes the landing and the legal texts: only after the legal register
     // clears them (npm run deploy refuses legal pages with placeholders).
     "SENTRY_ENVIRONMENT": "production",
+    // Where replies to service emails go, and the support address emails and the app
+    // show (only used once EMAIL_FLOWS is on; must be a plain address).
+    "EMAIL_REPLY_TO": "support@naykit.com",
     // Public widget key (same widget for staging and production hostnames).
     "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
   },

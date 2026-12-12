@@ -73,7 +73,7 @@ async function invalidateOtherSessions(
   revokeApiKeys: boolean,
   /** A new password hash, written in the same batch: the cut happens with it or not at all. */
   newPasswordHash?: string,
-): Promise<{ res: Response; googleRemoved: boolean }> {
+): Promise<{ res: Response; googleRemoved: boolean; keysRevoked: number }> {
   const now = new Date().toISOString();
   // Every browser session, this one too: this device gets a new one below.
   const results = await env.DB.batch(cutAccessStatements(env, userId, now, revokeApiKeys, newPasswordHash));
@@ -92,7 +92,7 @@ async function invalidateOtherSessions(
     { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0, google } },
     { headers: { "Set-Cookie": sessionCookie(token) } },
   );
-  return { res, googleRemoved: google > 0 };
+  return { res, googleRemoved: google > 0, keysRevoked: revokeApiKeys ? (keys.meta.changes ?? 0) : 0 };
 }
 
 /** A login that signs in with Google only has no password to check (routes/google.ts). */
@@ -117,8 +117,8 @@ export async function changePassword(req: Request, userId: string, env: Env, ctx
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  const { res, googleRemoved } = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
-  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req, googleRemoved));
+  const { res, googleRemoved, keysRevoked } = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
+  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req, googleRemoved, keysRevoked));
   return res;
 }
 
