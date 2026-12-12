@@ -11,7 +11,7 @@
 // tables, block quotes, links, bold, italics and inline code. Everything is
 // escaped; links are limited to http(s), mailto and site-relative paths.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const PAGES: { file: string; slug: string; title: string }[] = [
@@ -150,8 +150,32 @@ ${body}
 `;
 }
 
+/**
+ * The owner's identity (name, NIF, address, courts) is not in git: the repository is
+ * public. legal/*.md keep {{OWNER_NAME}}-style placeholders; at build they are filled
+ * from private/legal-identity.json (local only, never committed), e.g.
+ *   { "OWNER_NAME": "...", "NIF": "...", "ADDRESS": "...", "COURTS_CITY": "..." }
+ * Without the file (or a key) the placeholder stays and the page is a draft. Only
+ * plain text values (no markup characters) are used.
+ */
+function identity(root: string): Record<string, string> {
+  const file = join(root, "private", "legal-identity.json");
+  if (!existsSync(file)) return {};
+  const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (/^[A-Z0-9_]+$/.test(k) && typeof v === "string" && v.trim() && !/[<>{}[\]*_`|#]/.test(v)) out[k] = v.trim();
+  }
+  return out;
+}
+
+function fill(md: string, values: Record<string, string>): string {
+  return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k: string) => values[k] ?? m);
+}
+
 /** Writes public/legal/<slug>.html for every legal text; returns the draft count. */
 export function buildLegalPages(root: string): number {
+  const values = identity(root);
   const out = join(root, "public", "legal");
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -159,7 +183,7 @@ export function buildLegalPages(root: string): number {
   const sources = new Set(readdirSync(join(root, "legal")));
   for (const p of PAGES) {
     if (!sources.has(p.file)) continue;
-    const md = readFileSync(join(root, "legal", p.file), "utf8");
+    const md = fill(readFileSync(join(root, "legal", p.file), "utf8"), values);
     const open = (md.match(/\{\{[A-Z0-9_]+\}\}|\bVERIFY\b/g) ?? []).length;
     if (open) drafts++;
     writeFileSync(join(out, `${p.slug}.html`), page(p.title, p.slug, markdown(md), open));
