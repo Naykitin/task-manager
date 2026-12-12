@@ -14,6 +14,7 @@ import {
   revokeSessionToken,
   sessionCookie,
   verifyPassword,
+  wantsRemember,
   type IdentityRow,
 } from "../auth.ts";
 import { HttpError, isUniqueViolation, json, newId, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
@@ -164,11 +165,14 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
     turnstile_token?: string;
     /** Opted in to the getting-started emails (lib/onboarding.ts); off unless true. */
     tips?: boolean;
+    /** "Keep me signed in": a 30-day cookie instead of a browser-session one; off unless true. */
+    remember?: unknown;
   }>(req);
 
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", NEW_PASSWORD_RULES);
   const tips = body.tips === true;
+  const remember = wantsRemember(body.remember);
 
   if (!EMAIL_RE.test(email)) {
     throw new HttpError(400, "Please enter a valid email address");
@@ -217,17 +221,18 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
 
   const user: User = { ...(await loadUser(env, id)) };
 
-  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent") });
+  const token = await createSessionToken(id, env, { userAgent: req.headers.get("user-agent"), persistent: remember });
   // The sign-up device is this login's first: later sign-ins elsewhere are "new devices".
   await inBackground(undefined, () => recordSignIn(env, id, req.headers.get("user-agent"), req));
   return json(
     { user },
-    { status: 201, headers: { "Set-Cookie": sessionCookie(token) } },
+    { status: 201, headers: { "Set-Cookie": sessionCookie(token, remember) } },
   );
 }
 
 export async function login(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string }>(req);
+  const body = await readJson<{ email?: string; password?: string; turnstile_token?: string; remember?: unknown }>(req);
+  const remember = wantsRemember(body.remember);
   const email = requireString(body.email, "email", { max: 254 }).toLowerCase();
   const password = requireString(body.password, "password", { max: 200 });
   // Before the password hash: no PBKDF2 work for bots.
@@ -256,13 +261,17 @@ export async function login(req: Request, env: Env, ctx?: ExecutionContext): Pro
     throw new HttpError(401, "Invalid email or password");
   }
 
-  const token = await createSessionToken(row.id, env, { userAgent: req.headers.get("user-agent"), passwordHash: row.password_hash });
+  const token = await createSessionToken(row.id, env, {
+    userAgent: req.headers.get("user-agent"),
+    passwordHash: row.password_hash,
+    persistent: remember,
+  });
   // A device this login has not used before: a security alert (EMAIL_FLOWS, after the answer).
   await inBackground(ctx, () => recordSignIn(env, row.id, req.headers.get("user-agent"), req));
   const user = await toUser(env, row);
   return json(
     { user },
-    { headers: { "Set-Cookie": sessionCookie(token) } },
+    { headers: { "Set-Cookie": sessionCookie(token, remember) } },
   );
 }
 

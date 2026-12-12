@@ -26,15 +26,8 @@ see the [Privacy Policy](/legal/privacy).
 
 | Name | Purpose | Duration | Type |
 |---|---|---|---|
-| `__Host-tm_session` | Keeps you signed in, also after you close the browser. HttpOnly, Secure, SameSite=Lax; not readable by scripts | 30 days, or until you sign out | First-party, needed to sign in |
+| `__Host-tm_session` | Keeps you signed in. HttpOnly, Secure, SameSite=Lax; not readable by scripts | Until you close the browser or sign out. Only if you tick **Keep me signed in** when you sign in: 30 days, or until you sign out | First-party, needed to sign in |
 | `__Host-tm_google` | Only while you sign in with Google: holds the state of that sign-in so it cannot be hijacked. HttpOnly, Secure, SameSite=Lax | 10 minutes, deleted when the sign-in finishes | First-party, security |
-
-> VERIFY (lawyer): `__Host-tm_session` lasts 30 days, so you stay signed in
-> after closing the browser. The Article 29 Working Party's Opinion 4/2012
-> (WP194, section 3.2), which the AEPD cookie guide follows, treats only
-> session-length login cookies as exempt and suggests a "remember me" choice
-> for longer ones. Is the exemption enough here, or should sign-in offer
-> "Keep me signed in" (session cookie unless ticked)?
 
 ## Storage in your browser (not cookies)
 

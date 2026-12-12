@@ -233,7 +233,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   revoked_at   TEXT,
   -- When the person signed in on it (password or Google); NULL after "sign out
   -- everywhere" (migrations/0035_user_identities.sql, auth.ts sessionIsRecent).
-  signed_in_at TEXT
+  signed_in_at TEXT,
+  -- 1: "Keep me signed in" was ticked, the cookie lasts 30 days; 0: a browser-session
+  -- cookie, gone when the browser closes (migrations/0038_session_persistent.sql,
+  -- auth.ts sessionCookie). The server-side lifetime is 30 days either way.
+  persistent   INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 

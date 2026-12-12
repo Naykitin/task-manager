@@ -149,7 +149,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
     // not account data (an owner must not get a record of when each member was active).
     sessions: await rows(
       env,
-      "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at",
+      "SELECT created_at, last_seen_at, user_agent, revoked_at, persistent FROM sessions WHERE user_id = ?1 ORDER BY created_at",
       a,
     ),
     // Email switches and known sign-in devices are per login: the owner's own here,
@@ -207,7 +207,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
       "SELECT id, transcript, status, created_at, reviewed_at FROM voice_notes WHERE author_id = ?1 ORDER BY created_at",
       me,
     ),
-    sessions: await rows(env, "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at", me),
+    sessions: await rows(env, "SELECT created_at, last_seen_at, user_agent, revoked_at, persistent FROM sessions WHERE user_id = ?1 ORDER BY created_at", me),
     email_prefs: await rows(env, `SELECT ${EMAIL_PREFS_COLUMNS} FROM email_prefs WHERE user_id = ?1`, me),
     login_devices: await rows(env, `SELECT ${LOGIN_DEVICE_COLUMNS} FROM login_devices WHERE user_id = ?1 ORDER BY first_seen_at`, me),
     sign_in_methods: await rows(env, `SELECT ${SIGN_IN_COLUMNS} FROM user_identities WHERE user_id = ?1 ORDER BY created_at`, me),
