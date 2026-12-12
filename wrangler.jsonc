@@ -147,8 +147,8 @@
         // Google Analytics 4 on the landing (staging.naykit.com) after cookie consent
         // (public/landing/analytics.js, legal register row 29). Production: property
         // "Naykit" G-0CYXG3L77K, added at launch (private/launch-day-checklist.md).
-        // Empty: off (waiting for the "Naykit staging" property id).
-        "GA_MEASUREMENT_ID": ""
+        // Staging: property "Naykit staging" (stream staging.naykit.com).
+        "GA_MEASUREMENT_ID": "G-NCSGNMZKTF"
       }
     }
   }
