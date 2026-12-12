@@ -457,6 +457,9 @@ async function resolveLogin(env: Env, claims: GoogleClaims, retried = false): Pr
         new Date().toISOString(),
       ),
       insertIdentity(env, id, claims),
+      // Getting-started emails are opt-in and Google sign-up has no box to tick: off,
+      // written explicitly (the column default is 1). Settings > Notifications turns them on.
+      env.DB.prepare("INSERT INTO email_prefs (user_id, onboarding_tips) VALUES (?, 0)").bind(id),
       ...defaultBoardStatements(env, id),
     ]);
     return { userId: id };

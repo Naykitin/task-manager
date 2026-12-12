@@ -327,7 +327,9 @@ export async function resendVerification(req: Request, who: Identity, env: Env):
     .bind(who.actorId)
     .first<{ email: string; email_verified_at: string | null }>();
   // Only the owner's own address decides the read-only date (verification.ts).
-  const deadline = who.role === "owner" ? verifyDeadline(who) : null;
+  const ownerDeadline = who.role === "owner" ? verifyDeadline(who) : null;
+  // A date already gone would read "everything works until then": leave it out.
+  const deadline = ownerDeadline && Date.parse(ownerDeadline) > Date.now() ? ownerDeadline : null;
   if (!user) throw new HttpError(401, "Not authenticated");
   if (user.email_verified_at) return json({ ok: true, email_verified: true });
   const origin = linkOrigin(env, req);

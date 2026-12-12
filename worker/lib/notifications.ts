@@ -192,8 +192,12 @@ const PREF_COLUMN: Record<SwitchableType, string> = {
 export async function unsubscribe(env: Env, userId: string, type: SwitchableType): Promise<void> {
   // The column comes from this fixed map, never from the request.
   const column = PREF_COLUMN[type];
+  // A new row writes onboarding_tips = 0 explicitly: the getting-started emails are
+  // opt-in, and the column default (1, migration 0036) must never switch them on.
+  const extra = column === "onboarding_tips" ? "" : ", onboarding_tips";
+  const extraValue = column === "onboarding_tips" ? "" : ", 0";
   await env.DB.prepare(
-    `INSERT INTO email_prefs (user_id, ${column}, updated_at) SELECT ?1, 0, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
+    `INSERT INTO email_prefs (user_id, ${column}${extra}, updated_at) SELECT ?1, 0${extraValue}, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
      ON CONFLICT(user_id) DO UPDATE SET ${column} = 0, updated_at = ?2`,
   )
     .bind(userId, new Date().toISOString())

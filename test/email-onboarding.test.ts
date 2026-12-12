@@ -12,7 +12,7 @@ import {
   WELCOME_MAX_LOGIN_AGE_DAYS,
   WELCOME_SUBJECT,
 } from "../worker/lib/onboarding.ts";
-import { textToHtml, unsubscribeToken } from "../worker/lib/notifications.ts";
+import { textToHtml, unsubscribe, unsubscribeToken } from "../worker/lib/notifications.ts";
 import { NOTIFY_CRON, runScheduled } from "../worker/scheduled.ts";
 import { addMember, api, createApiKey, ok, PASSWORD, register as registerPlain, waitForEmail, type Session } from "./helpers.ts";
 
@@ -372,5 +372,14 @@ describe("opt-in at sign-up", () => {
     expect(await of(yes.id)).toBe(1);
     expect(await of(odd.body.user.id)).toBe(0);
   });
-});
 
+  it("unsubscribing from another email never switches the tips on (no row yet, as after Google sign-up)", async () => {
+    const s = await registerPlain("onb-other-unsub@example.test");
+    await env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?").bind(s.id).run();
+    await unsubscribe(env, s.id, "timer_running");
+    const row = await env.DB.prepare("SELECT onboarding_tips, timer_running FROM email_prefs WHERE user_id = ?")
+      .bind(s.id)
+      .first<{ onboarding_tips: number; timer_running: number }>();
+    expect(row).toEqual({ onboarding_tips: 0, timer_running: 0 });
+  });
+});
