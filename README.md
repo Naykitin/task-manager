@@ -123,6 +123,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | DELETE | `/api/api-keys/:id` | revoke a key |
 | GET  | `/api/contact/config` | `{ enabled, turnstile_site_key }` for the landing's contact form; no sign-in (see [Contact form](#contact-form-landing-same-flag)) |
 | POST | `/api/contact` | `{ email, message, name?, turnstile_token? }`: one email to `CONTACT_EMAIL`; no sign-in, no cookie; also answered on `SITE_HOST` |
+| POST | `/api/monitoring/errors` | Browser error reports (Sentry envelope), relayed to Sentry without the visitor's IP; no sign-in, same-origin only; 204, or 404 when the build has no `VITE_SENTRY_DSN` (see [Error reporting](#error-reporting-optional)) |
 | POST | `/mcp` | **MCP server** (Streamable HTTP, API-key auth) — see below |
 
 Anyone but the owner calling an `/api/account/members` route gets `403`.
@@ -873,9 +874,16 @@ SQL parameters, local variables or click targets are collected
 
 - **Worker:** `npx wrangler secret put SENTRY_DSN` (and `--env staging`).
 - **Browser:** `VITE_SENTRY_DSN=...` in `.env.production.local` /
-  `.env.staging.local` (gitignored), read at build time. The ingest host must
-  be in `connect-src` in `public/_headers`; change it there if you use another
-  Sentry organization.
+  `.env.staging.local` (gitignored), read at build time by both the client and
+  the Worker. The browser sends its reports to `POST /api/monitoring/errors`
+  (`worker/routes/monitoring.ts`), never to Sentry directly: the Worker accepts
+  only envelopes for that same DSN (which must be in Sentry's EU region,
+  `oNNN.ingest.de.sentry.io`), only event items, up to 64 KB, 10 a minute per
+  IP, rebuilds each event from an allowlist (no user, device, OS, browser,
+  culture, headers or extra) and forwards it to the DSN's ingest host without
+  the visitor's IP. The browser SDK runs without its default integrations, so
+  it reads no user agent, referrer, screen or locale. `connect-src` stays
+  `'self'`.
 
 ## Backups
 
