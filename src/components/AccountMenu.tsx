@@ -4,6 +4,7 @@ import { useFeatures } from "../features.ts";
 import { visibleSections, type Section } from "../settingsSections.ts";
 import { Popover } from "./Popover.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
+import { Avatar } from "../people.tsx";
 import { promptInstall, useInstall } from "../install.ts";
 import { useSiteLinks } from "../siteLinks.ts";
 
@@ -11,7 +12,7 @@ import { useSiteLinks } from "../siteLinks.ts";
 const SHORTCUTS: Section[] = ["account", "members", "notifications", "appearance", "integrations"];
 
 /**
- * Phone and rail account button: a circle with the email's first letter. The menu
+ * Phone and rail account button: the login's avatar (emoji or initials). The menu
  * shows who is signed in, shortcuts into Settings, installing the app, links to the
  * public site (once it is served) and Log out.
  */
@@ -31,7 +32,6 @@ export function AccountMenu({
   const menuId = useId();
   if (!user) return null;
   const close = () => setOpen(false);
-  const initial = (user.email.trim()[0] ?? "?").toUpperCase();
   const shortcuts = visibleSections(user, features).filter((s) => SHORTCUTS.includes(s.id));
   const go = (section: Section) => {
     close();
@@ -50,7 +50,11 @@ export function AccountMenu({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((v) => !v)}
       >
-        {initial}
+        {/* The profile's emoji or initials in its colour, as on cards and in the Timesheet. */}
+        <Avatar
+          person={{ id: user.id, email: user.email, name: user.display_name, avatar: user.avatar, avatar_tone: user.avatar_tone }}
+          size="md"
+        />
       </button>
       {open && (
         <Popover anchorRef={ref} onClose={close} side={side} id={menuId} label="Account" className="account-menu">
