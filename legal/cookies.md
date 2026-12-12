@@ -96,7 +96,7 @@ The cookies are set only for naykit.com itself, not for the app. Your choice
 is stored in your browser's local storage (`naykit_consent`); we ask again
 after one year, so we do not ask on every visit. We switched off Google
 signals, advertising features and data sharing with Google. Google keeps
-visit-level data for 2 months; only aggregated reports are kept longer.
+event and user-level data for 2 months; only aggregated reports are kept longer.
 
 Google Ireland Ltd processes the data for us, and Google LLC (USA) can receive
 it. That transfer relies on the EU–US Data Privacy Framework adequacy decision
@@ -104,10 +104,6 @@ it. That transfer relies on the EU–US Data Privacy Framework adequacy decision
 [Data Privacy Framework List](https://www.dataprivacyframework.gov/list)) and on
 the Standard Contractual Clauses in Google's data processing terms (GDPR art.
 46(2)(c)). See the [Privacy Policy](/legal/privacy), section 4.
-
-> VERIFY before publishing (owner): in the Google Analytics property, data
-> retention is 2 months, Google signals and data sharing are off, and Google's
-> data processing terms are accepted. These are console settings, not code.
 
 **Change or withdraw your choice** at any time: [open Cookie settings](/#cookie-settings)
 (also at the bottom of the home page). Reject stops Google Analytics (the page reloads if it
