@@ -58,8 +58,8 @@ Already filled (domain naykit.com, bought 2026-12-11): the site
 `https://naykit.com`, the app `https://app.naykit.com` (MCP endpoint
 `https://app.naykit.com/mcp`) and the contact addresses `hello@`, `support@`,
 `privacy@` and `security@naykit.com`. **These mailboxes must exist and be
-tested before publishing** (planned: receiving through Cloudflare Email
-Routing): the texts name them as the way to exercise rights, report misuse and
+tested before publishing** (Zoho Mail since 2026-12-12, aliases of one
+mailbox): the texts name them as the way to exercise rights, report misuse and
 ask for refunds.
 
 ## What the texts promise (keep the code true to it)
