@@ -15,11 +15,23 @@ provided about the owner of this website and service.
 | **Website** | https://naykit.com and https://app.naykit.com |
 | **Activity** | Provision of the online service "Naykit" (task boards, time tracking and related tools, software as a service) |
 
-The owner is not registered in a commercial register and the activity does not
-require prior administrative authorisation.
+The owner is not registered in the Commercial Register (Registro Mercantil);
+for a self-employed individual that registration is optional (Spanish Commercial
+Code, art. 19.1). Providing an information society service needs no prior
+authorisation (LSSI-CE art. 6), and the activity is not a regulated profession.
+The owner has not signed up to any code of conduct.
 
-> VERIFY (gestor): whether any professional or registry entry must be listed
-> for this activity, and the IAE heading (845 or 763) if it should be shown.
+## Prices
+
+The Free plan costs nothing. Prices of paid plans, when they are offered, are
+shown on the website and in the [Terms of Service](/legal/terms), stating
+whether VAT is included.
+
+## Reporting illegal content
+
+The point of contact for users and authorities under the EU Digital Services
+Act is [support@naykit.com](mailto:support@naykit.com), in English or Spanish
+(see the [Terms of Service](/legal/terms)).
 
 ## Use of the website
 
