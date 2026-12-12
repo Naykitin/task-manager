@@ -89,10 +89,13 @@ question was opened). It does not run in the app and gets no account data.
 
 | Name | Purpose | Duration | Type |
 |---|---|---|---|
-| `_ga` | Tells visits of the same browser apart | 1 year from your last visit | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
-| `_ga_<id>` | Keeps the state of the current visit | 1 year from your last visit | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
+| `_ga` | Tells visits of the same browser apart | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted earlier when you reject or your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
+| `_ga_<id>` | Keeps the state of the current visit | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted earlier when you reject or your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
 
-The cookies are set only for naykit.com itself, not for the app. Your choice
+Google Analytics sets these cookies for naykit.com including its subdomains,
+so your browser also sends them to the app (app.naykit.com); the app never
+reads or uses them, and we have no way to stop Google's tag from choosing that
+scope. Your choice
 is stored in your browser's local storage (`naykit_consent`); we ask again
 after one year, so we do not ask on every visit. We switched off Google
 signals, advertising features and data sharing with Google. Google keeps

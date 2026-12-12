@@ -6,7 +6,8 @@
 // - Nothing is loaded from Google and no cookie is set until "Accept". "Reject" is just
 //   as easy, and "Cookie settings" in the footer changes the choice at any time.
 // - Consent Mode v2: ads signals stay denied; Google signals and ad personalisation off;
-//   cookies are host-only (never sent to the app's subdomain).
+//   cookies are asked to be host-only, but Google's tag may still write them on the
+//   parent domain (see clearCookies); the app never reads them.
 // - Events carry no page text and no personal data: which section, tab or question number.
 // Module script from 'self' (CSP: no inline scripts); the banner is styled in landing.css.
 
@@ -53,6 +54,10 @@ function load() {
     analytics_storage: "granted",
   });
   gtag("js", new Date());
+  // Cookie settings go through "set" as well as "config": the Google tag applies
+  // tag-wide settings from "set", and a check on staging showed the config-only
+  // version still wrote Domain=.<parent> for 400 days.
+  gtag("set", { cookie_domain: "none", cookie_expires: 365 * 24 * 60 * 60, cookie_update: false });
   gtag("config", id, {
     // "none": host-only cookies (an explicit host name would add Domain= and reach
     // the app's subdomain); they expire with the consent record after a year.
@@ -69,11 +74,16 @@ function load() {
 
 /** Drops Google Analytics cookies (_ga, _ga_<id>) after consent is withdrawn. */
 function clearCookies() {
+  // Google's tag may ignore cookie_domain "none" and write Domain=.<site> (seen on
+  // staging, 2026-12-12), so delete on every level up to the registrable domain.
   const host = location.hostname;
+  const labels = host.split(".");
+  const domains = [""];
+  for (let i = 0; i <= labels.length - 2; i++) domains.push(`; domain=${labels.slice(i).join(".")}`);
   for (const part of document.cookie.split(";")) {
     const name = part.split("=")[0].trim();
     if (name !== "_ga" && !name.startsWith("_ga_")) continue;
-    for (const domain of ["", `; domain=${host}`]) {
+    for (const domain of domains) {
       document.cookie = `${name}=; Max-Age=0; path=/${domain}`;
     }
   }
