@@ -42,9 +42,7 @@ and in the contact form, Cloudflare Turnstile checks that you are not a bot.
 On the website its script loads only when you scroll to the contact form.
 Cloudflare states that Turnstile does not use cookies for this.
 
-> VERIFY before publishing: Cloudflare's current Turnstile privacy statement;
-> if visitor analytics are added later (for example Cloudflare Web Analytics,
-> which is cookieless), list them here.
+> VERIFY before publishing: Cloudflare's current Turnstile privacy statement.
 
 ## Website analytics (only with your consent)
 
@@ -54,8 +52,8 @@ question was opened). It does not run in the app and gets no account data.
 
 | Name | Purpose | Duration | Type |
 |---|---|---|---|
-| `_ga` | Tells visits of the same browser apart | 2 years | Third-party service (Google), analytics, only with consent |
-| `_ga_<id>` | Keeps the state of the current visit | 2 years | Third-party service (Google), analytics, only with consent |
+| `_ga` | Tells visits of the same browser apart | 1 year | Third-party service (Google), analytics, only with consent |
+| `_ga_<id>` | Keeps the state of the current visit | 1 year | Third-party service (Google), analytics, only with consent |
 
 The cookies are set only for naykit.com itself, not for the app. Your choice
 is stored in your browser's local storage (`naykit_consent`, one year), so we

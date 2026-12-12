@@ -335,6 +335,16 @@ describe("landing analytics id (GA_MEASUREMENT_ID)", () => {
     }
   });
 
+  it("only that page gets Google in its CSP; without an id it keeps the static policy", async () => {
+    const { analyticsCsp } = await import("../worker/hosts.ts");
+    const base = "default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'";
+    const out = analyticsCsp(base);
+    expect(out).toContain("script-src 'self' https://www.googletagmanager.com");
+    expect(out).toContain("connect-src 'self' https://*.google-analytics.com");
+    expect(out).toContain("img-src 'self' data: https://*.google-analytics.com");
+    expect(out.startsWith("default-src 'self';")).toBe(true);
+  });
+
   it("legal pages never get it", async () => {
     const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE, GA_MEASUREMENT_ID: "G-0CYXG3L77K" });
     const html = await (await route(e, `https://${SITE}/legal/privacy`))!.text();

@@ -71,7 +71,7 @@ section 4).
 | Operator log (ids of accounts looked up or deleted on request) | 2 years. |
 | Security logs (IP, path) at our hosting provider | A few days. VERIFY (Cloudflare Workers Logs retention on the plan used). |
 | Error reports | 90 days. VERIFY (Sentry plan retention). |
-| Website analytics (Google Analytics) | 2 months at Google; the cookies up to 2 years unless you reject them; your choice in your browser for 1 year |
+| Website analytics (Google Analytics) | 2 months at Google; the cookies 1 year unless you reject them; your choice in your browser for 1 year |
 | Billing and invoice records | As long as tax and commercial law requires (in Spain generally 4–6 years). VERIFY (gestor). |
 | Support messages | Up to 2 years after the conversation ends, unless needed longer for a claim. |
 

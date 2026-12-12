@@ -44,16 +44,6 @@
   X-Robots-Tag: noindex, nofollow
   Referrer-Policy: no-referrer
 
-# The landing page only: Google Analytics 4, loaded by landing/analytics.js after the
-# visitor accepts the cookie banner (legal register row 29). The app keeps the /* policy.
-# "! Content-Security-Policy" drops the /* header first, so the page sends one policy.
-/landing/
-  ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com; font-src 'self'; connect-src 'self' https://o4512532687880192.ingest.de.sentry.io https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
-/landing/index.html
-  ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://www.googletagmanager.com; frame-src https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data: blob: https://*.google-analytics.com https://*.googletagmanager.com; font-src 'self'; connect-src 'self' https://o4512532687880192.ingest.de.sentry.io https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; media-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
-
 # Landing media: cache in the browser for a week (files are sometimes replaced
 # under the same name, so not immutable). Fonts change even less often.
 /landing/media/*

@@ -158,6 +158,13 @@ const GA_ID = /^G-[A-Z0-9]{4,16}$/;
 function withAnalytics(res: Response, env: Env): Response {
   const id = env.GA_MEASUREMENT_ID?.trim() ?? "";
   if (!GA_ID.test(id) || !(res.headers.get("content-type") ?? "").includes("text/html")) return res;
+  // Only this page, on the site host, may load Google's script and send hits; the app
+  // origin (and every other page) keeps the public/_headers policy.
+  const csp = res.headers.get("content-security-policy");
+  if (csp) {
+    res = new Response(res.body, res);
+    res.headers.set("content-security-policy", analyticsCsp(csp));
+  }
   return new HTMLRewriter()
     .on("head", {
       element(el) {
@@ -165,6 +172,22 @@ function withAnalytics(res: Response, env: Env): Response {
       },
     })
     .transform(res);
+}
+
+const GA_SCRIPT = "https://www.googletagmanager.com";
+const GA_HITS = "https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com";
+
+/** The static policy plus Google Analytics' script and hit endpoints. */
+export function analyticsCsp(csp: string): string {
+  return csp
+    .split(";")
+    .map((d) => {
+      const t = d.trim();
+      if (t.startsWith("script-src ")) return `${t} ${GA_SCRIPT}`;
+      if (t.startsWith("connect-src ") || t.startsWith("img-src ")) return `${t} ${GA_HITS}`;
+      return t;
+    })
+    .join("; ");
 }
 
 /** The site's pages for search engines: the landing (legal pages are linked from it). */

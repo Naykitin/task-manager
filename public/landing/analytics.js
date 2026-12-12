@@ -7,7 +7,7 @@
 //   as easy, and "Cookie settings" in the footer changes the choice at any time.
 // - Consent Mode v2: ads signals stay denied; Google signals and ad personalisation off;
 //   cookies are host-only (never sent to the app's subdomain).
-// - Events carry no personal data: which button, which tab, which question.
+// - Events carry no page text and no personal data: which section, tab or question number.
 // Module script from 'self' (CSP: no inline scripts); the banner is styled in landing.css.
 
 const KEY = "naykit_consent";
@@ -54,7 +54,10 @@ function load() {
   });
   gtag("js", new Date());
   gtag("config", id, {
-    cookie_domain: location.hostname,
+    // "none": host-only cookies (an explicit host name would add Domain= and reach
+    // the app's subdomain); they expire with the consent record after a year.
+    cookie_domain: "none",
+    cookie_expires: 365 * 24 * 60 * 60,
     allow_google_signals: false,
     allow_ad_personalization_signals: false,
   });
@@ -67,11 +70,10 @@ function load() {
 /** Drops Google Analytics cookies (_ga, _ga_<id>) after consent is withdrawn. */
 function clearCookies() {
   const host = location.hostname;
-  const parent = host.split(".").slice(-2).join(".");
   for (const part of document.cookie.split(";")) {
     const name = part.split("=")[0].trim();
     if (name !== "_ga" && !name.startsWith("_ga_")) continue;
-    for (const domain of ["", `; domain=${host}`, `; domain=.${parent}`]) {
+    for (const domain of ["", `; domain=${host}`]) {
       document.cookie = `${name}=; Max-Age=0; path=/${domain}`;
     }
   }
@@ -149,7 +151,7 @@ if (enabled) {
       const href = a.getAttribute("href") || "";
       const where = a.closest("section, header, footer, nav, article")?.getAttribute("aria-label") || a.closest("[id]")?.id || "page";
       if (/^https:\/\/app[.-]/.test(href) || href === "/") {
-        track("cta_click", { location: where, label: (a.textContent || "").trim().slice(0, 40) });
+        track("cta_click", { location: where });
       } else if (href.startsWith("#")) {
         track("nav_click", { target: href.slice(1, 40) });
       } else if (href.startsWith("/legal/")) {
@@ -162,7 +164,7 @@ if (enabled) {
   });
   document.querySelectorAll(".faq details").forEach((d, i) => {
     d.addEventListener("toggle", () => {
-      if (d.open) track("faq_open", { question: i + 1, text: (d.querySelector("summary")?.textContent || "").trim().slice(0, 60) });
+      if (d.open) track("faq_open", { question: i + 1 });
     });
   });
   const pricing = document.querySelector("#pricing");
