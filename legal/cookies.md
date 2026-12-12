@@ -75,16 +75,15 @@ independent controller to improve its bot detection (see the
 
 ## Error reports
 
-If the app hits an error, your browser sends an error report to Sentry
-(error message, stack trace, page path without query string, browser,
-operating system, device type and app version). Nothing is stored in your
-browser for this, and the report carries no account data, cookies or content.
-Details are in the [Privacy Policy](/legal/privacy), section 2.
-
-> VERIFY (lawyer): error reporting reads technical details of your browser.
-> Is fixing bugs covered by the "strictly necessary" exemption, or does it need
-> consent? WP194 (section 4) lists debugging among purposes that are not
-> exempt, in the context of third-party cookies.
+If the app hits an error, your browser sends an error report to our own
+server (error message, stack trace, page path without query string and app
+version). It does not read or send details of your device: no browser,
+operating system, device type, screen size, language, time zone or referring
+page. Our server checks the report, removes anything else and passes it on to
+Sentry, so Sentry does not see your IP address and derives no location from
+it. Nothing is stored in your browser for this, and the report carries no
+account data, cookies or content. Details are in the
+[Privacy Policy](/legal/privacy), section 2.
 
 ## Website analytics (only with your consent)
 

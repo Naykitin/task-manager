@@ -184,8 +184,9 @@ incorporate them.
   their use is logged.
 - **Availability:** daily backups in the EU, kept 30 days; tested restore
   procedure; uptime monitoring; error reporting that is minimised and pseudonymous
-  (no user, email, cookies, request bodies or content; Sentry derives an
-  approximate location from the IP address).
+  (no user, email, cookies, request bodies, content or device details; browser
+  reports reach Sentry through our server, so Sentry does not see the user's IP
+  address).
 - **Development:** code review and automated tests before release;
   dependency updates and vulnerability alerts; separate staging environment
   with its own database.
@@ -199,7 +200,7 @@ incorporate them.
 | Sub-processor | Service | Location of data | Transfer basis |
 |---|---|---|---|
 | Cloudflare, Inc. (USA) | Hosting, database, backups, network security, bot check | Database and backups in the EU; requests through Cloudflare's global network | Data Privacy Framework; Standard Contractual Clauses |
-| Functional Software, Inc. (Sentry) (USA) | Error reporting (minimised and pseudonymous: no user, email, cookies or content; approximate location derived from the IP) | Germany | Data Privacy Framework; Standard Contractual Clauses |
+| Functional Software, Inc. (Sentry) (USA) | Error reporting (minimised and pseudonymous: no user, email, cookies, content or device details; relayed through our server, without the user's IP) | Germany | Data Privacy Framework; Standard Contractual Clauses |
 | Scaleway SAS (France) | Sending service emails (recipient address, subject and text; the content is deleted after delivery, delivery records are kept while the sending domain is active) | France (EU) | No transfer outside the EU/EEA |
 
 > VERIFY before publishing (owner): that Cloudflare, Inc. and Functional
