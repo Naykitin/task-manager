@@ -261,6 +261,17 @@ describe("after the deadline the account is read-only", () => {
     expect((await api(`/api/account/members/${A.owner.id}`, { method: "DELETE", as: member })).status).toBe(403);
   });
 
+  it("lets a login disconnect Google, but not connect it", async () => {
+    const now = pastDeadline();
+    await unconfirm(A.owner.id, now);
+    await env.DB.prepare("INSERT OR IGNORE INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
+      .bind(`sub-${member.id}`, member.id, member.email)
+      .run();
+    const del = await api("/api/account/sign-in-methods/google", { method: "DELETE", as: member });
+    expect(del.status, del.text).toBe(200);
+    expectLocked(await api("/api/account/sign-in-methods/google/link", { method: "POST", as: member, body: { password: PASSWORD } }));
+  });
+
   it("lifts at once when the owner confirms", async () => {
     const now = pastDeadline();
     await unconfirm(A.owner.id, now);

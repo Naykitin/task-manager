@@ -7,7 +7,17 @@ import {
   sha256Hex,
   type Scope,
 } from "./apikeys.ts";
-import { IDENTITY_COLUMNS, identityFromRow, resolveSession, readSessionCookie, sessionCookie, createSessionToken, verifyPassword, type IdentityRow } from "./auth.ts";
+import {
+  IDENTITY_COLUMNS,
+  identityFromRow,
+  resolveSession,
+  readSessionCookie,
+  sessionCookie,
+  createSessionToken,
+  hasUsablePassword,
+  verifyPassword,
+  type IdentityRow,
+} from "./auth.ts";
 import { DUMMY_PASSWORD_HASH } from "./routes/auth.ts";
 import { cleanLine, HttpError, newId, readBodyText } from "./util.ts";
 
@@ -541,8 +551,11 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
           .bind(email)
           .first<{ id: string; password_hash: string }>()
       : null;
-    const ok = password.length <= 200 && (await verifyPassword(password, row ? row.password_hash : DUMMY_PASSWORD_HASH));
-    if (!row || !ok) return rerender("Invalid email or password.");
+    // A login without a password (Google sign-in only) is checked against the dummy hash
+    // too, so the answer time does not tell how an address signs in.
+    const usable = row !== null && hasUsablePassword(row.password_hash);
+    const ok = password.length <= 200 && (await verifyPassword(password, usable ? row.password_hash : DUMMY_PASSWORD_HASH));
+    if (!row || !usable || !ok) return rerender("Invalid email or password.");
     userId = row.id;
     verifiedHash = row.password_hash;
     // The session itself is made only once the code is stored (below), so a refusal on

@@ -108,7 +108,7 @@ function fromB64url(s: string): Uint8Array {
 }
 
 /** An HMAC key of its own for `info`, derived from JWT_SECRET with HKDF-SHA256. */
-async function derivedKey(env: Env, info: string): Promise<CryptoKey> {
+export async function derivedKey(env: Env, info: string): Promise<CryptoKey> {
   if (!env.JWT_SECRET) throw new Error("JWT_SECRET is not set");
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
@@ -349,7 +349,14 @@ const ROLE_TEXT: Record<string, string> = {
 // ---- Always-sent emails ----------------------------------------------------------
 
 /** After a password change (signed in) or a reset (by link). */
-export async function notifyPasswordChanged(env: Env, userId: string, how: "change" | "reset", req?: Request): Promise<void> {
+export async function notifyPasswordChanged(
+  env: Env,
+  userId: string,
+  how: "change" | "reset",
+  req?: Request,
+  /** "Continue with Google" was disconnected with it (routes/account.ts cutAccessStatements). */
+  googleRemoved = false,
+): Promise<void> {
   const origin = appOrigin(env, req);
   const user = await loadLogin(env, userId);
   if (!origin || !user) return;
@@ -363,6 +370,9 @@ export async function notifyPasswordChanged(env: Env, userId: string, how: "chan
         ? `The password of your Naykit login ${user.email} was changed with a reset link at ${utcTime(Date.now())}.`
         : `The password of your Naykit login ${user.email} was changed at ${utcTime(Date.now())}.`,
       "You were signed out on your other devices, and connected AI apps were disconnected.",
+      ...(googleRemoved
+        ? ["Google sign-in was disconnected from this login too; connect it again in Settings > Account if you use it."]
+        : []),
       "",
       "If this was you, there is nothing to do.",
       `If it was not you, reset your password right away (Forgot password on the sign-in page: ${origin}) and contact Naykit support.`,
@@ -649,6 +659,46 @@ export async function recordSignIn(env: Env, userId: string, userAgent: string |
     ],
     req,
     1,
+  );
+}
+
+/**
+ * After a Google account was connected to this login (routes/google.ts): from then on it
+ * opens the login without the password, so it must never happen quietly.
+ *   connected  from Settings, while signed in
+ *   auto       by signing in with Google with the login's address
+ *   takeover   the same, for an owner whose address was never confirmed: its password
+ *              was removed and every session, key and app connection cut
+ */
+export async function notifyGoogleLinked(
+  env: Env,
+  userId: string,
+  req: Request | undefined,
+  how: "connected" | "auto" | "takeover",
+): Promise<void> {
+  await securityAlert(
+    env,
+    userId,
+    "google-link",
+    "Google sign-in was connected to your Naykit account",
+    (email, origin) => [
+      how === "connected"
+        ? `A Google account was connected to your Naykit login ${email} at ${utcTime(Date.now())}.`
+        : `Someone signed in with the Google account for ${email} at ${utcTime(Date.now())}, which connected it to your Naykit login.`,
+      "It can now be used to sign in without your password.",
+      ...(how === "takeover"
+        ? [
+            "",
+            "Your address had not been confirmed yet, so whoever created this login might not have been you. To be safe,",
+            "its password was removed, every other device was signed out, API keys and connected AI apps were",
+            "disconnected, client links were deleted and the saved Anthropic key was removed.",
+            `To use a password again, choose "Forgot password?" on the sign-in page: ${origin}`,
+          ]
+        : []),
+      "You can see and disconnect it in Settings > Account > Sign-in methods.",
+      ...IF_NOT_YOU(origin),
+    ],
+    req,
   );
 }
 

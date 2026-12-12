@@ -35,6 +35,7 @@ import * as email from "./routes/email.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import * as emailPrefs from "./routes/emailPrefs.ts";
 import * as contact from "./routes/contact.ts";
+import * as google from "./routes/google.ts";
 import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
 import { requireWritable, restWriteOpen } from "./verification.ts";
@@ -182,6 +183,16 @@ async function route(
     if (b === "login" && method === "POST") return authRoutes.login(req, env, ctx);
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
+    // "Continue with Google" (routes/google.ts): top-level GET navigations, no JSON. Off
+    // (no GOOGLE_CLIENT_ID/SECRET or no EMAIL_FLOWS): 404. The callback has the login
+    // limits inside. Connecting to a signed-in login is POST .../sign-in-methods/google/link.
+    if (b === "google" && (c === "start" || c === "callback") && !d && method === "GET") {
+      if (c === "start") {
+        if (!(await allow(env.AUTH_LIMITER, `google-start:${clientIp(req)}`))) return tooManyRequests();
+        return google.googleStart(req, env, url);
+      }
+      return google.googleCallback(req, env, url, ctx);
+    }
     // Password reset and email verification (routes/email.ts): no sign-in, per-IP
     // limits here, per-address limits inside. Off: answered like a route that does not exist.
     const resetRoute = b === "password-reset" && (c === "request" || c === "confirm") && !d;
@@ -426,6 +437,15 @@ async function authedRoute(
   if (a === "account" && b === "email-prefs" && !c && emailFlowsEnabled(env)) {
     if (method === "GET") return emailPrefs.getPrefs(who, env);
     if (method === "PATCH") return emailPrefs.updatePrefs(req, who, env);
+  }
+  // Sign-in methods of the signed-in login (password, Google); routes/google.ts.
+  if (a === "account" && b === "sign-in-methods" && !c && method === "GET") return google.listSignInMethods(who, env);
+  // Connecting needs the password (or a fresh sign-in) first; it answers the Google URL.
+  if (a === "account" && b === "sign-in-methods" && c === "google" && d === "link" && method === "POST") {
+    return google.googleLinkStart(req, who, env, url);
+  }
+  if (a === "account" && b === "sign-in-methods" && c === "google" && !d && method === "DELETE") {
+    return google.disconnectGoogle(who, env);
   }
   if (a === "account" && b === "sessions" && !c && method === "GET") return account.listSessions(who, env);
   if (a === "account" && b === "sessions" && c && !d && method === "DELETE") return account.revokeSession(c, who, env);

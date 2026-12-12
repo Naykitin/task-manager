@@ -2,6 +2,7 @@
 // "selected" viewers see only their clients' boards; members edit content and
 // track time but cannot manage the account, clients or other people's time;
 // nobody but the owner sees money unless the owner allows it.
+import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   type AccountData,
@@ -266,5 +267,33 @@ describe("money is hidden from members and viewers by default", () => {
     } finally {
       await ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_money: false } });
     }
+  });
+});
+
+describe("sign-in methods (Continue with Google) belong to each login", () => {
+  const googleOf = (userId: string) =>
+    env.DB.prepare("SELECT subject FROM user_identities WHERE user_id = ? AND provider = 'google'")
+      .bind(userId)
+      .first<{ subject: string }>();
+  const link = (s: Session) =>
+    env.DB.prepare("INSERT OR IGNORE INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
+      .bind(`sub-${s.id}`, s.id, s.email)
+      .run();
+
+  it.each([
+    ["member", () => member],
+    ["viewer (all)", () => viewerAll],
+    ["viewer (selected)", () => viewerSel],
+  ])("a %s sees and disconnects only their own", async (_l, who) => {
+    const s = who();
+    await link(A.owner);
+    await link(s);
+    const list = await ok("/api/account/sign-in-methods", { as: s });
+    expect(list).toMatchObject({ has_password: true, google: { email: s.email } });
+    expect(JSON.stringify(list)).not.toContain(A.owner.email);
+    const r = await api("/api/account/sign-in-methods/google", { method: "DELETE", as: s });
+    expect(r.status, r.text).toBe(200);
+    expect(await googleOf(s.id)).toBeNull();
+    expect((await googleOf(A.owner.id))?.subject).toBe(`sub-${A.owner.id}`);
   });
 });

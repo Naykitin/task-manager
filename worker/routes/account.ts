@@ -1,16 +1,27 @@
 import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
-import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
+import {
+  createSessionToken,
+  hashPassword,
+  hasUsablePassword,
+  SESSION_TTL_SECONDS,
+  sessionCookie,
+  verifyPassword,
+  type Identity,
+} from "../auth.ts";
 import { HttpError, json, readBodyText, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
 import { inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
 
 /**
  * The statements that end every way in for a login: browser sessions, AI apps connected
- * over OAuth (and codes approved but not yet exchanged) and, when asked, API keys.
- * Results: [users update, oauth_tokens, api_keys, oauth_codes, sessions]. With a new
- * password hash it is written by the same statement, so the cut happens with it or not
- * at all. Also used by a password reset (routes/email.ts).
+ * over OAuth (and codes approved but not yet exchanged) and, when asked, API keys and
+ * "Continue with Google" links (routes/google.ts; someone with the session could have
+ * connected their own Google account). A Google link is removed only while the login
+ * has a password afterwards, so a login can never be left with no way in.
+ * Results: [users update, oauth_tokens, api_keys, oauth_codes, sessions, user_identities].
+ * With a new password hash it is written by the same statement, so the cut happens with
+ * it or not at all. Also used by a password reset (routes/email.ts).
  */
 export function cutAccessStatements(
   env: Env,
@@ -18,6 +29,7 @@ export function cutAccessStatements(
   now: string,
   revokeApiKeys: boolean,
   newPasswordHash?: string,
+  removeGoogle = revokeApiKeys,
 ): D1PreparedStatement[] {
   return [
     newPasswordHash
@@ -31,6 +43,12 @@ export function cutAccessStatements(
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(userId),
     // Every browser session.
     env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").bind(now, userId),
+    removeGoogle
+      ? env.DB.prepare(
+          `DELETE FROM user_identities
+            WHERE user_id = ?1 AND (SELECT password_hash FROM users WHERE id = ?1) LIKE 'pbkdf2$%'`,
+        ).bind(userId)
+      : env.DB.prepare("SELECT 1 WHERE 0"),
   ];
 }
 
@@ -55,22 +73,31 @@ async function invalidateOtherSessions(
   revokeApiKeys: boolean,
   /** A new password hash, written in the same batch: the cut happens with it or not at all. */
   newPasswordHash?: string,
-): Promise<Response> {
+): Promise<{ res: Response; googleRemoved: boolean }> {
   const now = new Date().toISOString();
   // Every browser session, this one too: this device gets a new one below.
-  const [, oauth, keys] = await env.DB.batch(cutAccessStatements(env, userId, now, revokeApiKeys, newPasswordHash));
+  const results = await env.DB.batch(cutAccessStatements(env, userId, now, revokeApiKeys, newPasswordHash));
+  const [, oauth, keys] = results;
+  const google = revokeApiKeys ? (results[5].meta.changes ?? 0) : 0;
   // Live sockets of the old sessions close; this device's tab reconnects with its new cookie.
   await closeLoginSockets(env, userId);
   // The current device gets a fresh session, dated after the cut (see resolveSession).
   const token = await createSessionToken(userId, env, {
     issuedAt: Math.floor(Date.parse(now) / 1000) + 1,
     userAgent: req.headers.get("user-agent"),
+    // A new password was just typed (a real sign-in); sign out everywhere is not one.
+    signedIn: newPasswordHash !== undefined,
   });
-  return json(
-    { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0 } },
+  const res = json(
+    { ok: true, revoked: { oauth_tokens: oauth.meta.changes ?? 0, api_keys: revokeApiKeys ? (keys.meta.changes ?? 0) : 0, google } },
     { headers: { "Set-Cookie": sessionCookie(token) } },
   );
+  return { res, googleRemoved: google > 0 };
 }
+
+/** A login that signs in with Google only has no password to check (routes/google.ts). */
+export const NO_PASSWORD_YET =
+  'This login has no password yet. Set one with "Forgot password?" on the sign-in page.';
 
 /** `revoke_api_keys` defaults to true: only an explicit false keeps the keys. */
 const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_keys !== false;
@@ -84,13 +111,14 @@ export async function changePassword(req: Request, userId: string, env: Env, ctx
   const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
     .bind(userId)
     .first<{ password_hash: string }>();
+  if (row && !hasUsablePassword(row.password_hash)) throw new HttpError(403, NO_PASSWORD_YET);
   if (!row || !(await verifyPassword(current, row.password_hash))) {
     throw new HttpError(403, "Current password is incorrect");
   }
   if (current === next) throw new HttpError(400, "New password must be different");
 
-  const res = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
-  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req));
+  const { res, googleRemoved } = await invalidateOtherSessions(req, env, userId, revokeKeysOf(body), await hashPassword(next));
+  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "change", req, googleRemoved));
   return res;
 }
 
@@ -105,7 +133,7 @@ export async function signOutEverywhere(req: Request, userId: string, env: Env):
       throw new HttpError(400, "Invalid JSON body");
     }
   }
-  return invalidateOtherSessions(req, env, userId, revokeKeysOf(body ?? {}));
+  return (await invalidateOtherSessions(req, env, userId, revokeKeysOf(body ?? {}))).res;
 }
 
 /** GET /api/account/sessions - this login's signed-in devices (browser sessions). */

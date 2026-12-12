@@ -32,6 +32,10 @@ export default defineConfig({
           // vars say: test/hosts.test.ts passes its own hosts.
           APP_HOST: "",
           SITE_HOST: "",
+          // "Continue with Google" on (routes/google.ts); Google's token endpoint is mocked
+          // in test/google.test.ts, nothing reaches Google.
+          GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+          GOOGLE_CLIENT_SECRET: "test-google-secret-not-used-anywhere-else",
         },
       },
     })),

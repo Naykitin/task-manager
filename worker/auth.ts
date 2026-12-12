@@ -53,8 +53,45 @@ export async function hashPassword(password: string): Promise<string> {
   return `pbkdf2$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
 }
 
+/**
+ * A login that has no password (made by "Continue with Google", or whose password was
+ * voided before linking one; routes/google.ts) stores this instead of a hash. It is not
+ * in the pbkdf2 format, so verifyPassword() never accepts it; the person sets a password
+ * through "Forgot password". The random part only keeps every row different.
+ */
+const NO_PASSWORD_PREFIX = "none$";
+
+export function unusablePasswordHash(): string {
+  return `${NO_PASSWORD_PREFIX}${crypto.randomUUID()}`;
+}
+
+/** False for a login without a password (see unusablePasswordHash). */
+export function hasUsablePassword(stored: string | null | undefined): boolean {
+  return typeof stored === "string" && stored.startsWith("pbkdf2$");
+}
+
+/** How long after signing in a session counts as "just signed in" (sessionIsRecent). */
+export const RECENT_SIGN_IN_MS = 10 * 60 * 1000;
+
+/**
+ * True when the browser session making the request signed in (password or Google) within
+ * RECENT_SIGN_IN_MS: the re-authentication a login without a password can give (deleting
+ * the account, connecting Google). API keys and OAuth have no session: never recent.
+ */
+export async function sessionIsRecent(
+  env: Env,
+  who: { actorId: string; sessionId?: string },
+  maxMs = RECENT_SIGN_IN_MS,
+): Promise<boolean> {
+  if (!who.sessionId) return false;
+  const row = await env.DB.prepare("SELECT signed_in_at FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL")
+    .bind(who.sessionId, who.actorId)
+    .first<{ signed_in_at: string | null }>();
+  return !!row?.signed_in_at && Date.now() - Date.parse(row.signed_in_at) <= maxMs;
+}
+
 /** Constant-time comparison of two byte arrays. */
-function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
@@ -110,6 +147,12 @@ export async function createSessionToken(
      * while it was being changed cannot outlive the change (401 instead).
      */
     passwordHash?: string;
+    /**
+     * False for a session that replaces this device's after a cut (sign out everywhere):
+     * the person did not sign in again, so it does not count as a recent sign-in
+     * (sessionIsRecent). Default true.
+     */
+    signedIn?: boolean;
   } = {},
 ): Promise<string> {
   const sid = newId();
@@ -121,13 +164,14 @@ export async function createSessionToken(
     // (idx_mcp_audit_created covers it).
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE created_at < ?").bind(auditCutoff()),
     env.DB.prepare(
-      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at)
-       SELECT ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
+      `INSERT INTO sessions (id, user_id, user_agent, last_seen_at, signed_in_at)
+       SELECT ?, ?, ?, ?, ? WHERE ? IS NULL OR (SELECT password_hash FROM users WHERE id = ?) = ?`,
     ).bind(
       sid,
       userId,
       opts.userAgent ? opts.userAgent.slice(0, 200) : null,
       new Date().toISOString(),
+      opts.signedIn === false ? null : new Date().toISOString(),
       opts.passwordHash ?? null,
       userId,
       opts.passwordHash ?? null,

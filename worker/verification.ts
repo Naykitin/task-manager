@@ -96,6 +96,8 @@ export function restWriteOpen(method: string, [a, b, c, d]: (string | undefined)
   // third-party secret: access that must be revocable even while locked.
   if (a === "account" && b === "members" && c && !d && method === "DELETE") return true;
   if (a === "settings" && b === "anthropic-key" && !c && method === "DELETE") return true;
+  // Disconnecting "Continue with Google" from one's own login (connecting stays locked).
+  if (a === "account" && b === "sign-in-methods" && c === "google" && !d && method === "DELETE") return true;
   // A running timer or Pomodoro may be stopped (starting one may not).
   if (a === "tasks" && b && c === "timer" && d === "stop" && method === "POST") return true;
   if (a === "pomodoro" && b === "stop" && !c && method === "POST") return true;

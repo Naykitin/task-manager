@@ -33,6 +33,7 @@ controller of that data and we process it on your behalf as a processor. The
 | **Your Anthropic API key** (optional) | Structure voice notes using Claude with your own key | Contract (6.1.b); the key is stored encrypted (AES-256-GCM) |
 | **Signed-in devices:** for each browser session, when it started, when it was last active, and your browser's user agent (to show your devices and let you sign one out) | Keep your account secure; let you see and end sessions | Contract and legitimate interest in security (6.1.b, 6.1.f) |
 | **Email preferences and sign-in devices:** which optional emails you want (new sign-in and connection alerts, timer reminder and its threshold); for each device you sign in from, a label of browser family and operating system (for example "Chrome on Windows", stored as a hash, no IP address) with when it was first and last seen | Send the emails you chose; warn you about a sign-in from a device we have not seen for your account | Contract and legitimate interest in security (6.1.b, 6.1.f) |
+| **Sign-in with Google** (only if you use "Continue with Google"): the identifier Google gives your Google account for our app, and the email address Google confirmed, as it was when you connected it; when connected | Let you sign in with your Google account; link it to your login | Contract (6.1.b). We ask Google only for your email address (scopes `openid` and `email`), never for your contacts, files or profile. You can disconnect it in Settings |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
 | **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks at sign-up and sign-in, abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
 | **Error reports:** error message, stack trace, page or API path (without query strings), browser and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
@@ -111,6 +112,14 @@ details to Paddle, not to us.
   Cursor through MCP or an API key) receive the data you let them read, under
   the permissions you grant. Those services are run by their providers, under
   their terms.
+- **Google, if you choose "Continue with Google".** You sign in on Google's own
+  page; Google (Google Ireland Limited for users in the EEA) processes that
+  sign-in as an independent controller under its own privacy policy, and tells
+  us only your Google account identifier and your confirmed email address. Our
+  use of that data follows the Google API Services User Data Policy, including
+  its Limited Use requirements. VERIFY (lawyer: Google's role as independent
+  controller, not our processor; whether the Google entity and the DPF/SCC
+  wording need naming; the consent screen's links point to this policy).
 - **Voice input** uses your browser's or device's speech recognition. Depending
   on your browser, the audio may be processed by its maker (for example Google
   for Chrome); it never reaches us as audio, only the text you save.

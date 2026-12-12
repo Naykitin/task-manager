@@ -4,16 +4,56 @@ import { api, ApiError } from "../api.ts";
 import { PRIVACY_URL, TERMS_URL } from "../legal.ts";
 import { PasswordInput } from "./PasswordInput.tsx";
 import { TurnstileWidget } from "./TurnstileWidget.tsx";
+import { GOOGLE_START, takeGoogleResult } from "../googleResult.ts";
+
+/**
+ * Google's sign-in button: a plain link, the Worker redirects to Google (no script).
+ * `onClick` replaces the navigation (it must navigate itself, e.g. after signing out).
+ */
+export function GoogleButton({
+  href,
+  label,
+  inline,
+  onClick,
+}: {
+  href: string;
+  label: string;
+  inline?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <a
+      className={inline ? "btn-google inline" : "btn-google"}
+      href={href}
+      onClick={
+        onClick
+          ? (e) => {
+              e.preventDefault();
+              onClick();
+            }
+          : undefined
+      }
+    >
+      <img src="/icons/google-g.svg" alt="" width="18" height="18" />
+      <span>{label}</span>
+    </a>
+  );
+}
 
 export function AuthPage() {
   const { login, register } = useAuth();
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   // "Forgot password?" exists only while the server has email flows on.
   const [emailFlows, setEmailFlows] = useState(false);
+  const [google, setGoogle] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // A failed "Continue with Google" comes back here with a code in the address.
+  const [error, setError] = useState<string | null>(() => {
+    const r = takeGoogleResult();
+    return r?.kind === "error" ? r.message : null;
+  });
   const [busy, setBusy] = useState(false);
   // From the server: the Terms version to accept and the Turnstile site key
   // (null when that feature is off).
@@ -33,6 +73,7 @@ export function AuthPage() {
         setTermsVersion(c.terms_version);
         setSiteKey(c.turnstile_site_key);
         setEmailFlows(c.email_flows === true);
+        setGoogle(c.google_enabled === true);
       })
       .catch(() => {
         /* the server still checks; a missing value shows its error on submit */
@@ -82,6 +123,13 @@ export function AuthPage() {
               ? "Enter your email and we will send you a link to choose a new password."
               : "Sign up with your email and a password."}
         </p>
+
+        {google && mode !== "forgot" && (
+          <>
+            <GoogleButton href={GOOGLE_START} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
+            <div className="auth-or">or with email</div>
+          </>
+        )}
 
         <label className="field">
           <span>Email</span>

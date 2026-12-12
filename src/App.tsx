@@ -3,6 +3,8 @@ import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
+// Reads a "Continue with Google" result from the address before the paths below drop it.
+import "./googleResult.ts";
 import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
 import { UnsubscribePage, isUnsubscribePage } from "./components/UnsubscribePage.tsx";
 import { needsVerifyBanner, VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
@@ -84,9 +86,19 @@ const openAtNotifications = (() => {
   return true;
 })();
 
+/**
+ * /settings/account: where "Connect Google" comes back (worker/routes/google.ts); the
+ * result in its query is read by googleResult.ts first (imported above).
+ */
+const openAtAccount = (() => {
+  if (location.pathname.replace(/\/+$/, "") !== "/settings/account") return false;
+  history.replaceState(null, "", "/");
+  return true;
+})();
+
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>(openAtNotifications ? "settings" : "board");
+  const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : "board");
   // Which Settings section is open; the account menu opens Settings at one of them.
   const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
   const openSettings = (section: Section) => {
