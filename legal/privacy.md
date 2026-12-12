@@ -82,7 +82,7 @@ section 4).
 | Backups | When enabled: daily backups in the EU, each encrypted with our own key (AES-256-GCM) before storage, kept 30 days, then deleted. A deleted account disappears from all backups within 30 days. VERIFY (backups are not enabled yet). |
 | Ids of deleted logins | 90 days, only to delete them again if a backup ever has to be restored; removed by the next account deletion after that. No email or content. |
 | Connection activity log | 90 days, then deleted automatically. |
-| Signed-in devices (sessions) | A session works until you sign out (or sign out everywhere), at most 30 days. The record of an ended session (times and user agent) is deleted the next time you sign in, or with your login or account. |
+| Signed-in devices (sessions) | A session works until you sign out (or sign out everywhere), at most 30 days. Your browser deletes the sign-in cookie when it closes, unless you ticked "Keep me signed in" (see the Cookie Policy). The record of an ended session (times and user agent) is deleted the next time you sign in, or with your login or account. |
 | Email preferences (including your choice about getting-started emails) | Until you delete your login or account. |
 | Sign-in device labels | Deleted at your next sign-in once the device has not been used for a year, or with your login or account. |
 | Email send counters (a keyed hash of the recipient address, the email type and the day; no content) | About three days (removed when later emails are sent). |
