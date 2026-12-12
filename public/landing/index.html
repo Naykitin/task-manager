@@ -6,7 +6,7 @@
     <title>Naykit — the board your AI agent runs</title>
     <meta
       name="description"
-      content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself."
+      content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the timesheet is ready to send."
     />
     <meta name="theme-color" content="#efede8" />
     <!-- Draft: kept out of search engines until the launch on its own domain
@@ -15,7 +15,7 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Naykit" />
     <meta property="og:title" content="Naykit — the board your AI agent runs" />
-    <meta property="og:description" content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the client report writes itself." />
+    <meta property="og:description" content="Kanban and time tracking for freelancers who work with AI. Your agent moves the cards over MCP, the timer keeps honest hours, and the timesheet is ready to send." />
     <meta property="og:image" content="/landing/og.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -106,12 +106,12 @@
         <article class="panel panel--2" data-side="right">
           <p class="panel__label">02 /</p>
           <h2 class="panel__title"><span class="line"><span>honest hours,</span></span><span class="line"><span>no guessing.</span></span></h2>
-          <p class="panel__text">One click starts the timer on a task. Forgot to stop it? Naykit <em>tells you</em>, and nothing slips into tomorrow.</p>
+          <p class="panel__text">One click starts the timer on a task. Left it running? Naykit <em>tells you</em>, or stops it on its own after the hours you set.</p>
         </article>
         <article class="panel panel--3" data-side="left">
           <p class="panel__label">03 /</p>
           <h2 class="panel__title"><span class="line"><span>the client sees</span></span><span class="line"><span>what you did.</span></span></h2>
-          <p class="panel__text">Hours by client and board, budgets that warn you at 80%, and <em>a report you never had to write</em>.</p>
+          <p class="panel__text">Hours by client and board, <em>ready to send as a PDF</em>. With Pro, budgets warn you at 80%.</p>
         </article>
 
         <div class="dashes" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
@@ -132,15 +132,15 @@
             </div>
             <div class="beat">
               <h2><span class="line"><span>left it running</span></span><span class="line"><span class="hot">all night?</span></span></h2>
-              <p>After a few hours Naykit asks if you are still on it. Stop it, or fix the entry in two clicks.</p>
+              <p>After a few hours Naykit reminds you it is still running, or stops it at the limit you set. Fix the entry in two clicks.</p>
             </div>
             <div class="beat">
               <h2><span class="line"><span>nothing tracked</span></span><span class="line"><span class="hot">by six?</span></span></h2>
-              <p>A gentle nudge at the time you choose, while you still remember what you worked on.</p>
+              <p>Turn on a gentle nudge at the time you choose, while you still remember what you worked on.</p>
             </div>
             <div class="beat">
               <h2><span class="line"><span>budget at 80%?</span></span><span class="line"><span class="hot">you know first.</span></span></h2>
-              <p>Hours or money, per client or board. You hear about it before the client does.</p>
+              <p>Hours or money, per client or board, with Pro. You hear about it before the client does.</p>
             </div>
           </div>
           <div class="night__ticks" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -152,7 +152,7 @@
     <section class="mosaic" id="how" aria-label="What Naykit does">
       <div class="mosaic__intro">
         <p class="eyebrow">04 / for freelancers who bill clients</p>
-        <h2>One board. One timer.<br />One report the client gets<br /><span class="mark">without you writing it.</span></h2>
+        <h2>One board. One timer.<br />One timesheet, ready<br /><span class="mark">to send the client.</span></h2>
       </div>
 
       <div class="stage">
@@ -169,7 +169,7 @@
               <time>18:40</time>
             </div>
           </div>
-          <p class="card__note">Forgot the timer? It tells you. Nothing tracked by six? It tells you that too.</p>
+          <p class="card__note">Forgot the timer? It tells you. Nothing tracked by six? Ask for a nudge.</p>
         </article>
 
         <!-- Agents -->
@@ -216,7 +216,7 @@
           <h3>38.5 h</h3>
           <p class="sub">billable · €2,310 earned</p>
           <div class="budget" aria-label="Budget 82% used">
-            <div class="budget__head"><span>Budget</span><span>41 of 50 h</span></div>
+            <div class="budget__head"><span>Budget <span class="pro">Pro</span></span><span>41 of 50 h</span></div>
             <div class="budget__bar"><span></span></div>
           </div>
           <div class="chart" aria-label="Hours per week: 6, 9, 11.5, 12">
@@ -246,14 +246,14 @@
       <div class="tour__tabs" role="tablist" aria-label="Product areas">
           <button class="tour__tab" role="tab" id="tour-tab-board" aria-controls="tour-board" aria-selected="true" tabindex="0">Board</button>
           <button class="tour__tab" role="tab" id="tour-tab-time" aria-controls="tour-time" aria-selected="false" tabindex="-1">Timesheet</button>
-          <button class="tour__tab" role="tab" id="tour-tab-report" aria-controls="tour-report" aria-selected="false" tabindex="-1">Reports & budgets</button>
+          <button class="tour__tab" role="tab" id="tour-tab-report" aria-controls="tour-report" aria-selected="false" tabindex="-1">Reports & budgets <span class="pro">Pro</span></button>
           <button class="tour__tab" role="tab" id="tour-tab-agents" aria-controls="tour-agents" aria-selected="false" tabindex="-1">AI agents</button>
           <button class="tour__tab" role="tab" id="tour-tab-clients" aria-controls="tour-clients" aria-selected="false" tabindex="-1">Clients & team</button>
       </div>
         <div class="tour__panel" role="tabpanel" id="tour-board" aria-labelledby="tour-tab-board">
           <div class="tour__copy">
             <h3>Kanban that knows the time.</h3>
-            <ul><li>Drag tasks across columns, with checklists and links between tasks</li><li>Start the timer right on a card; one runs at a time</li><li>A board per client, and private boards for your own things</li><li>Changes show up live on every device</li></ul>
+            <ul><li>Drag tasks across columns, with checklists and steps</li><li>Start the timer right on a card; one runs at a time</li><li>One board on Free; a board per client, private boards and task links with <span class="pro">Pro</span></li><li>Changes show up live on every device</li></ul>
           </div>
           <figure class="tour__shot">
             <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -263,7 +263,7 @@
         <div class="tour__panel" role="tabpanel" id="tour-time" aria-labelledby="tour-tab-time" hidden>
           <div class="tour__copy">
             <h3>Every hour, by client and task.</h3>
-            <ul><li>Day by day, by task, by board and by client</li><li>Earned at each client's own hourly rate</li><li>Add or fix time after the fact</li><li>Import and export CSV</li></ul>
+            <ul><li>Day by day, by task, by board and by client</li><li>Earned at the client's hourly rate</li><li>Add or fix time after the fact</li><li>Print as PDF, import and export CSV</li></ul>
           </div>
           <figure class="tour__shot">
             <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -293,7 +293,7 @@
         <div class="tour__panel" role="tabpanel" id="tour-clients" aria-labelledby="tour-tab-clients" hidden>
           <div class="tour__copy">
             <h3>Rates, clients, and who sees what.</h3>
-            <ul><li>A rate and currency for each client</li><li>Invite members and read-only viewers</li><li>Narrow a member to the clients they work on</li><li>Viewers see boards and hours, change nothing</li></ul>
+            <ul><li>A rate and currency for each client (one client on Free)</li><li>Add members and read-only viewers with <span class="pro">Pro</span></li><li>Narrow a member to the clients they work on</li><li>Viewers see boards and hours, change nothing</li></ul>
           </div>
           <figure class="tour__shot">
             <div class="tour__bar" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -321,9 +321,9 @@
           <h3>With Naykit</h3>
           <ul>
             <li>Your AI agent moves tasks and logs time as you talk.</li>
-            <li>A nudge when a timer runs for hours.</li>
-            <li>One board per client, always up to date.</li>
-            <li>A warning at 80% of the budget, not after.</li>
+            <li>A nudge when a timer runs for hours, or an auto-stop.</li>
+            <li>Tasks and hours in one place, always up to date.</li>
+            <li>A warning at 80% of the budget, not after (Pro).</li>
             <li>Hours by client and board, ready to send.</li>
           </ul>
         </div>
@@ -333,27 +333,27 @@
 
     <!-- ============ PRICING (draft) ============ -->
     <section class="pricing" id="pricing" aria-label="Pricing">
-      <h2>Free while in beta.</h2>
-      <p class="lede">Everything is open while we build it with the first freelancers. Paid plans come later, and you will hear first.</p>
+      <h2>Start free. Pro is coming.</h2>
+      <p class="lede">Free is for one client and one board, with everything you need to track and bill them. Pro is not on sale yet: when it is, you will hear first.</p>
       <div class="plans">
         <div class="plan">
           <h3>Free</h3>
           <p class="price">€0</p>
           <ul>
-            <li>Boards, timer, timesheet</li>
-            <li>Clients and rates</li>
+            <li>1 board and 1 client with its rate</li>
+            <li>Timer, timesheet, PDF and CSV</li>
             <li>AI agents over MCP</li>
             <li>Pomodoro and reminders</li>
           </ul>
         </div>
         <div class="plan plan--pro">
-          <h3>Pro <span class="soon">later</span></h3>
+          <h3>Pro <span class="soon">soon</span></h3>
           <p class="price">TBD</p>
           <ul>
-            <li>Client report links</li>
-            <li>Invoice drafts</li>
-            <li>Team members and roles</li>
-            <li>Budgets and alerts</li>
+            <li>Unlimited boards and clients</li>
+            <li>Members and read-only viewers</li>
+            <li>Reports, budgets and 80% alerts</li>
+            <li>Links between tasks</li>
           </ul>
         </div>
       </div>
@@ -368,7 +368,7 @@
       </details>
       <details>
         <summary>Can my client see my board?</summary>
-        <p>Only if you invite them. A viewer sees the boards and hours of the clients you pick and changes nothing. Private boards stay yours.</p>
+        <p>Only if you add them as a viewer (Pro). A viewer sees the boards and hours of the clients you pick and changes nothing. Private boards stay yours.</p>
       </details>
       <details>
         <summary>Where is my data?</summary>
