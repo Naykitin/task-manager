@@ -1,7 +1,7 @@
 {
   "name": "Naykit",
   "short_name": "Naykit",
-  "description": "Private Kanban board with time tracking & voice inbox",
+  "description": "Kanban and time tracking for freelancers who work with AI",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

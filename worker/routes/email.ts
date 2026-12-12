@@ -187,7 +187,12 @@ function resetEmail(to: string, link: string): EmailMessage {
 
 /** "13 January 2027" (UTC), for the read-only date in the verify email. */
 function longDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  // The deadline is to the minute (verification.ts): name the time too, or "by 26
+  // December" reads as the whole day.
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+  return `${day}, ${time} UTC`;
 }
 
 /**

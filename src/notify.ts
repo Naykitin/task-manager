@@ -26,7 +26,8 @@ export const DEFAULT_PREFS: NotifyPrefs = {
   budgets: true,
   budgetAt: 0.8,
   timer: true,
-  timerHours: 3,
+  // Same default as the email reminder (email_prefs.timer_hours, 4).
+  timerHours: 4,
   nothingToday: false,
   nothingAt: "18:00",
   pomodoroSound: true,

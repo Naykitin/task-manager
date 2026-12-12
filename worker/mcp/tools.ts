@@ -317,6 +317,10 @@ export const TOOLS: Tool[] = [
     async handler(a, ctx) {
       const { who, env } = ctx;
       const url = new URL("https://internal.invalid/api/tasks/search");
+      // The REST error names its own parameter ("q"); an agent only knows "query".
+      if ((a.query === undefined || a.query === "") && a.assignee === undefined) {
+        throw new HttpError(400, "query or assignee is required");
+      }
       if (a.query !== undefined && a.query !== "") url.searchParams.set("q", requireString(a.query, "query"));
       if (a.assignee !== undefined) {
         const id = a.assignee === "none" ? "none" : await personRef(ctx, a.assignee);
