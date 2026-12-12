@@ -245,7 +245,7 @@ function AccountSection() {
         </button>
       </form>
 
-      <div className="settings-form">
+      <div className="settings-form settings-wide">
         <h4>Devices</h4>
         <DeviceList />
         <p className="muted">

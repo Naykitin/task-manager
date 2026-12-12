@@ -2134,6 +2134,7 @@ select {
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+  container: settings / inline-size;
 }
 .settings-foot {
   margin: 0 2px;
@@ -4471,4 +4472,25 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
 @media (max-width: 600px) {
   .client-link-url { flex-wrap: wrap; }
   .client-link-url input { flex-basis: 100%; }
+}
+
+/* A wide screen: a card's parts (Profile, Change password, ...) sit in two columns and
+   their fields fill the column, instead of one narrow strip on the left. Headings, notes
+   and parts marked .settings-wide (tables, lists) keep the full width. */
+@container settings (min-width: 960px) {
+  .settings-card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+    align-items: start;
+  }
+  .settings-card > :not(.settings-form),
+  .settings-card > .settings-wide {
+    grid-column: 1 / -1;
+  }
+  .settings-card .settings-form .field,
+  .settings-card .profile-row,
+  .settings-card .avatar-picker {
+    max-width: none;
+  }
 }
