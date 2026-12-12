@@ -110,6 +110,12 @@ export interface Env {
   GOOGLE_CLIENT_SECRET?: string;
   /** "1" keeps every host of this deployment out of search engines (staging). See hosts.ts. */
   NOINDEX?: string;
+  /**
+   * Google Analytics 4 measurement id (G-...) for the landing on SITE_HOST only. The
+   * page loads Google's script only after the visitor accepts analytics cookies
+   * (public/landing/analytics.js); unset: no analytics and no banner.
+   */
+  GA_MEASUREMENT_ID?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

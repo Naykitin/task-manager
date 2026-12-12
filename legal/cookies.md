@@ -2,11 +2,13 @@
 
 _Effective: {{EFFECTIVE_DATE}}_
 
-Naykit uses **only what is strictly necessary** for the service you asked
-for. Under Article 22.2 of Spanish Law 34/2002 (LSSI-CE) and the EU ePrivacy
-rules, such storage does not need consent, which is why there is no cookie
-banner. We use no analytics, advertising or tracking cookies, and no
-third-party cookies.
+The app (app.naykit.com) uses **only what is strictly necessary** for the
+service you asked for. Under Article 22.2 of Spanish Law 34/2002 (LSSI-CE) and
+the EU ePrivacy rules, such storage does not need consent.
+
+Our website (naykit.com, the home page) can also use **Google Analytics**
+cookies, but only if you accept them in the banner. Until you do, nothing is
+loaded from Google. We use no advertising cookies anywhere.
 
 ## Cookies
 
@@ -40,9 +42,32 @@ and in the contact form, Cloudflare Turnstile checks that you are not a bot.
 On the website its script loads only when you scroll to the contact form.
 Cloudflare states that Turnstile does not use cookies for this.
 
-> VERIFY before publishing: Cloudflare's current Turnstile privacy statement;
-> if visitor analytics are added later (for example Cloudflare Web Analytics,
-> which is cookieless), list them here.
+> VERIFY before publishing: Cloudflare's current Turnstile privacy statement.
+
+## Website analytics (only with your consent)
+
+On the home page naykit.com, if you click **Accept**, Google Analytics 4 counts
+visits and which parts of the page are used (for example which button or
+question was opened). It does not run in the app and gets no account data.
+
+| Name | Purpose | Duration | Type |
+|---|---|---|---|
+| `_ga` | Tells visits of the same browser apart | 1 year | Third-party service (Google), analytics, only with consent |
+| `_ga_<id>` | Keeps the state of the current visit | 1 year | Third-party service (Google), analytics, only with consent |
+
+The cookies are set only for naykit.com itself, not for the app. Your choice
+is stored in your browser's local storage (`naykit_consent`, one year), so we
+do not ask again on every visit. We switched off Google signals, advertising
+features and data sharing with Google; Google deletes the analytics data after
+2 months. Google Ireland Ltd / Google LLC (USA) processes it for us under
+Google's data processing terms (EU-US Data Privacy Framework and Standard
+Contractual Clauses).
+
+**Change or withdraw your choice** at any time with **Cookie settings** at the
+bottom of the home page. Rejecting deletes the `_ga` cookies.
+
+> VERIFY (lawyer, register row 29): banner wording and layout against the AEPD
+> cookie guide; whether a 1-year renewal is right.
 
 ## Managing cookies
 

@@ -27,9 +27,9 @@ function fakeAssets() {
   return { fetcher, seen };
 }
 
-function makeEnv(vars: { APP_HOST?: string; SITE_HOST?: string; NOINDEX?: string }) {
+function makeEnv(vars: { APP_HOST?: string; SITE_HOST?: string; NOINDEX?: string; GA_MEASUREMENT_ID?: string }) {
   const { fetcher, seen } = fakeAssets();
-  const e = { ...env, APP_HOST: vars.APP_HOST, SITE_HOST: vars.SITE_HOST, NOINDEX: vars.NOINDEX, ASSETS: fetcher } as unknown as Env;
+  const e = { ...env, APP_HOST: vars.APP_HOST, SITE_HOST: vars.SITE_HOST, NOINDEX: vars.NOINDEX, GA_MEASUREMENT_ID: vars.GA_MEASUREMENT_ID, ASSETS: fetcher } as unknown as Env;
   return { env: e, seen };
 }
 
@@ -313,6 +313,49 @@ describe("routeByHost: www and robots.txt", () => {
   it("without NOINDEX or APP_HOST robots.txt is the asset as before", async () => {
     const { env: e } = makeEnv({});
     expect(await route(e, `https://${OTHER}/robots.txt`)).toBeNull();
+  });
+});
+
+describe("landing analytics id (GA_MEASUREMENT_ID)", () => {
+  const meta = (html: string) => html.match(/<meta name="naykit-ga" content="([^"]*)"/)?.[1] ?? null;
+
+  it("the landing gets the id in a meta tag, also on a NOINDEX deployment", async () => {
+    for (const NOINDEX of [undefined, "1"]) {
+      const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE, NOINDEX, GA_MEASUREMENT_ID: " G-0CYXG3L77K " });
+      const res = await route(e, `https://${SITE}/`);
+      expect(meta(await res!.text())).toBe("G-0CYXG3L77K");
+    }
+  });
+
+  it("no tag without the var, or with anything that is not a G- id", async () => {
+    for (const GA_MEASUREMENT_ID of [undefined, "", "UA-123-1", 'G-ABC" onload="x', "g-abcdef"]) {
+      const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE, GA_MEASUREMENT_ID });
+      const html = await (await route(e, `https://${SITE}/`))!.text();
+      expect(html).not.toContain("naykit-ga");
+    }
+  });
+
+  it("only that page gets Google in its CSP; without an id it keeps the static policy", async () => {
+    const { analyticsCsp } = await import("../worker/hosts.ts");
+    const base = "default-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'";
+    const out = analyticsCsp(base);
+    expect(out).toContain("script-src 'self' https://www.googletagmanager.com");
+    expect(out).toContain("connect-src 'self' https://*.google-analytics.com");
+    expect(out).toContain("img-src 'self' data: https://*.google-analytics.com");
+    expect(out.startsWith("default-src 'self';")).toBe(true);
+  });
+
+  it("legal pages never get it", async () => {
+    const { env: e } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE, GA_MEASUREMENT_ID: "G-0CYXG3L77K" });
+    const html = await (await route(e, `https://${SITE}/legal/privacy`))!.text();
+    expect(html).not.toContain("naykit-ga");
+  });
+
+  it("the analytics script is one of the site's files", async () => {
+    const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
+    const res = await route(e, `https://${SITE}/landing/analytics.js`);
+    expect(res!.status).toBe(200);
+    expect(seen).toContain("/landing/analytics.js");
   });
 });
 
