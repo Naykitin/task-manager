@@ -156,6 +156,10 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
   `time_entries` and `pomodoro_done` (migration `0029`). Never write them by hand;
   a dump must create triggers after the rows (`lib/backup.ts` does), or a restore
   counts time twice. `test/task-totals.test.ts` checks them against a live sum.
+- `boards.task_count` is kept the same way by triggers on `tasks` and `columns`
+  (migration `0034`); the task cap (`plan.ts` `ACCOUNT_TASK_COUNT`) sums it per
+  account. Never write it by hand; `lib/backup.ts` recomputes it on restore;
+  `test/board-task-counts.test.ts` checks it against a live count.
 - `wrangler d1 export` writes tables in an order that violates foreign keys on
   import; a dump must be rebuilt in FK order before `d1 execute --file`.
 
