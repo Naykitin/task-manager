@@ -246,13 +246,16 @@ export async function confirmPasswordReset(req: Request, env: Env, ctx?: Executi
   if (!userId) throw new HttpError(400, INVALID_LINK);
 
   const now = new Date().toISOString();
-  await env.DB.batch([
-    ...cutAccessStatements(env, userId, now, body.revoke_api_keys !== false, passwordHash),
+  // A reset always removes "Continue with Google" links too (the 6th result): whoever
+  // reset the password reads the mailbox; a Google account someone else connected must go.
+  const results = await env.DB.batch([
+    ...cutAccessStatements(env, userId, now, body.revoke_api_keys !== false, passwordHash, true),
     env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?").bind(now, userId),
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'reset'").bind(userId),
   ]);
   await closeLoginSockets(env, userId);
-  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "reset", req));
+  const googleRemoved = (results[5].meta.changes ?? 0) > 0;
+  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "reset", req, googleRemoved));
   return json({ ok: true });
 }
 

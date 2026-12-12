@@ -227,7 +227,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   last_seen_at TEXT,
   user_agent   TEXT,
-  revoked_at   TEXT
+  revoked_at   TEXT,
+  -- When the person signed in on it (password or Google); NULL after "sign out
+  -- everywhere" (migrations/0035_user_identities.sql, auth.ts sessionIsRecent).
+  signed_in_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 

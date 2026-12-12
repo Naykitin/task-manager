@@ -14,3 +14,9 @@ CREATE TABLE IF NOT EXISTS user_identities (
   PRIMARY KEY (provider, subject)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_user_identities_user ON user_identities(user_id, provider);
+
+-- When the person really signed in on this session (password or Google), as opposed to
+-- a session handed over after "sign out everywhere". A login without a password confirms
+-- account deletion by having signed in within the last minutes (auth.ts sessionIsRecent).
+-- NULL (sessions made before this): not recent.
+ALTER TABLE sessions ADD COLUMN signed_in_at TEXT;

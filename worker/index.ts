@@ -184,7 +184,8 @@ async function route(
     if (b === "logout" && method === "POST") return authRoutes.logout(req, env);
     if (b === "config" && !c && method === "GET") return authRoutes.authConfig(env);
     // "Continue with Google" (routes/google.ts): top-level GET navigations, no JSON. Off
-    // (no GOOGLE_CLIENT_ID/SECRET): 404. The callback has the login limits inside.
+    // (no GOOGLE_CLIENT_ID/SECRET or no EMAIL_FLOWS): 404. The callback has the login
+    // limits inside. Connecting to a signed-in login is POST .../sign-in-methods/google/link.
     if (b === "google" && (c === "start" || c === "callback") && !d && method === "GET") {
       if (c === "start") {
         if (!(await allow(env.AUTH_LIMITER, `google-start:${clientIp(req)}`))) return tooManyRequests();
@@ -439,6 +440,10 @@ async function authedRoute(
   }
   // Sign-in methods of the signed-in login (password, Google); routes/google.ts.
   if (a === "account" && b === "sign-in-methods" && !c && method === "GET") return google.listSignInMethods(who, env);
+  // Connecting needs the password (or a fresh sign-in) first; it answers the Google URL.
+  if (a === "account" && b === "sign-in-methods" && c === "google" && d === "link" && method === "POST") {
+    return google.googleLinkStart(req, who, env, url);
+  }
   if (a === "account" && b === "sign-in-methods" && c === "google" && !d && method === "DELETE") {
     return google.disconnectGoogle(who, env);
   }

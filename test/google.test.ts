@@ -3,8 +3,22 @@
 import { env, exports } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GOOGLE_TOKEN_URL, STATE_COOKIE } from "../worker/routes/google.ts";
+import { hashToken } from "../worker/routes/email.ts";
 import { capturedEmails } from "../worker/lib/email.ts";
-import { addMember, api, BASE, createApiKey, login, ok, PASSWORD, register, TERMS, waitForEmail, type Session } from "./helpers.ts";
+import {
+  addMember,
+  api,
+  BASE,
+  createApiKey,
+  login,
+  ok,
+  PASSWORD,
+  register,
+  seedAnthropicKey,
+  TERMS,
+  waitForEmail,
+  type Session,
+} from "./helpers.ts";
 
 const CLIENT_ID = "test-client.apps.googleusercontent.com";
 
@@ -57,7 +71,7 @@ afterAll(() => {
 beforeEach(() => {
   claimsOverride = {};
   tokenRequests = [];
-  googleUser = { sub: `sub-${crypto.randomUUID()}`, email: `g-${crypto.randomUUID().slice(0, 8)}@gmail.test` };
+  googleUser = { sub: `sub-${crypto.randomUUID()}`, email: `g-${crypto.randomUUID().slice(0, 8)}@gmail.com` };
 });
 
 let ipSeq = 0;
@@ -81,18 +95,36 @@ interface Started {
   location: URL;
 }
 
-async function start(opts: { as?: Session; link?: boolean } = {}): Promise<Started> {
-  const res = await raw(`/api/auth/google/start${opts.link ? "?link=1" : ""}`, opts.as ? [opts.as.cookie] : []);
-  expect(res.status).toBe(302);
-  const location = new URL(res.headers.get("location")!);
-  const set = cookieNamed(res, STATE_COOKIE)!;
+/**
+ * Starts a flow: a sign-in (GET start), or with `link` a connect for `as` through the
+ * re-authenticating POST (its password unless `password` says otherwise).
+ */
+async function start(opts: { as?: Session; link?: boolean; password?: string | null; query?: string } = {}): Promise<Started> {
+  let location: URL;
+  let set: string | undefined;
+  if (opts.link) {
+    const password = opts.password === undefined ? PASSWORD : opts.password;
+    const r = await api("/api/account/sign-in-methods/google/link", {
+      method: "POST",
+      as: opts.as,
+      body: password === null ? {} : { password },
+    });
+    expect(r.status, r.text).toBe(200);
+    location = new URL(r.body.url);
+    set = r.headers.getSetCookie().find((c) => c.startsWith(`${STATE_COOKIE}=`));
+  } else {
+    const res = await raw(`/api/auth/google/start${opts.query ?? ""}`, opts.as ? [opts.as.cookie] : []);
+    expect(res.status).toBe(302);
+    location = new URL(res.headers.get("location")!);
+    set = cookieNamed(res, STATE_COOKIE);
+  }
   expect(set, "state cookie").toBeTruthy();
   currentNonce = location.searchParams.get("nonce")!;
   return {
     state: location.searchParams.get("state")!,
     nonce: currentNonce,
     challenge: location.searchParams.get("code_challenge")!,
-    cookie: set.split(";")[0],
+    cookie: set!.split(";")[0],
     location,
   };
 }
@@ -230,8 +262,16 @@ describe("callback refuses", () => {
   });
 });
 
+const uid = () => crypto.randomUUID().slice(0, 8);
+const linkGoogle = (s: Session, email = s.email, sub = `sub-${s.id}`) =>
+  env.DB.prepare("INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)").bind(sub, s.id, email).run();
+const googleLinkOf = (userId: string) =>
+  env.DB.prepare("SELECT subject FROM user_identities WHERE user_id = ? AND provider = 'google'").bind(userId).first<{ subject: string }>();
+
 describe("sign-in and sign-up", () => {
   it("a new address makes a new owner account: Free, verified, no password, Terms asked", async () => {
+    // Any verified address may sign up, not only Google's own.
+    googleUser.email = `new-${uid()}@example.test`;
     const users = await userCount();
     const r = await googleSignIn();
     expect(r.error).toBeNull();
@@ -268,9 +308,19 @@ describe("sign-in and sign-up", () => {
     expect(await userCount()).toBe(users);
   });
 
-  it("a verified owner with that email is linked and keeps password, sessions and keys", async () => {
-    const owner = await register(`verified-${crypto.randomUUID().slice(0, 8)}@example.test`);
-    const key = await createApiKey(owner);
+  it("?return=account comes back to Settings > Account", async () => {
+    const r = await callback(await start({ query: "?return=account" }));
+    expect(r.session).toBeTruthy();
+    expect(r.location.href).toBe(`${BASE}/settings/account`);
+    // Anything else is ignored: no open redirect.
+    const other = await callback(await start({ query: "?return=https://evil.example" }));
+    expect(other.location.href).toBe(`${BASE}/`);
+  });
+
+  it("a verified owner on a Gmail address is linked, keeps password, sessions and keys, and is told", async () => {
+    const owner = await register(`verified-${uid()}@gmail.com`);
+    await createApiKey(owner);
+    capturedEmails().length = 0;
     // Google's address in another case: emails compare case-insensitively.
     googleUser.email = owner.email.toUpperCase();
     const r = await googleSignIn();
@@ -280,14 +330,36 @@ describe("sign-in and sign-up", () => {
     await login(owner.email);
     const keys = await env.DB.prepare("SELECT revoked_at FROM api_keys WHERE user_id = ?").bind(owner.id).all<{ revoked_at: string | null }>();
     expect(keys.results.every((k) => k.revoked_at === null)).toBe(true);
-    expect(key).toBeTruthy();
+    const alert = await waitForEmail((m) => m.to === owner.email && m.subject.startsWith("Google sign-in was connected"));
+    expect(alert.text).toMatch(/signed in with the Google account/);
+    expect(alert.text).not.toMatch(/password was removed/);
   });
 
-  it("PRE-HIJACK: an owner who never verified the email loses the password, sessions, keys and apps", async () => {
+  it("an existing login on another domain is not linked automatically (link_manually)", async () => {
+    const owner = await register(`corp-${uid()}@example.test`);
+    googleUser.email = owner.email;
+    const r = await googleSignIn();
+    expect(r.error).toBe("link_manually");
+    expect(r.session).toBeNull();
+    expect(await identityOf(googleUser.sub)).toBeNull();
+    await login(owner.email);
+  });
+
+  it("a Google Workspace account (hd claim) on that domain is linked", async () => {
+    const owner = await register(`ws-${uid()}@example.test`);
+    googleUser.email = owner.email;
+    claimsOverride = { hd: "example.test" };
+    const r = await googleSignIn();
+    expect(r.session!.id).toBe(owner.id);
+  });
+
+  it("PRE-HIJACK: an owner who never verified the email loses password, sessions, keys, apps, client links and the Anthropic key", async () => {
     // Someone registered the victim's address with a password they know.
-    const squatter = await register(`victim-${crypto.randomUUID().slice(0, 8)}@example.test`, { verified: false });
+    const squatter = await register(`victim-${uid()}@gmail.com`, { verified: false });
     await createApiKey(squatter);
     const clientId = `client-${crypto.randomUUID()}`;
+    const acme = await ok("/api/clients", { method: "POST", as: squatter, body: { name: "Acme" } });
+    await seedAnthropicKey(squatter.id);
     await env.DB.batch([
       env.DB.prepare("INSERT INTO oauth_clients (client_id, client_name, redirect_uris) VALUES (?, 'App', ?)").bind(
         clientId,
@@ -297,8 +369,16 @@ describe("sign-in and sign-up", () => {
         `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at)
          VALUES (?, ?, ?, ?, ?, 'read', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z')`,
       ).bind(crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), clientId, squatter.id),
+      // A public client link (creating one needs a confirmed owner now, so seeded).
+      env.DB.prepare("INSERT INTO client_links (id, account_id, client_id, token_hash) VALUES (?, ?, ?, ?)").bind(
+        crypto.randomUUID(),
+        squatter.id,
+        acme.client.id,
+        crypto.randomUUID(),
+      ),
     ]);
 
+    capturedEmails().length = 0;
     googleUser.email = squatter.email;
     const r = await googleSignIn();
     expect(r.session!.id).toBe(squatter.id);
@@ -311,24 +391,41 @@ describe("sign-in and sign-up", () => {
       `SELECT u.email_verified_at,
               (SELECT COUNT(*) FROM api_keys WHERE user_id = u.id AND revoked_at IS NULL) AS keys,
               (SELECT COUNT(*) FROM oauth_tokens WHERE user_id = u.id AND revoked_at IS NULL) AS tokens,
-              (SELECT COUNT(*) FROM email_tokens WHERE user_id = u.id) AS links
+              (SELECT COUNT(*) FROM email_tokens WHERE user_id = u.id) AS links,
+              (SELECT COUNT(*) FROM client_links WHERE account_id = u.id) AS client_links,
+              (SELECT anthropic_key_enc FROM user_settings WHERE user_id = u.id) AS anthropic
          FROM users u WHERE u.id = ?`,
     )
       .bind(squatter.id)
-      .first<{ email_verified_at: string | null; keys: number; tokens: number; links: number }>();
+      .first<{ email_verified_at: string | null; keys: number; tokens: number; links: number; client_links: number; anthropic: string | null }>();
     expect(row!.email_verified_at).not.toBeNull();
     expect(row!.keys).toBe(0);
     expect(row!.tokens).toBe(0);
     expect(row!.links).toBe(0);
+    expect(row!.client_links).toBe(0);
+    expect(row!.anthropic).toBeNull();
     // The person who owns the mailbox is in, and can set a password through a reset.
     expect((await api("/api/auth/me", { as: r.session })).status).toBe(200);
     expect((await ok("/api/account/sign-in-methods", { as: r.session })).has_password).toBe(false);
+    const alert = await waitForEmail((m) => m.to === squatter.email && m.subject.startsWith("Google sign-in was connected"));
+    expect(alert.text).toMatch(/password was removed/);
   });
 
-  it("a member is linked without touching the password", async () => {
-    const owner = await register(`owner-${crypto.randomUUID().slice(0, 8)}@example.test`, { plan: "team" });
-    const member = await addMember(owner, `member-${crypto.randomUUID().slice(0, 8)}@example.test`, "member");
-    await env.DB.prepare("UPDATE users SET email_verified_at = NULL WHERE id = ?").bind(member.id).run();
+  it("an unverified owner with members or viewers is not taken over (link_manually)", async () => {
+    const owner = await register(`team-${uid()}@gmail.com`, { plan: "team" });
+    await addMember(owner, `team-member-${uid()}@example.test`, "member");
+    await env.DB.prepare("UPDATE users SET email_verified_at = NULL WHERE id = ?").bind(owner.id).run();
+    googleUser.email = owner.email;
+    const r = await googleSignIn();
+    expect(r.error).toBe("link_manually");
+    expect(await identityOf(googleUser.sub)).toBeNull();
+    await login(owner.email); // nothing was cut
+  });
+
+  it("a verified member is linked without touching the password", async () => {
+    const owner = await register(`owner-${uid()}@example.test`, { plan: "team" });
+    const member = await addMember(owner, `member-${uid()}@gmail.com`, "member");
+    await env.DB.prepare("UPDATE users SET email_verified_at = ? WHERE id = ?").bind(new Date().toISOString(), member.id).run();
     googleUser.email = member.email;
     const r = await googleSignIn();
     expect(r.session!.id).toBe(member.id);
@@ -338,11 +435,20 @@ describe("sign-in and sign-up", () => {
     expect((await ok("/api/account/sign-in-methods", { as: member })).has_password).toBe(true);
   });
 
+  it("an unverified member or viewer is refused (email_in_team)", async () => {
+    const owner = await register(`owner-${uid()}@example.test`, { plan: "team" });
+    const viewer = await addMember(owner, `viewer-${uid()}@gmail.com`, "viewer", { scope: "all" });
+    await env.DB.prepare("UPDATE users SET email_verified_at = NULL WHERE id = ?").bind(viewer.id).run();
+    googleUser.email = viewer.email;
+    const r = await googleSignIn();
+    expect(r.error).toBe("email_in_team");
+    expect(await identityOf(googleUser.sub)).toBeNull();
+    await login(viewer.email);
+  });
+
   it("a login already connected to another Google account is not linked to a second one", async () => {
-    const owner = await register(`two-${crypto.randomUUID().slice(0, 8)}@example.test`);
-    await env.DB.prepare("INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
-      .bind(`sub-first-${owner.id}`, owner.id, owner.email)
-      .run();
+    const owner = await register(`two-${uid()}@gmail.com`);
+    await linkGoogle(owner, owner.email, `sub-first-${owner.id}`);
     googleUser.email = owner.email;
     const r = await googleSignIn();
     expect(r.error).toBe("linked_other");
@@ -352,8 +458,14 @@ describe("sign-in and sign-up", () => {
 });
 
 describe("connect while signed in", () => {
-  it("links the signed-in login, even with another Google address, and sends a security alert", async () => {
-    const owner = await register(`connect-${crypto.randomUUID().slice(0, 8)}@example.test`);
+  it("needs the password, then links the login (even another address) and sends a security alert", async () => {
+    const owner = await register(`connect-${uid()}@example.test`);
+    const noPw = await api("/api/account/sign-in-methods/google/link", { method: "POST", as: owner, body: {} });
+    expect(noPw.status).toBe(403);
+    const wrong = await api("/api/account/sign-in-methods/google/link", { method: "POST", as: owner, body: { password: "wrong one!" } });
+    expect(wrong.status).toBe(403);
+    expect(wrong.headers.getSetCookie().some((c) => c.startsWith(STATE_COOKIE))).toBe(false);
+
     capturedEmails().length = 0;
     const s = await start({ as: owner, link: true });
     const r = await callback(s, { as: owner });
@@ -367,11 +479,23 @@ describe("connect while signed in", () => {
     expect(alert.text).not.toContain(googleUser.sub);
     // The Google account now opens this login.
     expect((await googleSignIn()).session!.id).toBe(owner.id);
+    // A second connect is refused while one is connected.
+    const again = await api("/api/account/sign-in-methods/google/link", { method: "POST", as: owner, body: { password: PASSWORD } });
+    expect(again.status).toBe(409);
+  });
+
+  it("the old GET start?link=1 is only a sign-in, never a connect", async () => {
+    const owner = await register(`oldlink-${uid()}@example.test`);
+    const r = await callback(await start({ as: owner, query: "?link=1" }), { as: owner });
+    expect(r.location.pathname).toBe("/");
+    // It signed in (or up) the Google account itself, not linked it to `owner`.
+    expect((await identityOf(googleUser.sub))?.user_id).not.toBe(owner.id);
+    expect(await googleLinkOf(owner.id)).toBeNull();
   });
 
   it("refuses a Google account that opens another login", async () => {
     const other = await googleSignIn();
-    const owner = await register(`taken-${crypto.randomUUID().slice(0, 8)}@example.test`);
+    const owner = await register(`taken-${uid()}@example.test`);
     const s = await start({ as: owner, link: true });
     const r = await callback(s, { as: owner });
     expect(r.error).toBe("taken");
@@ -380,22 +504,18 @@ describe("connect while signed in", () => {
   });
 
   it("needs the same login at the end as at the start", async () => {
-    const a = await register(`link-a-${crypto.randomUUID().slice(0, 8)}@example.test`);
-    const b = await register(`link-b-${crypto.randomUUID().slice(0, 8)}@example.test`);
+    const a = await register(`link-a-${uid()}@example.test`);
+    const b = await register(`link-b-${uid()}@example.test`);
     const s = await start({ as: a, link: true });
     expect((await callback(s, { as: b })).error).toBe("signin_required");
     expect((await callback(s)).error).toBe("signin_required");
     expect(await identityOf(googleUser.sub)).toBeNull();
-    // Starting a connect while signed out goes back with an error, no cookie.
-    const res = await raw("/api/auth/google/start?link=1");
-    expect(new URL(res.headers.get("location")!).searchParams.get("google_error")).toBe("signin_required");
-    expect(cookieNamed(res, STATE_COOKIE)).toBeUndefined();
   });
 });
 
 describe("disconnect", () => {
   it("works for a login with a password, then answers 404", async () => {
-    const owner = await register(`dis-${crypto.randomUUID().slice(0, 8)}@example.test`);
+    const owner = await register(`dis-${uid()}@example.test`);
     await callback(await start({ as: owner, link: true }), { as: owner });
     expect((await api("/api/account/sign-in-methods/google", { method: "DELETE", as: owner })).status).toBe(200);
     expect(await identityOf(googleUser.sub)).toBeNull();
@@ -411,7 +531,7 @@ describe("disconnect", () => {
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/Forgot password/);
     expect(await identityOf(googleUser.sub)).not.toBeNull();
-    // Nor can a password change or account deletion be done without one.
+    // Nor can a password be changed without one.
     const change = await api("/api/account/password", {
       method: "POST",
       as: r.session,
@@ -422,13 +542,117 @@ describe("disconnect", () => {
   });
 });
 
+describe("cutting access removes Google links", () => {
+  it("a password change with 'also revoke' removes the link and says so; without it, keeps it", async () => {
+    const owner = await register(`cut-${uid()}@example.test`);
+    await linkGoogle(owner);
+    const keep = await api("/api/account/password", {
+      method: "POST",
+      as: owner,
+      body: { current_password: PASSWORD, new_password: "kept passphrase 42", revoke_api_keys: false },
+    });
+    expect(keep.status, keep.text).toBe(200);
+    expect(keep.body.revoked.google).toBe(0);
+    expect(await googleLinkOf(owner.id)).not.toBeNull();
+    // This device's new session (the old one was cut with the change).
+    const session = { ...owner, cookie: keep.headers.getSetCookie()[0].split(";")[0] };
+    capturedEmails().length = 0;
+    const cut = await ok("/api/account/password", {
+      method: "POST",
+      as: session,
+      body: { current_password: "kept passphrase 42", new_password: "another passphrase 42", revoke_api_keys: true },
+    });
+    expect(cut.revoked.google).toBe(1);
+    expect(await googleLinkOf(owner.id)).toBeNull();
+    // The first change's email (no Google line) may still arrive: wait for this one.
+    await waitForEmail(
+      (m) => m.to === owner.email && m.subject.startsWith("Your Naykit password was changed") && /Google sign-in was disconnected/.test(m.text),
+      "password email that mentions Google",
+    );
+  });
+
+  it("sign out everywhere with 'also revoke' removes it, but never the only way in", async () => {
+    const owner = await register(`soe-${uid()}@example.test`);
+    await linkGoogle(owner);
+    const r = await ok("/api/account/sign-out-everywhere", { method: "POST", as: owner, body: { revoke_api_keys: true } });
+    expect(r.revoked.google).toBe(1);
+    expect(await googleLinkOf(owner.id)).toBeNull();
+
+    const g = await googleSignIn(); // a login without a password
+    await ok("/api/account/terms", { method: "POST", as: g.session, body: { version: TERMS } });
+    const out = await ok("/api/account/sign-out-everywhere", { method: "POST", as: g.session, body: { revoke_api_keys: true } });
+    expect(out.revoked.google).toBe(0);
+    expect(await googleLinkOf(g.session!.id)).not.toBeNull();
+  });
+
+  it("a password reset removes it and the email says so", async () => {
+    const owner = await register(`reset-${uid()}@example.test`);
+    await linkGoogle(owner);
+    const token = `reset-token-${crypto.randomUUID()}`.replace(/[^A-Za-z0-9_-]/g, "");
+    await env.DB.prepare("INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES (?, ?, 'reset', ?)")
+      .bind(await hashToken(token), owner.id, new Date(Date.now() + 600_000).toISOString())
+      .run();
+    capturedEmails().length = 0;
+    const r = await api("/api/auth/password-reset/confirm", { method: "POST", body: { token, password: "reset passphrase 42", revoke_api_keys: false } });
+    expect(r.status, r.text).toBe(200);
+    expect(await googleLinkOf(owner.id)).toBeNull();
+    const mail = await waitForEmail((m) => m.to === owner.email && m.subject.startsWith("Your Naykit password was changed"));
+    expect(mail.text).toMatch(/Google sign-in was disconnected/);
+  });
+});
+
+describe("deleting a login without a password", () => {
+  async function googleOnly(): Promise<Session> {
+    const r = await googleSignIn();
+    await ok("/api/account/terms", { method: "POST", as: r.session, body: { version: TERMS } });
+    return r.session!;
+  }
+  const ageSessions = (userId: string, signedInAt: string | null) =>
+    env.DB.prepare("UPDATE sessions SET signed_in_at = ? WHERE user_id = ?").bind(signedInAt, userId).run();
+
+  it("works right after signing in with Google, without a password", async () => {
+    const s = await googleOnly();
+    const r = await api("/api/account/delete", { method: "POST", as: s, body: { confirm: "DELETE" } });
+    expect(r.status, r.text).toBe(200);
+    expect(await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(s.id).first()).toBeNull();
+  });
+
+  it("asks to sign in with Google again when the sign-in is older than 10 minutes", async () => {
+    const s = await googleOnly();
+    await ageSessions(s.id, new Date(Date.now() - 11 * 60_000).toISOString());
+    const r = await api("/api/account/delete", { method: "POST", as: s, body: { confirm: "DELETE" } });
+    expect(r.status).toBe(403);
+    expect(r.body.code).toBe("reauth_required");
+    expect(r.body.error).toMatch(/Sign in with Google again/);
+    expect(await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(s.id).first()).not.toBeNull();
+  });
+
+  it("a session handed over by 'sign out everywhere' does not count as a sign-in", async () => {
+    const s = await googleOnly();
+    const out = await api("/api/account/sign-out-everywhere", { method: "POST", as: s, body: {} });
+    const cookie = out.headers.getSetCookie()[0].split(";")[0];
+    const r = await api("/api/account/delete", { method: "POST", as: { ...s, cookie }, body: { confirm: "DELETE" } });
+    expect(r.body.code).toBe("reauth_required");
+  });
+
+  it("still needs DELETE typed, and a login with a password still needs it", async () => {
+    const s = await googleOnly();
+    expect((await api("/api/account/delete", { method: "POST", as: s, body: {} })).status).toBe(400);
+    const owner = await register(`pwdel-${uid()}@example.test`);
+    expect((await api("/api/account/delete", { method: "POST", as: owner, body: { confirm: "DELETE" } })).status).toBe(400);
+  });
+});
+
 describe("turned off", () => {
-  it("without the secret every route answers 404 and the config says so", async () => {
+  async function offWith(values: Record<string, string | undefined>) {
     const e = env as unknown as Record<string, string | undefined>;
-    const saved = e.GOOGLE_CLIENT_SECRET;
-    const owner = await register(`off-${crypto.randomUUID().slice(0, 8)}@example.test`);
+    const saved = Object.fromEntries(Object.keys(values).map((k) => [k, e[k]]));
+    const owner = await register(`off-${uid()}@example.test`);
     expect((await ok("/api/auth/config")).google_enabled).toBe(true);
-    delete e.GOOGLE_CLIENT_SECRET;
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) delete e[k];
+      else e[k] = v;
+    }
     try {
       expect((await ok("/api/auth/config")).google_enabled).toBe(false);
       for (const path of ["/api/auth/google/start", "/api/auth/google/callback?code=x&state=y"]) {
@@ -438,9 +662,17 @@ describe("turned off", () => {
       }
       expect((await api("/api/account/sign-in-methods", { as: owner })).status).toBe(404);
       expect((await api("/api/account/sign-in-methods/google", { method: "DELETE", as: owner })).status).toBe(404);
+      const link = await api("/api/account/sign-in-methods/google/link", { method: "POST", as: owner, body: { password: PASSWORD } });
+      expect(link.status).toBe(404);
       expect(tokenRequests).toHaveLength(0);
     } finally {
-      e.GOOGLE_CLIENT_SECRET = saved;
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete e[k];
+        else e[k] = v;
+      }
     }
-  });
+  }
+
+  it("without the client secret every route answers 404", () => offWith({ GOOGLE_CLIENT_SECRET: undefined }));
+  it("without email flows too (no way to set a password, no verified emails)", () => offWith({ EMAIL_FLOWS: undefined }));
 });

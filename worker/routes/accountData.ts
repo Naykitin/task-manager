@@ -4,12 +4,15 @@
 // Exports list columns explicitly (an allowlist): a new secret column must
 // never reach an export just because someone forgot to exclude it.
 import type { Env } from "../env.ts";
-import { clearSessionCookie, hasUsablePassword, type Identity, verifyPassword } from "../auth.ts";
+import { clearSessionCookie, hasUsablePassword, type Identity, sessionIsRecent, verifyPassword } from "../auth.ts";
 import { redactMoney, visibleBoards } from "../permissions.ts";
 import { allow, tooManyRequests } from "../ratelimit.ts";
 import { HttpError, json, nowIso, readJson, requireString } from "../util.ts";
 import { removeMemberLogin } from "./members.ts";
-import { NO_PASSWORD_YET } from "./account.ts";
+
+/** A login without a password must have signed in within minutes to confirm deletion. */
+export const REAUTH_WITH_GOOGLE =
+  "Sign in with Google again to confirm: log out, choose Continue with Google, then delete from Settings within 10 minutes.";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import {
@@ -305,15 +308,19 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
 export async function deleteAccount(req: Request, who: Identity, env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (!(await allow(env.AUTH_LIMITER, `pwcheck:${who.actorId}`))) return tooManyRequests(); // the same budget as the password change
   const body = await readJson<{ password?: unknown; confirm?: unknown }>(req);
-  const password = requireString(body.password, "password", { max: 200 });
-  if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');
-
   const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
     .bind(who.actorId)
     .first<{ password_hash: string }>();
-  if (row && !hasUsablePassword(row.password_hash)) throw new HttpError(403, NO_PASSWORD_YET);
-  if (!row || !(await verifyPassword(password, row.password_hash))) {
-    throw new HttpError(403, "Password is incorrect");
+  if (!row) throw new HttpError(401, "Not authenticated");
+  if (hasUsablePassword(row.password_hash)) {
+    const password = requireString(body.password, "password", { max: 200 });
+    if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');
+    if (!(await verifyPassword(password, row.password_hash))) throw new HttpError(403, "Password is incorrect");
+  } else {
+    // A login without a password (Continue with Google) confirms by having just signed
+    // in on this device (auth.ts sessionIsRecent); the app offers to sign in again.
+    if (body.confirm !== "DELETE") throw new HttpError(400, 'Type DELETE to confirm');
+    if (!(await sessionIsRecent(env, who))) throw new HttpError(403, REAUTH_WITH_GOOGLE, "reauth_required");
   }
 
   // The addresses to tell are read before the rows go; the emails go out after.

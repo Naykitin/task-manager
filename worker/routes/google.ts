@@ -1,59 +1,77 @@
 // "Continue with Google": OpenID Connect, authorization code flow with PKCE, server side.
-// Off unless GOOGLE_CLIENT_ID (vars) and GOOGLE_CLIENT_SECRET (secret) are both set
-// (lib/flags.ts googleEnabled); off, every route here answers 404.
+// Off unless GOOGLE_CLIENT_ID (vars), GOOGLE_CLIENT_SECRET (secret) and EMAIL_FLOWS are
+// all set (lib/flags.ts googleEnabled); off, every route here answers 404.
 //
-//   GET    /api/auth/google/start[?link=1]   302 to Google (link=1: connect to the signed-in login)
-//   GET    /api/auth/google/callback         Google sends the browser back here
-//   GET    /api/account/sign-in-methods       the signed-in login's password/Google status
-//   DELETE /api/account/sign-in-methods/google  disconnect Google from the signed-in login
+//   GET    /api/auth/google/start[?return=account]  302 to Google: sign in or sign up
+//   GET    /api/auth/google/callback               Google sends the browser back here
+//   GET    /api/account/sign-in-methods             the signed-in login's password/Google status
+//   POST   /api/account/sign-in-methods/google/link { password? }: re-authenticate, then
+//                                                   { url } to connect Google to this login
+//   DELETE /api/account/sign-in-methods/google     disconnect Google from the signed-in login
 //
-// State: `start` makes a random state, nonce and PKCE verifier and keeps them in a short
-// (10 min) HttpOnly, Secure, SameSite=Lax `__Host-` cookie, HMAC-signed with a key of its
-// own (HKDF from JWT_SECRET, info "google-oidc-state-v1"). The callback checks the
-// signature and the state (constant time), clears the cookie whatever happens, exchanges
-// the code at Google's token endpoint (client secret + code_verifier) and reads the
-// id_token from that TLS response (OIDC Core 3.1.3.7: received directly from the token
-// endpoint, its TLS server validation stands in for the signature check). It then checks
-// iss, aud (and azp), exp, nonce and email_verified === true.
+// State: a random state, nonce and PKCE verifier kept in a short (10 min) HttpOnly,
+// Secure, SameSite=Lax `__Host-` cookie, HMAC-signed with a key of its own (HKDF from
+// JWT_SECRET, info "google-oidc-state-v1"). The callback checks the signature and the
+// state (constant time), clears the cookie whatever happens, exchanges the code at
+// Google's token endpoint (client secret + code_verifier) and reads the id_token from
+// that TLS response (OIDC Core 3.1.3.7: received directly from the token endpoint, its
+// TLS server validation stands in for the signature check). It then checks iss, aud
+// (and azp), exp, nonce and email_verified === true.
 //
-// Which login it opens:
+// Which login a sign-in opens:
 //  1. (google, sub) already linked: that login.
-//  2. A login with the same email (lower case, as registration stores it): Google has
-//     proved the person reads that mailbox, so it is linked and its email counts as
-//     verified. PRE-HIJACK DEFENCE: an OWNER whose email was never verified may have been
-//     registered by someone else with a password they know. Before linking, that password
-//     is voided (auth.ts unusablePasswordHash) and every session, API key and OAuth token
-//     of the login is revoked (account.ts cutAccessStatements); the person can set a
-//     password with "Forgot password?". Members and viewers were created by their owner,
-//     not self-registered, so they are linked without touching the password.
+//  2. A login with the same email (lower case, as registration stores it) is linked only
+//     when Google is authoritative for the address: @gmail.com / @googlemail.com, or a
+//     Google Workspace account (`hd` claim). Any other address may be a Google account
+//     made on someone else's mailbox domain: link_manually (sign in with the password,
+//     then connect from Settings). Then:
+//     - a member or viewer whose email is not verified: refused (email_in_team);
+//     - an OWNER whose email was never verified (PRE-HIJACK DEFENCE: someone else may
+//       have registered the address with a password they know): with members or viewers
+//       in the account, link_manually; alone, the password is voided (auth.ts
+//       unusablePasswordHash), every session, API key and OAuth token revoked
+//       (account.ts cutAccessStatements), its client links deleted and its stored
+//       Anthropic key cleared, all in the batch that links; the person can set a password
+//       with "Forgot password?";
+//     - otherwise linked, the email counts as verified.
+//     Each automatic link sends a security email (notifyGoogleLinked).
 //  3. No login with that email: a new owner account, as registration makes it (starter
 //     board, plan Free, onboarding), email verified, no password. The Terms were not
 //     ticked, so the Terms gate (index.ts TERMS_OPEN, User.terms_pending) asks first.
 // Then a session exactly as a password login makes it (createSessionToken, recordSignIn).
 //
+// Connecting while signed in needs re-authentication (the password, or for a login
+// without one a sign-in within RECENT_SIGN_IN_MS): a stolen session must not be able to
+// add its own way in. A password reset, and a password change or "sign out everywhere"
+// with "also revoke", remove the link (account.ts cutAccessStatements).
+//
 // Errors come back to the app as ?google_error=<code> (never the provider's text).
 import type { Env } from "../env.ts";
 import {
   createSessionToken,
+  hasUsablePassword,
   readSessionCookie,
   resolveSession,
   sessionCookie,
+  sessionIsRecent,
   timingSafeEqual,
   unusablePasswordHash,
-  hasUsablePassword,
+  verifyPassword,
   type Identity,
 } from "../auth.ts";
 import { googleEnabled } from "../lib/flags.ts";
 import { hosts } from "../hosts.ts";
-import { allow, allowEmailAttempt, clientIp } from "../ratelimit.ts";
+import { allow, allowEmailAttempt, clientIp, tooManyRequests } from "../ratelimit.ts";
 import { derivedKey, inBackground, notifyGoogleLinked, recordSignIn } from "../lib/notifications.ts";
-import { HttpError, isUniqueViolation, json, newId } from "../util.ts";
+import { HttpError, isUniqueViolation, json, newId, readJson } from "../util.ts";
 import { closeLoginSockets, cutAccessStatements, NO_PASSWORD_YET } from "./account.ts";
 import { defaultBoardStatements, EMAIL_RE } from "./auth.ts";
 
 export const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
+/** Addresses Google itself issues: a Google account on them proves the mailbox. */
+const GOOGLE_MAIL_DOMAINS = ["@gmail.com", "@googlemail.com"];
 
 /** `__Host-`: Secure, Path=/, no Domain, like the session cookie (auth.ts). */
 export const STATE_COOKIE = "__Host-tm_google";
@@ -68,8 +86,10 @@ export type GoogleError =
   | "unverified" // Google has not verified that email address
   | "rate_limited"
   | "linked_other" // this login is already connected to a different Google account
+  | "link_manually" // a login has this email: sign in with its password, connect in Settings
+  | "email_in_team" // an unverified member/viewer login has this email
   | "taken" // (connect) this Google account opens another login
-  | "signin_required"; // (connect) not signed in any more
+  | "signin_required"; // (connect) not signed in as the same login any more
 
 interface StateData {
   /** state */
@@ -81,6 +101,8 @@ interface StateData {
   /** "in": sign in or sign up; "link": connect to login `u` */
   m: "in" | "link";
   u?: string;
+  /** After a sign-in, open Settings > Account (re-authentication for deleting the account). */
+  r?: "account";
   /** expires (ms) */
   x: number;
 }
@@ -155,8 +177,9 @@ function redirect(location: string, cookies: string[] = []): Response {
 }
 
 /** Where the browser goes back to in the app, with a result or an error code. */
-function back(origin: string, mode: StateData["m"], result: { error?: GoogleError; linked?: boolean }): string {
-  const target = new URL(mode === "link" ? "/settings/account" : "/", origin);
+function back(origin: string, state: Pick<StateData, "m" | "r"> | null, result: { error?: GoogleError; linked?: boolean }): string {
+  const toAccount = state?.m === "link" || state?.r === "account";
+  const target = new URL(toAccount ? "/settings/account" : "/", origin);
   if (result.error) target.searchParams.set("google_error", result.error);
   else if (result.linked) target.searchParams.set("google", "linked");
   return target.toString();
@@ -168,26 +191,9 @@ async function sha256(s: string): Promise<Uint8Array> {
 
 const notFound = () => json({ error: "Not found" }, { status: 404 });
 
-/** GET /api/auth/google/start[?link=1] */
-export async function googleStart(req: Request, env: Env, url: URL): Promise<Response> {
-  if (!googleEnabled(env)) return notFound();
-  // The state cookie must live on the host Google sends the browser back to.
-  const { app } = hosts(env);
-  if (app && url.hostname.toLowerCase() !== app) {
-    return redirect(`https://${app}${url.pathname}${url.search}`);
-  }
-  const origin = appOrigin(env, url);
-  const link = url.searchParams.get("link") === "1";
-  let actor: string | undefined;
-  if (link) {
-    const token = readSessionCookie(req);
-    const who = token ? await resolveSession(token, env) : null;
-    if (!who) return redirect(back(origin, "in", { error: "signin_required" }));
-    actor = who.actorId;
-  }
-  const data: StateData = { s: randomToken(), n: randomToken(), v: randomToken(), m: link ? "link" : "in", x: Date.now() + STATE_TTL_MS };
-  if (actor) data.u = actor;
-
+/** The Google authorization URL for a new flow, and the state cookie that goes with it. */
+async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "u" | "r">): Promise<{ url: string; cookie: string }> {
+  const data: StateData = { s: randomToken(), n: randomToken(), v: randomToken(), x: Date.now() + STATE_TTL_MS, ...opts };
   const auth = new URL(GOOGLE_AUTH_URL);
   auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID!.trim());
   auth.searchParams.set("redirect_uri", `${origin}${CALLBACK_PATH}`);
@@ -198,12 +204,56 @@ export async function googleStart(req: Request, env: Env, url: URL): Promise<Res
   auth.searchParams.set("code_challenge", b64url(await sha256(data.v)));
   auth.searchParams.set("code_challenge_method", "S256");
   auth.searchParams.set("prompt", "select_account");
-  return redirect(auth.toString(), [stateCookie(await signState(env, data))]);
+  return { url: auth.toString(), cookie: stateCookie(await signState(env, data)) };
+}
+
+/** GET /api/auth/google/start[?return=account]: sign in or sign up (never a connect). */
+export async function googleStart(_req: Request, env: Env, url: URL): Promise<Response> {
+  if (!googleEnabled(env)) return notFound();
+  // The state cookie must live on the host Google sends the browser back to.
+  const { app } = hosts(env);
+  if (app && url.hostname.toLowerCase() !== app) {
+    return redirect(`https://${app}${url.pathname}${url.search}`);
+  }
+  // Only a fixed place to come back to: never a URL from the query (no open redirect).
+  const r = url.searchParams.get("return") === "account" ? "account" : undefined;
+  const flow = await beginFlow(env, appOrigin(env, url), { m: "in", r });
+  return redirect(flow.url, [flow.cookie]);
+}
+
+/**
+ * POST /api/account/sign-in-methods/google/link - { password? }: connect Google to the
+ * signed-in login. Re-authentication first (the password; a login without one must have
+ * signed in within minutes), limited like a password check. Answers { url }: the app
+ * navigates there; the state cookie (set here) names this login.
+ */
+export async function googleLinkStart(req: Request, who: Identity, env: Env, url: URL): Promise<Response> {
+  if (!googleEnabled(env)) return notFound();
+  if (!(await allow(env.AUTH_LIMITER, `pwcheck:${who.actorId}`))) return tooManyRequests();
+  const body = await readJson<{ password?: unknown }>(req);
+  const user = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?").bind(who.actorId).first<{ password_hash: string }>();
+  if (!user) throw new HttpError(401, "Not authenticated");
+  if (hasUsablePassword(user.password_hash)) {
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!password || password.length > 200 || !(await verifyPassword(password, user.password_hash))) {
+      throw new HttpError(403, "Password is incorrect");
+    }
+  } else if (!(await sessionIsRecent(env, who))) {
+    throw new HttpError(403, "Sign in again to connect Google.", "reauth_required");
+  }
+  const linked = await env.DB.prepare("SELECT 1 FROM user_identities WHERE user_id = ? AND provider = 'google'")
+    .bind(who.actorId)
+    .first();
+  if (linked) throw new HttpError(409, "Google is already connected. Disconnect it first to connect another Google account.");
+  const flow = await beginFlow(env, appOrigin(env, url), { m: "link", u: who.actorId });
+  return json({ url: flow.url }, { headers: { "Set-Cookie": flow.cookie } });
 }
 
 interface GoogleClaims {
   sub: string;
   email: string;
+  /** Google Workspace domain of the account, when it has one. */
+  hd: string | null;
 }
 
 /** Exchanges the code and checks the id_token; null when anything is off. */
@@ -259,7 +309,8 @@ async function exchange(env: Env, origin: string, code: string, state: StateData
   if (claims.email_verified !== true) return "unverified";
   const email = claims.email.trim().toLowerCase();
   if (email.length > 254 || !EMAIL_RE.test(email)) return null;
-  return { sub: claims.sub, email };
+  const hd = typeof claims.hd === "string" && claims.hd.trim() ? claims.hd.trim().toLowerCase() : null;
+  return { sub: claims.sub, email, hd };
 }
 
 function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
@@ -273,14 +324,18 @@ function decodeJwtPayload(jwt: string): Record<string, unknown> | null {
   }
 }
 
+/** Google is authoritative for the address: its own mail, or a Workspace account. */
+function googleOwnsAddress(claims: GoogleClaims): boolean {
+  return claims.hd !== null || GOOGLE_MAIL_DOMAINS.some((d) => claims.email.endsWith(d));
+}
+
 /** GET /api/auth/google/callback */
 export async function googleCallback(req: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   if (!googleEnabled(env)) return notFound();
   const origin = appOrigin(env, url);
   const state = await readState(env, readCookie(req, STATE_COOKIE));
-  const mode = state?.m ?? "in";
   // The state cookie is single use: cleared on every answer from here on.
-  const fail = (error: GoogleError) => redirect(back(origin, mode, { error }), [clearStateCookie()]);
+  const fail = (error: GoogleError) => redirect(back(origin, state, { error }), [clearStateCookie()]);
 
   if (!(await allow(env.AUTH_LIMITER, `auth:${clientIp(req)}`))) return fail("rate_limited");
   const given = url.searchParams.get("state") ?? "";
@@ -300,22 +355,26 @@ export async function googleCallback(req: Request, env: Env, url: URL, ctx?: Exe
     if (!who || who.actorId !== state.u) return fail("signin_required");
     const linked = await linkToLogin(env, who, claims);
     if (linked !== "ok") return fail(linked);
-    await inBackground(ctx, () => notifyGoogleLinked(env, who.actorId, req));
-    return redirect(back(origin, "link", { linked: true }), [clearStateCookie()]);
+    await inBackground(ctx, () => notifyGoogleLinked(env, who.actorId, req, "connected"));
+    return redirect(back(origin, state, { linked: true }), [clearStateCookie()]);
   }
 
   const found = await resolveLogin(env, claims);
   if (typeof found === "string") return fail(found);
   const ua = req.headers.get("user-agent");
   const sessionToken = await createSessionToken(found.userId, env, { userAgent: ua, issuedAt: found.issuedAt });
-  await inBackground(ctx, () => recordSignIn(env, found.userId, ua, req));
-  return redirect(back(origin, "in", {}), [clearStateCookie(), sessionCookie(sessionToken)]);
+  await inBackground(ctx, async () => {
+    if (found.linked) await notifyGoogleLinked(env, found.userId, req, found.linked);
+    await recordSignIn(env, found.userId, ua, req);
+  });
+  return redirect(back(origin, state, {}), [clearStateCookie(), sessionCookie(sessionToken)]);
 }
 
 interface LoginRow {
   id: string;
   account_id: string | null;
   email_verified_at: string | null;
+  team: number;
 }
 
 const identityOf = (env: Env, sub: string) =>
@@ -328,20 +387,23 @@ const insertIdentity = (env: Env, userId: string, claims: GoogleClaims) =>
     claims.email,
   );
 
-/**
- * The login (google, sub) opens, linking or creating it as the top of this file says.
- * `issuedAt` is set when the login's sessions were just cut (the new one must be dated
- * after the cut, see auth.ts resolveSession).
- */
-async function resolveLogin(
-  env: Env,
-  claims: GoogleClaims,
-  retried = false,
-): Promise<{ userId: string; issuedAt?: number } | GoogleError> {
+interface Resolved {
+  userId: string;
+  /** Set when the login's sessions were just cut: the new one is dated after the cut. */
+  issuedAt?: number;
+  /** An existing login was linked just now: which security email to send. */
+  linked?: "auto" | "takeover";
+}
+
+/** The login (google, sub) opens, linking or creating it as the top of this file says. */
+async function resolveLogin(env: Env, claims: GoogleClaims, retried = false): Promise<Resolved | GoogleError> {
   const known = await identityOf(env, claims.sub);
   if (known) return { userId: known.user_id };
 
-  const row = await env.DB.prepare("SELECT id, account_id, email_verified_at FROM users WHERE email = ?")
+  const row = await env.DB.prepare(
+    `SELECT id, account_id, email_verified_at, (SELECT COUNT(*) FROM users m WHERE m.account_id = u.id) AS team
+       FROM users u WHERE email = ?`,
+  )
     .bind(claims.email)
     .first<LoginRow>();
   try {
@@ -350,22 +412,30 @@ async function resolveLogin(
         .bind(row.id)
         .first();
       if (other) return "linked_other";
+      const owner = row.account_id === null;
+      // Made by an owner for someone in their team, never confirmed: not ours to take over.
+      if (!owner && row.email_verified_at === null) return "email_in_team";
+      if (!googleOwnsAddress(claims)) return "link_manually";
       const now = new Date().toISOString();
       const verify = env.DB.prepare("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?").bind(now, row.id);
-      if (row.account_id === null && row.email_verified_at === null) {
-        // Pre-hijack defence (see the top of this file): void the password and cut every
-        // way in, in one batch with the link.
+      if (owner && row.email_verified_at === null) {
+        // Pre-hijack defence (see the top of this file). An account with other people in
+        // it is not taken over automatically: their access would hang on it.
+        if (row.team > 0) return "link_manually";
         await env.DB.batch([
           ...cutAccessStatements(env, row.id, now, true, unusablePasswordHash()),
           env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(row.id),
+          // A public client link or a stored third-party key set up by whoever registered.
+          env.DB.prepare("DELETE FROM client_links WHERE account_id = ?").bind(row.id),
+          env.DB.prepare("UPDATE user_settings SET anthropic_key_enc = NULL, anthropic_key_last4 = NULL WHERE user_id = ?").bind(row.id),
           verify,
           insertIdentity(env, row.id, claims),
         ]);
         await closeLoginSockets(env, row.id);
-        return { userId: row.id, issuedAt: Math.floor(Date.parse(now) / 1000) + 1 };
+        return { userId: row.id, issuedAt: Math.floor(Date.parse(now) / 1000) + 1, linked: "takeover" };
       }
       await env.DB.batch([verify, insertIdentity(env, row.id, claims)]);
-      return { userId: row.id };
+      return { userId: row.id, linked: "auto" };
     }
 
     // A new owner account, as routes/auth.ts register() makes it (no Terms recorded:

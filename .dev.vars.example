@@ -26,7 +26,8 @@ SITE_HOST=
 # and kind (reset, verify; default 250 each when unset; 0 stops all email).
 EMAIL_FLOWS=1
 
-# "Continue with Google" (worker/routes/google.ts): off unless both are set. A Web
+# "Continue with Google" (worker/routes/google.ts): off unless both are set (and
+# EMAIL_FLOWS=1). A Web
 # application OAuth client in Google Cloud Console with the authorized redirect URI
 #   http://localhost:5173/api/auth/google/callback
 # (see README "Continue with Google"). Never commit real values.
