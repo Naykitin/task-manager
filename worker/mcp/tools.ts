@@ -201,17 +201,13 @@ export const TOOLS: Tool[] = [
   {
     name: "list_boards",
     description:
-      "List all boards (desks) with their id, name and client. Start here to discover board ids. Pass `client` (id or name, or 'none') to list only one client's boards, and include_counts=true for each board's task_count (slower on big accounts; get_board detail='summary' gives per-column counts).",
+      "List all boards (desks) with their id, name, client and task counts. Start here to discover board ids. Pass `client` (id or name, or 'none') to list only one client's boards.",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
       type: "object",
       properties: {
         client: str("Optional client id or name; 'none' = boards without a client"),
-        include_counts: {
-          type: "boolean",
-          description: "Add task_count to each board (default false: counting reads every task of the account)",
-        },
       },
     },
     async handler(a, { who, env }) {
@@ -226,16 +222,9 @@ export const TOOLS: Tool[] = [
       const vis = visibleBoards(who, "b");
       const binds: unknown[] = [...vis.binds];
       if (clientId) binds.push(clientId);
-      // A task count has no stored total: COUNT(*) visits every task of every listed
-      // board (~1 row read per task, even index-only), so it is opt-in.
-      const counts =
-        a.include_counts === true
-          ? `,
-                (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id
-                  WHERE c.board_id = b.id) AS task_count`
-          : "";
       const { results } = await env.DB.prepare(
-        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.private, b.created_at${counts}
+        `SELECT b.id, b.name, b.client_id, cl.name AS client_name, b.private, b.created_at,
+                b.task_count -- kept by triggers (migration 0034)
            FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
           WHERE ${vis.sql} ${filter} ORDER BY b.created_at ASC`,
       )

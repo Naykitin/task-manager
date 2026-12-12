@@ -82,7 +82,6 @@ describe("rows read", () => {
     await measure("GET /api/reports (month)", () => api(`/api/reports?start=${month}-01&end=${month}-${last}`, { as: owner }));
     await measure("GET /api/reports (year)", () => api(`/api/reports?start=${y}-01-01&end=${y}-12-31`, { as: owner }));
     await measure("MCP list_boards", () => callTool(key, "list_boards", {}));
-    await measure("MCP list_boards include_counts", () => callTool(key, "list_boards", { include_counts: true }));
     await measure("GET /api/timer/active", () => api("/api/timer/active", { as: owner }));
     await measure("MCP get_board summary", () => callTool(key, "get_board", { board_id: boardId, detail: "summary" }));
     await measure("MCP create_task", () => callTool(key, "create_task", { title: "via mcp", board_id: boardId }));

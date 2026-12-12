@@ -30,24 +30,15 @@ describe("MCP list_boards on a big account", () => {
     for (let i = 0; i < stmts.length; i += 500) await env.DB.batch(stmts.slice(i, i + 500));
   });
 
-  it("does not count tasks unless asked (2,000 tasks: was ~2,100 rows read a call)", async () => {
+  it("returns task counts from the stored per-board total (2,000 tasks: was ~2,100 rows read a call)", async () => {
     let r!: Awaited<ReturnType<typeof callTool>>;
     const m = await meter(async () => (r = await callTool(key, "list_boards", {})));
     expect(r.isError).toBeFalsy();
-    const boards = JSON.parse(r.text).boards as Record<string, unknown>[];
-    expect(boards.map((b) => b.id)).toEqual(expect.arrayContaining([bigBoard, smallBoard]));
-    expect(boards.every((b) => !("task_count" in b))).toBe(true);
-    // Auth (key + identity), the boards, the audit log: a handful of rows, not one per task.
-    expect(m.rows).toBeLessThan(100);
-  });
-
-  it("counts them with include_counts=true", async () => {
-    let r!: Awaited<ReturnType<typeof callTool>>;
-    const m = await meter(async () => (r = await callTool(key, "list_boards", { include_counts: true })));
     const boards = JSON.parse(r.text).boards as { id: string; task_count: number }[];
     const byId = Object.fromEntries(boards.map((b) => [b.id, b.task_count]));
     expect([byId[bigBoard], byId[smallBoard]]).toEqual([2000, 7]);
-    expect(m.rows).toBeGreaterThan(2000); // the cost the default avoids
+    // Auth (key + identity), the boards, the audit log: a handful of rows, not one per task.
+    expect(m.rows).toBeLessThan(100);
   });
 });
 
