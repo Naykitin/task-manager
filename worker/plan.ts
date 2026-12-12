@@ -102,9 +102,11 @@ export async function requireBoardSlot(env: Env, who: Identity, adding = 1): Pro
 export const TASK_LIMIT: Record<Plan, number> = { free: 2_000, pro: 50_000, team: 50_000 };
 export const VOICE_NOTE_LIMIT: Record<Plan, number> = { free: 200, pro: 5_000, team: 5_000 };
 
-/** SQL: the number of tasks in account `?` (indexed: boards.user_id, columns.board_id, tasks.column_id). */
-export const ACCOUNT_TASK_COUNT = `(SELECT COUNT(*) FROM tasks qt
-    JOIN columns qc ON qc.id = qt.column_id JOIN boards qb ON qb.id = qc.board_id WHERE qb.user_id = ?)`;
+/**
+ * SQL: the number of tasks in account `?`. Sums the per-board counts kept by triggers
+ * (migrations/0034_board_task_counts.sql), so it reads one row per board, not every task.
+ */
+export const ACCOUNT_TASK_COUNT = `(SELECT COALESCE(SUM(qb.task_count), 0) FROM boards qb WHERE qb.user_id = ?)`;
 
 /** Passed to buildInsertTaskStmt on the first task of a write: the cap is checked again inside it. */
 export interface TaskQuota {
@@ -128,7 +130,7 @@ export function taskLimitError(who: Pick<Identity, "plan">): HttpError {
 /**
  * The quota for a guarded insert, with no read of its own: the insert counts once and,
  * past the cap, fails and is reported as taskLimitError (isTaskLimitViolation). Counting
- * an account of 50,000 tasks is not free (D1 bills rows read), so writes count only there.
+ * the account is cheap (one row per board) but still a read, so writes count only there.
  */
 export function taskQuota(who: Identity, adding: number): TaskQuota {
   return { accountId: who.accountId, limit: TASK_LIMIT[who.plan], adding };

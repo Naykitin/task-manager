@@ -136,6 +136,9 @@ export interface DumpStats {
 /** Task totals (migrations/0029_task_totals.sql) recomputed from time entries and Pomodoros. */
 export const TASK_TOTALS_RECOMPUTE = `UPDATE tasks SET tracked_seconds = COALESCE((SELECT SUM(te.duration_seconds) FROM time_entries te WHERE te.task_id = tasks.id AND te.ended_at IS NOT NULL), 0), pomodoro_total = (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = tasks.id);`;
 
+/** Board task counts (migrations/0034_board_task_counts.sql) recomputed from the restored tasks. */
+export const BOARD_TASK_COUNT_RECOMPUTE = `UPDATE boards SET task_count = (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id WHERE c.board_id = boards.id);`;
+
 /** The whole database as SQL text that restores into an empty D1. */
 export async function dumpDatabase(db: D1Database, now: string): Promise<{ sql: string; stats: DumpStats }> {
   const tables = dependencyOrder(await tableInfo(db));
@@ -162,6 +165,8 @@ export async function dumpDatabase(db: D1Database, now: string): Promise<{ sql: 
   // task totals read before a late time entry or Pomodoro can be off: recompute them
   // from the restored rows, before the triggers that keep them right exist.
   parts.push(TASK_TOTALS_RECOMPUTE);
+  // Board task counts likewise (and rows skipped by the guarded inserts are not counted).
+  parts.push(BOARD_TASK_COUNT_RECOMPUTE);
   const { results: post } = await db
     .prepare(
       `SELECT sql FROM sqlite_master

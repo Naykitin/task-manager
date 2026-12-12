@@ -78,7 +78,10 @@ CREATE TABLE IF NOT EXISTS boards (
   budget_kind   TEXT CHECK (budget_kind IN ('hours', 'money')),
   budget_amount INTEGER CHECK (budget_amount IS NULL OR budget_amount > 0),
   budget_period TEXT CHECK (budget_period IN ('total', 'month')),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- Tasks on the board, kept by triggers (migrations/0034_board_task_counts.sql; triggers
+  -- at the end of this file). The task cap sums it per account.
+  task_count INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);
 CREATE INDEX IF NOT EXISTS idx_boards_client ON boards(client_id) WHERE client_id IS NOT NULL;
@@ -479,4 +482,47 @@ CREATE TRIGGER IF NOT EXISTS trg_pomodoro_done_total_upd AFTER UPDATE OF task_id
 BEGIN
   UPDATE tasks SET pomodoro_total = pomodoro_total - 1 WHERE id = OLD.task_id;
   UPDATE tasks SET pomodoro_total = pomodoro_total + 1 WHERE id = NEW.task_id;
+END;
+
+-- Board task counts (migrations/0034_board_task_counts.sql): every task insert, move and
+-- delete keeps boards.task_count; the task cap (worker/plan.ts) sums it per account.
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_ins AFTER INSERT ON tasks
+BEGIN
+  UPDATE boards SET task_count = task_count + 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = NEW.column_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_del AFTER DELETE ON tasks
+BEGIN
+  UPDATE boards SET task_count = task_count - 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = OLD.column_id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_tasks_board_count_upd AFTER UPDATE OF column_id ON tasks
+WHEN OLD.column_id IS NOT NEW.column_id
+BEGIN
+  UPDATE boards SET task_count = task_count - 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = OLD.column_id);
+  UPDATE boards SET task_count = task_count + 1
+   WHERE id = (SELECT board_id FROM columns WHERE id = NEW.column_id);
+END;
+
+-- A column moved to another board takes its tasks along.
+CREATE TRIGGER IF NOT EXISTS trg_columns_board_count_upd AFTER UPDATE OF board_id ON columns
+WHEN OLD.board_id IS NOT NEW.board_id
+BEGIN
+  UPDATE boards SET task_count = task_count - (SELECT COUNT(*) FROM tasks WHERE column_id = NEW.id)
+   WHERE id = OLD.board_id;
+  UPDATE boards SET task_count = task_count + (SELECT COUNT(*) FROM tasks WHERE column_id = NEW.id)
+   WHERE id = NEW.board_id;
+END;
+
+-- The app deletes a column's tasks first (counted above), so this subtracts nothing.
+-- Should tasks ever go by a foreign-key cascade instead, their column is already gone
+-- when their delete trigger runs (it then changes nothing): they are subtracted here,
+-- while the column still exists. Reads only the column's own tasks.
+CREATE TRIGGER IF NOT EXISTS trg_columns_board_count_del BEFORE DELETE ON columns
+BEGIN
+  UPDATE boards SET task_count = task_count - (SELECT COUNT(*) FROM tasks WHERE column_id = OLD.id)
+   WHERE id = OLD.board_id;
 END;

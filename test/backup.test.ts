@@ -189,10 +189,11 @@ describe("restore", () => {
   });
 });
 
-describe("task totals in a dump that is not one snapshot", () => {
+describe("task totals and board task counts in a dump that is not one snapshot", () => {
   it("are recomputed from the restored rows", async () => {
     // A total read before a late entry: simulate it by making the stored totals wrong.
     await env.DB.prepare("UPDATE tasks SET tracked_seconds = tracked_seconds + 777, pomodoro_total = pomodoro_total + 3").run();
+    await env.DB.prepare("UPDATE boards SET task_count = task_count + 5").run();
     const r = await runBackup(env, new Date("2026-12-04T05:00:00.000Z"));
     const sql = await gunzip(await decryptBackup(env.BACKUP_ENCRYPTION_KEY!, new Uint8Array(await (await env.BACKUPS!.get(r.key))!.arrayBuffer())));
     for (let pass = 0; pass < 5 && (await tables()).length; pass++) {
@@ -205,6 +206,11 @@ describe("task totals in a dump that is not one snapshot", () => {
            OR t.pomodoro_total <> (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = t.id)`,
     ).first<{ n: number }>();
     expect(drift!.n).toBe(0);
+    const boardDrift = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM boards b
+        WHERE b.task_count <> (SELECT COUNT(*) FROM tasks t JOIN columns c ON c.id = t.column_id WHERE c.board_id = b.id)`,
+    ).first<{ n: number }>();
+    expect(boardDrift!.n).toBe(0);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks").first<{ n: number }>()).toMatchObject({ n: expect.any(Number) });
   });
 });
