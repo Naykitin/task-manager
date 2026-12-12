@@ -75,7 +75,11 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | Method | Path | Notes |
 | --- | --- | --- |
 | POST | `/api/auth/register` | `{ email, password, terms_version, turnstile_token }`; `turnstile_token` is required when Turnstile is on, `terms_version` is required (and must equal the current one, else 409) when `TERMS_VERSION` is set |
-| GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key }` for the sign-in forms; each `null` when that feature is off |
+| GET  | `/api/auth/config` | `{ terms_version, turnstile_site_key, email_flows, google_enabled, … }` for the sign-in forms; each `null`/`false` when that feature is off |
+| GET  | `/api/auth/google/start` | "Continue with Google": 302 to Google (PKCE, state cookie); `?link=1` connects Google to the signed-in login. 404 while off (see [Continue with Google](#continue-with-google-optional)) |
+| GET  | `/api/auth/google/callback` | Google's redirect back; signs in (or links, or creates the account) and 302s to the app, errors as `?google_error=<code>` |
+| GET  | `/api/account/sign-in-methods` | the caller's own `{ has_password, google: { email, created_at } \| null }`; 404 while Google sign-in is off |
+| DELETE | `/api/account/sign-in-methods/google` | disconnect Google from the caller's login; 409 while the login has no password (set one with "Forgot password?" first) |
 | POST | `/api/auth/login` | `{ email, password, turnstile_token }`; the token only when Turnstile is on |
 | POST | `/api/auth/logout` | clears cookie |
 | GET  | `/api/auth/me` | current user: `id`, `email`, `role` (`owner` \| `member` \| `viewer`), `account_email` (owner's email, for a member or viewer), `can_see_money`, and for a member or viewer `viewer_scope` (`all` \| `selected`) and `client_ids`; `terms_pending` when this login has not accepted the current Terms |
@@ -617,6 +621,46 @@ Tokens are verified server-side for the hostname and the form (`register` /
 come from `SITE_HOST`); if Turnstile is unreachable, sign-ins wait rather than open up. For
 local dev, Cloudflare's test keys (`1x00000000000000000000AA` /
 `1x0000000000000000000000000000000AA`) always pass.
+
+## Continue with Google (optional)
+
+OpenID Connect (authorization code + PKCE, server side; `worker/routes/google.ts`),
+scopes `openid email` only. Off unless both `GOOGLE_CLIENT_ID` (var) and
+`GOOGLE_CLIENT_SECRET` (secret) are set; off, its routes answer 404 and the button is
+hidden. Legal: Google becomes a recipient (privacy policy, DPA); see the register before
+turning it on in production.
+
+1. Google Cloud Console → a project for the app → **Google Auth Platform** (APIs &
+   Services → OAuth consent screen): audience **External**, app name, support email,
+   app domain / privacy policy / terms links, authorized domain (`naykit.com`). Data
+   access (scopes): only `openid` and `.../auth/userinfo.email` (non-sensitive, so no
+   Google verification review is needed). While the app is in **Testing**, only the
+   listed test users can sign in; **Publish app** for everyone.
+2. **Clients → Create client → Web application**, one client per environment
+   (recommended), with **Authorized redirect URIs** (exact, no trailing slash):
+   - production: `https://<APP_HOST>/api/auth/google/callback` (e.g.
+     `https://app.naykit.com/api/auth/google/callback`)
+   - staging: `https://app-staging.naykit.com/api/auth/google/callback`
+   - local dev: `http://localhost:5173/api/auth/google/callback` (and
+     `http://localhost:4173/...` for `vite preview`)
+   No JavaScript origins are needed (the browser never talks to Google's APIs).
+   Without `APP_HOST` the redirect URI is built from the request's origin (e.g. the
+   workers.dev host), which then has to be listed too.
+3. `"GOOGLE_CLIENT_ID": "<id>.apps.googleusercontent.com"` in `vars` in
+   `wrangler.jsonc` (public; under `env.staging.vars` for staging; in `.dev.vars` for
+   local dev).
+4. `npx wrangler secret put GOOGLE_CLIENT_SECRET` (and `--env staging`; in `.dev.vars`
+   locally).
+
+How sign-in maps to logins (`user_identities`, migration `0035`): a linked Google
+account (`sub`) opens its login; otherwise a login with the same email is linked (its
+email then counts as verified) — except that an **owner whose email was never verified**
+first loses its password and every session, API key and OAuth token (someone else may
+have registered that address; the mailbox owner can set a password with "Forgot
+password?"). Members and viewers keep their password. No login with that email: a new
+owner account (plan Free, no password, the Terms screen asks for consent). Settings →
+Account → Sign-in methods connects Google to the signed-in login (any Google address;
+a security email goes out) or disconnects it (only while the login has a password).
 
 ## Email: password reset and verification (off unless `EMAIL_FLOWS=1`)
 

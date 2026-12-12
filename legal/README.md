@@ -80,6 +80,10 @@ switched on yet; publish only when they are, or edit the texts:
   (privacy §2, DPA Annex III).
 - **Bot check** (cookies, DPA Annex II): code ready, needs the Turnstile
   widget and keys.
+- **Continue with Google** (privacy §2 and §4, DPA Annex III note): code ready,
+  off until `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set; needs the
+  Google Cloud OAuth client, its consent screen published (External, scopes
+  `openid` + `email`, privacy and terms links) and the VERIFY notes cleared.
 - **naykit.com / app.naykit.com** (domain bought 2026-12-11; staging runs on
   app-staging/staging.naykit.com, production is not served there yet). The
   `@naykit.com` mailboxes (hello, support, privacy, security) receive mail since

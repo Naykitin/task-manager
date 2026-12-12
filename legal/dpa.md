@@ -156,3 +156,10 @@ DPA and the Terms conflict on data protection, this DPA prevails.
 
 > VERIFY before publishing: remove the email row if Cloudflare sends the
 > emails (it is already listed), and check each provider's DPF certification.
+
+"Continue with Google" (optional for each login) is not listed: Google
+authenticates the person on its own page as an independent controller and
+receives no Customer data from the Provider; the Provider receives the Google
+account identifier and email address. VERIFY (lawyer): that Google is not a
+sub-processor here, and whether the Customer must be told when its members
+use it.
