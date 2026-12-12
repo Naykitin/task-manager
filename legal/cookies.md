@@ -52,7 +52,8 @@ stores nothing and does not make the app work offline.
 
 At sign-up, sign-in, password reset, when an AI assistant asks to connect,
 and in the contact form, Cloudflare Turnstile checks that you are not a bot.
-Its script runs in your browser and sends Cloudflare technical signals (your
+It sets no cookie and stores nothing in your browser (we checked this with a
+fresh browser profile on 12 December 2026). Its script runs in your browser and sends Cloudflare technical signals (your
 IP address, TLS fingerprint and user agent, and the site it runs on). We use it
 only to protect those forms. On the website its script loads only when you
 scroll to the contact form. Cloudflare also uses these signals as an
@@ -60,8 +61,7 @@ independent controller to improve its bot detection (see the
 [Privacy Policy](/legal/privacy), section 4, and Cloudflare's
 [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/)).
 
-> VERIFY before publishing: whether Turnstile stores anything in the browser
-> (check the browser's storage after a check); and (lawyer) whether a bot check
+> VERIFY (lawyer): whether a bot check
 > on sign-up and the contact form counts as strictly necessary security under
 > LSSI-CE art. 22.2, as the AEPD guide's "technical cookies" (section 2.1.2,
 > fraud control linked to the security of the service) suggest.
