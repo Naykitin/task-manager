@@ -52,8 +52,9 @@ stores nothing and does not make the app work offline.
 
 At sign-up, sign-in, password reset, when an AI assistant asks to connect,
 and in the contact form, Cloudflare Turnstile checks that you are not a bot.
-It sets no cookie and stores nothing in your browser (we checked this with a
-fresh browser profile on 12 December 2026). Its script runs in your browser and sends Cloudflare technical signals (your
+It sets no cookie. Its own frame (challenges.cloudflare.com) keeps one entry,
+`cf.turnstile.u`, in that frame's local storage (observed with a fresh browser
+profile, 13 December 2026); we never read it. Its script runs in your browser and sends Cloudflare technical signals (your
 IP address, TLS fingerprint and user agent, and the site it runs on). We use it
 only to protect those forms. On the website its script loads only when you
 scroll to the contact form. Cloudflare also uses these signals as an
@@ -61,7 +62,7 @@ independent controller to improve its bot detection (see the
 [Privacy Policy](/legal/privacy), section 4, and Cloudflare's
 [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/)).
 
-> VERIFY (lawyer): whether a bot check
+> VERIFY (lawyer): whether a bot check (and the `cf.turnstile.u` entry its frame stores)
 > on sign-up and the contact form counts as strictly necessary security under
 > LSSI-CE art. 22.2, as the AEPD guide's "technical cookies" (section 2.1.2,
 > fraud control linked to the security of the service) suggest.
@@ -89,8 +90,8 @@ question was opened). It does not run in the app and gets no account data.
 
 | Name | Purpose | Duration | Type |
 |---|---|---|---|
-| `_ga` | Tells visits of the same browser apart | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted earlier when you reject or your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
-| `_ga_<id>` | Keeps the state of the current visit | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted earlier when you reject or your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
+| `_ga` | Tells visits of the same browser apart | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted when you reject, or at your first visit to naykit.com after your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
+| `_ga_<id>` | Keeps the state of the current visit | Up to 13 months (400 days, the browser maximum) from your last visit, and deleted when you reject, or at your first visit to naykit.com after your consent expires | Set on naykit.com by Google Analytics, which processes the data for us; analytics, only with consent |
 
 Google Analytics sets these cookies for naykit.com including its subdomains,
 so your browser also sends them to the app (app.naykit.com); the app never

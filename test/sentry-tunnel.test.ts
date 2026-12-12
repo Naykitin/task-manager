@@ -268,3 +268,12 @@ describe("error tunnel: refused reports", () => {
     expect(parseDsn(DSN)).toEqual({ publicKey: "0123456789abcdef0123456789abcdef", host: "o1.ingest.de.sentry.io", projectId: "42" });
   });
 });
+
+describe("error tunnel: record ids", () => {
+  it("replaces UUIDs in paths with :id", async () => {
+    const { stripQuery } = await import("../worker/routes/monitoring.ts");
+    expect(stripQuery("https://app.example/api/boards/0b6f1a2c-3d4e-4f50-8a1b-2c3d4e5f6a7b/tasks/AABBCCDD-1122-4334-9556-778899aabbcc?x=1")).toBe(
+      "https://app.example/api/boards/:id/tasks/:id",
+    );
+  });
+});

@@ -48,9 +48,20 @@ import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
 export { UserHub } from "./hub.ts";
 
+function isLocalHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+}
+
 const handler = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
+    // Plain HTTP goes to HTTPS (runtime audit 2026-12-13: http:// answered 200). HSTS
+    // only works once a browser has seen HTTPS; local dev (localhost) stays on http.
+    if (url.protocol === "http:" && !isLocalHost(url.hostname)) {
+      url.protocol = "https:";
+      const status = req.method === "GET" || req.method === "HEAD" ? 301 : 308;
+      return new Response(null, { status, headers: { location: url.toString(), "cache-control": "no-store" } });
+    }
     // Pages and small static files reach the Worker too (run_worker_first), only to
     // pick the host that serves them (hosts.ts); their headers still come from
     // public/_headers. Without APP_HOST they are served as before.
