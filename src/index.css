@@ -2294,12 +2294,18 @@ a.menu-item {
 .avatar-btn {
   width: 40px;
   height: 40px;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
   border-radius: 50%;
   border: 1px solid var(--border);
   background: var(--bg-elev-2);
   color: var(--text);
   font-weight: 600;
   cursor: pointer;
+}
+.avatar-btn .avatar {
+  pointer-events: none;
 }
 .avatar-btn:hover,
 .avatar-btn[aria-expanded="true"] {
