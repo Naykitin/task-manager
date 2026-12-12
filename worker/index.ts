@@ -36,6 +36,7 @@ import { emailFlowsEnabled } from "./lib/flags.ts";
 import * as emailPrefs from "./routes/emailPrefs.ts";
 import * as contact from "./routes/contact.ts";
 import * as google from "./routes/google.ts";
+import { errorTunnel } from "./routes/monitoring.ts";
 import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
 import { requireWritable, restWriteOpen } from "./verification.ts";
@@ -151,6 +152,13 @@ async function route(
   // ---- Health check for uptime monitors: no auth, no user data ----
   if (a === "health" && !b && (method === "GET" || method === "HEAD")) {
     return health(env);
+  }
+
+  // ---- Browser error reports, relayed to Sentry without the visitor's IP: no sign-in
+  // (errors happen before it), same-origin only (above), checks in routes/monitoring.ts. ----
+  if (a === "monitoring" && b === "errors" && !c) {
+    if (method !== "POST") return json({ error: "Method not allowed" }, { status: 405, headers: { allow: "POST" } });
+    return errorTunnel(req, env, ctx);
   }
 
   // ---- The landing's contact form: no sign-in, no cookie (routes/contact.ts). Also

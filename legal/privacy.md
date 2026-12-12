@@ -36,7 +36,7 @@ controller of that data and we process it on your behalf as a processor. The
 | **Sign-in with Google** (only if you use "Continue with Google"): the identifier Google gives your Google account for our app, and the email address Google confirmed, as it was when you connected it; when connected | Let you sign in with your Google account; link it to your login | Contract (6.1.b). We ask Google only for your email address (scopes `openid` and `email`), never for your contacts, files or profile. You can disconnect it in Settings |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
 | **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
-| **Error reports:** error message, stack trace, page or API path (without query strings), browser, operating system, device type and app version; Sentry adds an approximate location (country, region, city) derived from the IP address the report comes from | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and Sentry does not store the IP address itself; it derives the approximate location on receipt and we cannot switch that off. For errors in your browser it is your approximate location; for errors on our servers it is the location of the Cloudflare data center |
+| **Error reports:** error message, stack trace, page or API path (without query strings) and app version | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and no details of your device (browser, operating system, device type, screen, language, time zone). Reports from your browser go to our own server first, which checks them, removes anything else and passes them on to Sentry, so Sentry does not see your IP address. Any location Sentry derives from the address a report comes from is that of Cloudflare's network, not yours |
 | **Website analytics** (home page naykit.com only, only if you accept the cookie banner): pages and parts of the page you use, approximate location, device and browser type, through Google Analytics cookies (see the [Cookie Policy](/legal/cookies)) | Understand which parts of the website help, to improve it | Consent (6.1.a), withdrawable at any time with Cookie settings on the home page. Not used in the app; no account data, no advertising features |
 | **Getting-started emails** (only if you tick the box at sign-up or turn them on in Settings → Notifications): your email address and whether you have done the first steps (a task of your own, time tracked, an AI assistant connected), so the one follow-up email lists only the steps still missing | Send a welcome email and at most one email with tips about the free product you already use | Consent (6.1.a). Off unless you turn it on; turn it off at any time in Settings or with the one-click link in each of these emails. No offers, prices or tracking |
 | **Billing** (when paid plans start): plan, subscription status and dates, and the identifiers our payment provider gives us | Run your subscription | Contract (6.1.b); invoices: legal obligation (6.1.c) |
@@ -47,7 +47,7 @@ a password, or a Google account. Without them we cannot provide the service.
 Everything else (content, connections, an Anthropic key, optional emails,
 analytics cookies) is up to you.
 
-**Where the data comes from.** Mostly from you. In three cases it comes from
+**Where the data comes from.** Mostly from you. In two cases it comes from
 someone else:
 
 - **If an account owner added you as a member or viewer,** the owner gave us
@@ -55,8 +55,6 @@ someone else:
   first password. The owner's account is where your login lives (see section 6).
 - **If you use "Continue with Google",** Google gives us your Google account
   identifier and the email address it confirmed.
-- **Error reports:** Sentry adds an approximate location derived from the IP
-  address (see the table above).
 
 We do not make decisions about you based solely on automated processing, and
 we do not profile you. The emails we send: to verify your address, reset a
@@ -107,7 +105,7 @@ use the data to provide their service to us.
 | **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile) | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
 | **Google Ireland Ltd / Google LLC** (Google Analytics) | Website analytics on naykit.com, only with your consent | Google LLC is a US company: Data Privacy Framework and Standard Contractual Clauses (Google's data processing terms). |
 | **Zoho Corporation B.V.** (Zoho Mail) | Our mailbox: emails to our @naykit.com addresses and contact form messages arrive and are kept there | Zoho's EU data centre (zoho.eu). Zoho's data processing addendum. VERIFY (owner: accept Zoho's DPA in the Zoho Mail admin; confirm the contracting entity and any transfer outside the EU for support) |
-| **Functional Software, Inc. (Sentry)** | Error reports (no account data; approximate location derived from the IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
+| **Functional Software, Inc. (Sentry)** | Error reports (no account data and no device details; reports from your browser reach Sentry through our server, so Sentry does not see your IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
 | **Scaleway SAS** | Sending service emails, and delivering contact form messages to our mailbox: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active | France (EU). No transfer outside the EU. |
 
 **Transfers outside the EU.** Where a provider above is in the USA, the transfer

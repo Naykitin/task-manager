@@ -70,8 +70,10 @@ ask for refunds.
 - The app: only strictly necessary cookies. The website (landing only): Google
   Analytics with consent (banner, `public/landing/analytics.js`, register row 29).
 - Error reports are minimised and pseudonymous: no user, email, cookies or
-  content (`worker/lib/monitoring.ts`, `src/sentryClient.ts`); Sentry derives an
-  approximate location from the IP (privacy §2).
+  content, no device details (`worker/lib/monitoring.ts`, `src/sentryClient.ts`);
+  browser reports go through our Worker (`worker/routes/monitoring.ts`), so Sentry
+  never sees the visitor's IP; any location it derives is Cloudflare's network
+  address (privacy §2).
 - The sub-processor lists in `privacy.md` and `dpa.md` match what the code
   calls. Adding a provider (Google sign-in, an email sender, analytics) means
   updating both lists, and the DPA promises notice before it happens.

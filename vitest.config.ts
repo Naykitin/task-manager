@@ -40,7 +40,12 @@ export default defineConfig({
       },
     })),
   ],
-  define: { __APP_VERSION__: JSON.stringify("0.0.0-test") },
+  define: {
+    __APP_VERSION__: JSON.stringify("0.0.0-test"),
+    // A made-up browser DSN for the error tunnel (test/sentry-tunnel.test.ts); outbound
+    // fetch is mocked there, nothing reaches Sentry.
+    __BROWSER_SENTRY_DSN__: JSON.stringify("https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42"),
+  },
   test: {
     include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],
