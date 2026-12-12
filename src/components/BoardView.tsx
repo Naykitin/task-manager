@@ -4,8 +4,9 @@ import {
   DragOverlay,
   PointerSensor,
   KeyboardSensor,
-  closestCorners,
-  type CollisionDetection,
+  MeasuringStrategy,
+  MeasuringFrequency,
+  type MeasuringConfiguration,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -31,7 +32,8 @@ import { useLive } from "../live.ts";
 import { PomodoroSync, requestPomodoroNotifications } from "./PomodoroBar.tsx";
 import { TimerSync } from "./ActiveTimerPill.tsx";
 import { clientGroupLabel, formatDuration, formatMoney } from "../format.ts";
-import { COLUMN_PREFIX, ColumnView, columnSortId } from "./ColumnView.tsx";
+import { ColumnView, columnSortId } from "./ColumnView.tsx";
+import { boardCollision, isColumnId } from "../boardCollision.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { InputModal } from "./InputModal.tsx";
 import { TaskModal, type TaskFormValues } from "./TaskModal.tsx";
@@ -58,17 +60,15 @@ function findContainerId(
   return columns.find((c) => c.tasks.some((t) => t.id === id))?.id;
 }
 
-const isColumnId = (id: string) => id.startsWith(COLUMN_PREFIX);
-
-// Columns and tasks share one DndContext; only compare like with like.
-const collisionDetection: CollisionDetection = (args) => {
-  const dragColumn = isColumnId(String(args.active.id));
-  return closestCorners({
-    ...args,
-    droppableContainers: args.droppableContainers.filter(
-      (c) => isColumnId(String(c.id)) === dragColumn,
-    ),
-  });
+// Droppable rects are measured once when a drag starts and again only when the
+// droppables change during it (a card moved to another column), never while idle:
+// on a ~1 500-card board an idle re-measure would be ~1 500 layout reads per
+// render. Explicit so a dnd-kit default change cannot slow big boards down.
+const measuring: MeasuringConfiguration = {
+  droppable: {
+    strategy: MeasuringStrategy.WhileDragging,
+    frequency: MeasuringFrequency.Optimized,
+  },
 };
 
 /** A request from outside (the phone timer pill) to show a particular board. */
@@ -904,7 +904,8 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={collisionDetection}
+          collisionDetection={boardCollision}
+          measuring={measuring}
           onDragStart={onDragStart}
           onDragOver={onDragOver}
           onDragEnd={onDragEnd}

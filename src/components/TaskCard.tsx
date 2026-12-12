@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
+import { taskData } from "../boardCollision.ts";
 import { CSS } from "@dnd-kit/utilities";
 import type { Task, TaskLinkView } from "../../shared/types.ts";
 import { formatClock, formatDuration } from "../format.ts";
@@ -54,7 +55,7 @@ export function TaskCard(props: Props) {
   const { canEdit } = usePerms();
   // A viewer sees the card but cannot drag it, track time on it or change its steps.
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: task.id, disabled: !canEdit });
+    useSortable({ id: task.id, data: taskData(task.column_id), disabled: !canEdit });
   const running = task.running_entry != null;
   const { onlyMine, meId, people } = usePeople();
   const faded = onlyMine && people.length > 0 && task.assignee_id !== meId;
