@@ -7,7 +7,9 @@ These terms are an agreement between you and {{OWNER_NAME}} (NIF {{NIF}},
 app.naykit.com (the "Service"). By creating an account you accept them, the
 [Privacy Policy](/legal/privacy) and the [Cookie Policy](/legal/cookies).
 
-If you are a **consumer**, nothing in these terms limits the rights that
+Naykit is made for professional work (freelancers and small teams), and
+anyone aged 18 or over can use it, including private individuals. If you are a
+**consumer**, nothing in these terms limits the rights that
 consumer protection law gives you; where a clause conflicts with those rights,
 the law prevails.
 
@@ -199,12 +201,12 @@ bring a claim before the courts of your place of residence. Business customers
 agree to the courts of {{COURTS_CITY}}, Spain.
 
 Before going to court, please write to [support@naykit.com](mailto:support@naykit.com); most problems can be
-solved quickly. Consumers can also use the consumer arbitration system
-(Sistema Arbitral de Consumo) where we have agreed to it or the law provides
-for it.
+solved quickly. We have not joined the consumer arbitration system (Sistema
+Arbitral de Consumo); consumers keep every other way to complain or claim,
+including the consumer authorities of where they live.
 
-> VERIFY (lawyer): whether to adhere to the Junta Arbitral de Consumo, and
-> the court city for business customers.
+> VERIFY (lawyer): the statement on consumer arbitration, and the court city
+> for business customers.
 
 ## 13. Contact
 
