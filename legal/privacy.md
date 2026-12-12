@@ -104,9 +104,9 @@ use the data to provide their service to us.
 
 | Provider | Role | Where |
 |---|---|---|
-| **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile), and receiving email sent to our @naykit.com addresses and forwarding it to our mailbox | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
+| **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile) | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
 | **Google Ireland Ltd / Google LLC** (Google Analytics) | Website analytics on naykit.com, only with your consent | Google LLC is a US company: Data Privacy Framework and Standard Contractual Clauses (Google's data processing terms). |
-| **Google (Gmail)** | Our mailbox: emails to our @naykit.com addresses and contact form messages arrive and are kept there | US company: Data Privacy Framework and Standard Contractual Clauses. VERIFY (owner and lawyer: which Google account type holds the mailbox and whether a GDPR art. 28 agreement covers it; a consumer Gmail account has none, so this may need a business mailbox with a processing agreement) |
+| **Zoho Corporation B.V.** (Zoho Mail) | Our mailbox: emails to our @naykit.com addresses and contact form messages arrive and are kept there | Zoho's EU data centre (zoho.eu). Zoho's data processing addendum. VERIFY (owner: accept Zoho's DPA in the Zoho Mail admin; confirm the contracting entity and any transfer outside the EU for support) |
 | **Functional Software, Inc. (Sentry)** | Error reports (no account data; approximate location derived from the IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
 | **Scaleway SAS** | Sending service emails, and delivering contact form messages to our mailbox: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active | France (EU). No transfer outside the EU. |
 

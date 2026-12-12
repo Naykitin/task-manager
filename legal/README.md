@@ -95,4 +95,5 @@ switched on yet; publish only when they are, or edit the texts:
 - **naykit.com / app.naykit.com** (domain bought 2026-12-11; staging runs on
   app-staging/staging.naykit.com, production is not served there yet). The
   `@naykit.com` mailboxes (hello, support, privacy, security) receive mail since
-  2026-12-11 (Cloudflare Email Routing, forwarded to the owner's mailbox; tested).
+  2026-12-11; since 2026-12-12 they are aliases of one Zoho Mail mailbox (EU data
+  centre, free plan; MX mx.zoho.eu, SPF zohomail.eu + Scaleway, DKIM selector zmail).
