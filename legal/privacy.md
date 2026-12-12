@@ -182,7 +182,8 @@ You can, at any time:
 - **Correct it:** in the app, or by writing to us.
 - **Delete it:** Settings → Your data → Delete account (immediate), or by
   writing to us.
-- **Restrict** processing while a request of yours is being checked.
+- **Restrict** processing in the cases GDPR art. 18 provides (for example
+  while we check a correction you asked for).
 - **Withdraw consent** where processing is based on it (getting-started emails:
   Settings → Notifications or the link in the email; analytics cookies: Cookie
   settings on the home page), without affecting what was done before.
