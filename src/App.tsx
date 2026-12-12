@@ -5,7 +5,7 @@ import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
 import { UnsubscribePage, isUnsubscribePage } from "./components/UnsubscribePage.tsx";
-import { VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
+import { needsVerifyBanner, VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
 import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
@@ -191,7 +191,7 @@ export function App() {
         </div>
       )}
 
-      {user.email_verified === false && <VerifyEmailBanner />}
+      {needsVerifyBanner(user) && <VerifyEmailBanner user={user} />}
 
       <main className="main">
         {view === "board" && <BoardView openBoard={boardRequest} />}

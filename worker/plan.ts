@@ -19,6 +19,8 @@ import { HttpError } from "./util.ts";
 // Losing a plan
 // never deletes anything: what exists stays readable and exportable; only
 // creating more (and Pro-only screens) is refused.
+// Buying Pro (when payments come) needs the owner's email confirmed, like adding
+// people and client links: verification.ts requireVerifiedOwner.
 // ---------------------------------------------------------------------------
 
 export type Plan = "free" | "pro" | "team";

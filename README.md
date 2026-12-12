@@ -643,9 +643,22 @@ headers; only its SHA-256 is stored (`email_tokens`, migration
 - Adding people (`POST /api/account/members`) needs the owner's email confirmed:
   403 `code: "email_unverified"` otherwise, so someone who signed up with another
   person's address cannot build a team under it.
-- `GET /api/auth/me` has `email_verified` and `GET /api/auth/config`
-  `email_flows` while the flag is on. Nothing is blocked for unverified logins yet;
-  the app shows a "Confirm your email" strip.
+- Creating, changing or rotating a client link needs the owner's email confirmed
+  too (403 `code: "email_unverified"`); revoking one does not.
+- **14 days to confirm** (`worker/verification.ts`): if the account OWNER has not
+  confirmed 14 days after sign-up (counted from 2026-12-12 at the earliest,
+  `EMAIL_DEADLINE_FROM`), the whole account (owner, members, viewers) is read-only
+  until the owner confirms: every REST write and MCP write tool answers 403
+  `code: "email_unverified"`; reads work. Still open: resend, verify link, password
+  change/reset, Terms, onboarding, email preferences and unsubscribe, export,
+  account deletion (or leaving, for a member), sign out and revoking sessions, API
+  keys, connected apps, a client link, a member or viewer login (owner) and the
+  stored Anthropic key, and stopping a running timer or Pomodoro
+  (`stop_timer`, `pomodoro_action` stop). Nothing is deleted.
+- `GET /api/auth/me` has `email_verified`, `read_only_unverified` and, while the
+  owner has not confirmed, `verify_deadline` (ISO); `GET /api/auth/config`
+  `email_flows`, all while the flag is on. The app shows a "Confirm your email"
+  strip with the days left; once read-only it cannot be hidden.
 - Off: the four routes answer `404 {"error":"Not found"}`.
 
 Sending (`worker/lib/email.ts`, one small adapter per provider), plain text, no

@@ -13,6 +13,7 @@ import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
 import { termsPendingFor } from "../lib/terms.ts";
 import { auditCutoff } from "../lib/retention.ts";
+import { mcpCallOpen, requireWritable } from "../verification.ts";
 
 // ---------------------------------------------------------------------------
 // Minimal stateless MCP server over Streamable HTTP (JSON responses only).
@@ -230,6 +231,8 @@ async function runTool(
   ctx?: ExecutionContext,
 ) {
   try {
+    // Read-only until the owner confirms their email (verification.ts), as over REST.
+    if (tool.scope !== "read" && !mcpCallOpen(tool.name, args)) requireWritable(env, p);
     const result = await tool.handler(args, { env, who: p, userId: p.accountId, actorId: p.actorId });
     audit(env, p, tool.name, true, undefined, ctx);
     // Agents mostly change tasks, and timer/time-entry tools change time; client tools
