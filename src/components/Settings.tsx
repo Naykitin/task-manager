@@ -1340,7 +1340,8 @@ function EmailPrefsCard() {
         </>
       )}
       <p className="muted small">
-        Emails about security, passwords, membership and billing are always sent.
+        Emails about your password, your account or login being deleted, and being added to, changed in or removed
+        from an account are always sent.
       </p>
     </div>
   );

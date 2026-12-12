@@ -25,7 +25,7 @@
 //
 // Caps: the global per-kind daily cap (lib/email.ts) and, per recipient ADDRESS, at
 // most RECIPIENT_TOPIC_DAILY_CAP emails of one topic per UTC day
-// (email_recipient_counts, keyed by a SHA-256 of the address), so an owner creating
+// (email_recipient_counts, keyed by an HMAC of the address, addressHash), so an owner creating
 // and deleting member logins on one address, toggling a role, or a script creating
 // API keys cannot mailbomb it; deleting a login does not reset the count. A
 // new-device alert is at most one per device per day.
@@ -34,7 +34,14 @@
 // and logs only a message (never an address, a name or a token).
 import type { Env } from "../env.ts";
 import { hosts } from "../hosts.ts";
-import { activeProvider, sendEmailQuietly, type EmailKind, type EmailMessage, type SendOutcome } from "./email.ts";
+import {
+  activeProvider,
+  isHeaderSafeAddress,
+  sendEmailQuietly,
+  type EmailKind,
+  type EmailMessage,
+  type SendOutcome,
+} from "./email.ts";
 import { emailFlowsEnabled } from "./flags.ts";
 
 // ---- Preferences -----------------------------------------------------------------
@@ -201,7 +208,6 @@ export const RECIPIENT_TOPIC_DAILY_CAP = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** SHA-256 hex of the trimmed, lower-case address: the key of the per-address cap. */
 /**
  * The recipient counter's key: an HMAC of the lowercased address with a server key, so
  * a database copy cannot be checked against a list of addresses (a plain hash could).
@@ -243,6 +249,15 @@ interface Footer {
   reason: string;
   /** A switchable email: its type and the token for the unsubscribe link. */
   unsubscribe?: { type: SwitchableType; token: string };
+}
+
+/**
+ * " at support@naykit.com" when EMAIL_REPLY_TO is a plain address (replies go there too),
+ * else "": "contact Naykit support" must say how.
+ */
+export function supportAt(env: Env): string {
+  const address = env.EMAIL_REPLY_TO?.trim();
+  return isHeaderSafeAddress(address) ? ` at ${address}` : "";
 }
 
 function compose(env: Env, origin: string, to: string, subject: string, body: string[], footer: Footer): EmailMessage {
@@ -375,7 +390,7 @@ export async function notifyPasswordChanged(
         : []),
       "",
       "If this was you, there is nothing to do.",
-      `If it was not you, reset your password right away (Forgot password on the sign-in page: ${origin}) and contact Naykit support.`,
+      `If it was not you, reset your password right away (Forgot password on the sign-in page: ${origin}) and contact Naykit support${supportAt(env)}.`,
     ],
     { reason: "the password of your Naykit login changed" },
   );
@@ -412,7 +427,7 @@ export async function notifyAccountDeleted(
         `Your Naykit account ${who.owner.email} was deleted at ${when}, with all its data: boards, tasks, time,`,
         "clients, settings and the logins of its members and viewers. This cannot be undone.",
         "",
-        "If you did not do this, contact Naykit support right away.",
+        `If you did not do this, contact Naykit support${supportAt(env)} right away.`,
       ],
       { reason: "your Naykit account was deleted (this is the last email about it)" },
     ),
@@ -471,7 +486,7 @@ export async function notifyMemberLoginGone(
             `Your login ${info.email} in the Naykit account of ${owner} was deleted at ${utcTime(Date.now())}, as you asked.`,
             "The hours you tracked stay in that account, under its owner.",
             "",
-            "If you did not do this, contact Naykit support right away.",
+            `If you did not do this, contact Naykit support${supportAt(env)} right away.`,
           ],
           { reason: "your Naykit login was deleted (this is the last email about it)" },
         )
@@ -507,7 +522,7 @@ export async function notifyMemberAdded(env: Env, memberId: string, accountId: s
       "for it, then change it in Settings > Account. Forgot password on the sign-in page works too.",
       "",
       "The owner gave us your email address to create this login. If you did not expect this,",
-      "ask them to remove you, or contact Naykit support.",
+      `ask them to remove you, or contact Naykit support${supportAt(env)}.`,
     ],
     { reason: "the owner of a Naykit account created a login for you" },
   );
@@ -571,8 +586,8 @@ async function securityAlert(
 const IF_NOT_YOU = (origin: string) => [
   "",
   "If this was you, there is nothing to do.",
-  "If it was not you: change your password in Settings > Account (that signs out every device and",
-  `disconnects AI apps), or reset it from the sign-in page: ${origin}`,
+  "If it was not you: change your password in Settings > Account (that signs out every other device",
+  `and disconnects AI apps), or reset it from the sign-in page: ${origin}`,
 ];
 
 /** "Chrome on Windows" (or the part that is known) from a User-Agent. */

@@ -778,7 +778,8 @@ when `SITE_HOST` is set, else the app's `/legal/privacy`). Code:
 Always-sent emails (`service`) and switchable alerts (`security`) have separate daily
 budgets, so a flood of alerts cannot stop a "password changed". Besides the global
 cap per kind, each recipient **address** gets at most 5 emails of one topic a day
-(`email_recipient_counts`, keyed by a SHA-256 of the trimmed, lower-case address):
+(`email_recipient_counts`, keyed by an HMAC of the trimmed, lower-case address with a
+key derived from `JWT_SECRET`, so a database copy cannot be matched against a list of addresses):
 creating and deleting member logins on one address does not reset it. Emails go out
 after the answer (`ctx.waitUntil`) and never fail or slow the request.
 
