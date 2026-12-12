@@ -476,6 +476,11 @@ select {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* Past the deadline the account is read-only: the strip stays and reads as a notice. */
+.verify-banner.locked {
+  color: var(--text);
+  font-weight: 500;
+}
 .auth-consent {
   display: flex;
   gap: 8px;
