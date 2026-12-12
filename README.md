@@ -840,6 +840,12 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
      tracked_seconds = COALESCE((SELECT SUM(te.duration_seconds) FROM time_entries te
                                   WHERE te.task_id = tasks.id AND te.ended_at IS NOT NULL), 0),
      pomodoro_total  = (SELECT COUNT(*) FROM pomodoro_done pd WHERE pd.task_id = tasks.id);
+   -- Per-board task counts (migration 0034) used by the task cap: same reason,
+   -- run after the rows are in (a dump that adds rows under the triggers
+   -- counts them twice). Dumps from lib/backup.ts already end with this.
+   UPDATE boards SET task_count = (SELECT COUNT(*) FROM tasks t
+                                   JOIN columns c ON c.id = t.column_id
+                                   WHERE c.board_id = boards.id);
    ```
 5. **Point `wrangler.jsonc` at the restored database and deploy.**
 6. **Tell the owners** the restore time and ask them to check API keys, members
