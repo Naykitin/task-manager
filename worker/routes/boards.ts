@@ -289,7 +289,7 @@ export async function getBoard(
   env: Env,
   actorId: string,
 ): Promise<Response> {
-  await autoStopExpired(env, actorId);
+  await autoStopExpired(env, actorId, actorId === who.actorId ? who.autoStopHours : undefined);
   const f = visibleBoards(who, "b");
   const board = await env.DB.prepare(
     `SELECT b.id, b.user_id, b.name, b.client_id, b.pomodoro_enabled, b.private, b.budget_kind, b.budget_amount, b.budget_period, b.created_at

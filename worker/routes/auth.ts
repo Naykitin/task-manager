@@ -15,7 +15,7 @@ import {
   type IdentityRow,
 } from "../auth.ts";
 import { HttpError, isUniqueViolation, json, newId, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
-import { currentTermsVersion, pendingTerms, recordAcceptance, requireTermsConsent } from "../lib/terms.ts";
+import { currentTermsVersion, recordAcceptance, requireTermsConsent, termsPendingFor } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
 import { closeActorSockets } from "../lib/live.ts";
@@ -120,7 +120,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
   if (clientLinksEnabled(env)) user.client_links = true;
   if (teamActivityEnabled(env)) user.team_activity = true;
   if (emailFlowsEnabled(env)) user.email_verified = Boolean(row.email_verified_at);
-  const pending = await pendingTerms(env, row.id);
+  const pending = termsPendingFor(env, who);
   if (pending) user.terms_pending = pending;
   if (who.role !== "owner") {
     user.viewer_scope = who.clientScope ?? "selected";

@@ -11,7 +11,7 @@ import { TOOLS, type Tool } from "./tools.ts";
 import { can } from "../permissions.ts";
 import pkg from "../../package.json";
 import { notifyUser } from "../hub.ts";
-import { pendingTerms } from "../lib/terms.ts";
+import { termsPendingFor } from "../lib/terms.ts";
 import { auditCutoff } from "../lib/retention.ts";
 
 // ---------------------------------------------------------------------------
@@ -422,7 +422,7 @@ export async function handleMcp(
   // Like the REST API: until this login accepts the current Terms, nothing that reads
   // or writes account data runs (connecting and listing still work, so the assistant
   // can show why). A notification (no id) gets no reply, as JSON-RPC requires.
-  const termsPending = (await pendingTerms(env, principal.actorId)) !== null;
+  const termsPending = termsPendingFor(env, principal) !== null;
   const DATA_METHODS = new Set(["tools/call", "resources/read", "prompts/get"]);
   const handle = (m: RpcMessage) =>
     termsPending && DATA_METHODS.has(m?.method ?? "")

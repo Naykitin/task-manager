@@ -27,7 +27,7 @@ import { liveKinds } from "./lib/liveKinds.ts";
 import { isCrossSiteWrite, isOneClickUnsubscribe, ONE_CLICK_UNSUBSCRIBE_PATH, withSecurityHeaders } from "./security.ts";
 import { routeByHost } from "./hosts.ts";
 import { accountHub } from "./lib/live.ts";
-import { pendingTerms } from "./lib/terms.ts";
+import { termsPendingFor } from "./lib/terms.ts";
 import { listPeople } from "./lib/assignee.ts";
 import * as links from "./routes/links.ts";
 import * as share from "./routes/share.ts";
@@ -207,7 +207,7 @@ async function route(
   // Until this login accepts the current Terms, only accepting, leaving with
   // its data (export, deletion) and live sync are open. The app shows the
   // Terms screen; this stops the API being used around it.
-  if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && (await pendingTerms(env, who.actorId))) {
+  if (!TERMS_OPEN.has(`${a}/${b ?? ""}`) && termsPendingFor(env, who)) {
     return json({ error: "Accept the Terms of Service to continue", code: "terms_pending" }, { status: 403 });
   }
 

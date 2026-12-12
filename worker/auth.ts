@@ -170,18 +170,26 @@ export interface Identity {
   seesMoney: boolean;
   seesActivity: boolean;
   plan: Plan;
+  /** The login's own "stop a forgotten timer after N hours" setting (0 = off; lib/autostop.ts). */
+  autoStopHours: number;
+  /** Terms versions this login has accepted (lib/terms.ts termsPendingFor). */
+  termsAccepted: readonly string[];
 }
 
 /**
  * Columns every credential lookup selects from `users u` so one query yields
- * the whole Identity. members_see_money lives on the owner's settings row.
+ * the whole Identity. members_see_money lives on the owner's settings row;
+ * auto_stop_hours and the accepted Terms versions belong to the login (u.id), read
+ * here so a request needs no separate query for the Terms gate or auto-stop.
  */
 export const IDENTITY_COLUMNS = `u.account_id, u.role, u.viewer_scope,
   COALESCE((SELECT s.members_see_money FROM user_settings s
              WHERE s.user_id = COALESCE(u.account_id, u.id)), 0) AS members_see_money,
   COALESCE((SELECT s.members_see_activity FROM user_settings s
              WHERE s.user_id = COALESCE(u.account_id, u.id)), 1) AS members_see_activity,
-  ${PLAN_SQL} AS plan`;
+  ${PLAN_SQL} AS plan,
+  COALESCE((SELECT s.auto_stop_hours FROM user_settings s WHERE s.user_id = u.id), 0) AS auto_stop_hours,
+  (SELECT json_group_array(ta.version) FROM terms_acceptances ta WHERE ta.user_id = u.id) AS terms_accepted`;
 
 export interface IdentityRow {
   account_id: string | null;
@@ -190,6 +198,18 @@ export interface IdentityRow {
   members_see_money: number;
   members_see_activity: number;
   plan: string | null;
+  auto_stop_hours: number | null;
+  terms_accepted: string | null;
+}
+
+/** The JSON array from IDENTITY_COLUMNS; anything unreadable counts as nothing accepted (fails closed). */
+function parseAccepted(raw: string | null): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -199,8 +219,9 @@ export interface IdentityRow {
  */
 export function identityFromRow(actorId: string, row: IdentityRow): Identity {
   const plan = parsePlan(row.plan);
+  const own = { autoStopHours: Number(row.auto_stop_hours) || 0, termsAccepted: parseAccepted(row.terms_accepted) };
   if (!row.account_id) {
-    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, seesActivity: true, plan };
+    return { actorId, accountId: actorId, role: "owner", clientScope: null, seesMoney: true, seesActivity: true, plan, ...own };
   }
   const flag = row.members_see_money === 1;
   if (row.role === "member") {
@@ -214,6 +235,7 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
       seesMoney: flag,
       seesActivity: row.members_see_activity === 1,
       plan,
+      ...own,
     };
   }
   return {
@@ -224,6 +246,7 @@ export function identityFromRow(actorId: string, row: IdentityRow): Identity {
     seesMoney: flag,
     seesActivity: false, // viewers never see who tracked what
     plan,
+    ...own,
   };
 }
 

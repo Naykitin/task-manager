@@ -49,7 +49,7 @@ const RATE_SQL = `COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
 
 export async function computeReport(url: URL, who: Identity, env: Env): Promise<ReportResponse> {
   requirePlan(who, "reports");
-  await autoStopExpired(env, who.actorId);
+  await autoStopExpired(env, who.actorId, who.autoStopHours);
   const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
   const vis = visibleBoards(who, "b");
   const clientFilter = url.searchParams.get("client_id");
