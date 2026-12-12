@@ -101,7 +101,7 @@ async function computeTimesheet(
   who: Identity,
   env: Env,
 ): Promise<TimesheetResponse> {
-  await autoStopExpired(env, who.actorId);
+  await autoStopExpired(env, who.actorId, who.autoStopHours);
   const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
 
   // Optional client filter: a client id, or "none" for boards without a client.

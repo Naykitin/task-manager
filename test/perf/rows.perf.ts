@@ -4,67 +4,15 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, it } from "vitest";
 import { api, callTool, createApiKey, ok, register, type Session } from "../helpers.ts";
-
-type Hit = { sql: string; rows: number };
-let hits: Hit[] = [];
-
-/**
- * Patches the D1 statement prototype so every statement the Worker runs reports its
- * rows_read (a Proxy around env.DB breaks the Worker's own D1 instrumentation).
- * first() is answered from all(): same row, and all() carries the meta.
- */
-function instrument(): void {
-  const proto = Object.getPrototypeOf(env.DB.prepare("SELECT 1")) as Record<string, unknown>;
-  const sqlOf = new WeakMap<object, string>();
-  const dbProto = Object.getPrototypeOf(env.DB) as Record<string, unknown>;
-  const prepare = dbProto.prepare as (this: D1Database, sql: string) => D1PreparedStatement;
-  dbProto.prepare = function (this: D1Database, sql: string) {
-    const st = prepare.call(this, sql);
-    sqlOf.set(st, sql);
-    return st;
-  };
-  const bind = proto.bind as (this: D1PreparedStatement, ...a: unknown[]) => D1PreparedStatement;
-  proto.bind = function (this: D1PreparedStatement, ...a: unknown[]) {
-    const st = bind.apply(this, a);
-    sqlOf.set(st, sqlOf.get(this) ?? "?");
-    return st;
-  };
-  const all = proto.all as (this: D1PreparedStatement) => Promise<D1Result>;
-  const run = proto.run as (this: D1PreparedStatement) => Promise<D1Result>;
-  const rec = (st: object, meta: { rows_read?: number } | undefined) => hits.push({ sql: sqlOf.get(st) ?? String((st as { statement?: string }).statement ?? "?"), rows: meta?.rows_read ?? 0 });
-  proto.all = async function (this: D1PreparedStatement) {
-    const r = await all.call(this);
-    rec(this, r.meta);
-    return r;
-  };
-  proto.run = async function (this: D1PreparedStatement) {
-    const r = await run.call(this);
-    rec(this, r.meta);
-    return r;
-  };
-  proto.first = async function (this: D1PreparedStatement, col?: string) {
-    const r = await all.call(this);
-    rec(this, r.meta);
-    const row = (r.results[0] ?? null) as Record<string, unknown> | null;
-    return col ? (row ? row[col] ?? null : null) : row;
-  };
-  const batch = dbProto.batch as (this: D1Database, s: D1PreparedStatement[]) => Promise<D1Result[]>;
-  dbProto.batch = async function (this: D1Database, stmts: D1PreparedStatement[]) {
-    const res = await batch.call(this, stmts);
-    res.forEach((r, i) => rec(stmts[i], r.meta));
-    return res;
-  };
-}
+import { installMeter, meter } from "../d1-meter.ts";
 
 async function measure(label: string, fn: () => Promise<unknown>): Promise<void> {
-  hits = [];
   const t0 = performance.now();
-  await fn();
+  const { hits, rows } = await meter(fn);
   const ms = performance.now() - t0;
-  const total = hits.reduce((n, h) => n + h.rows, 0);
   const top = [...hits].sort((a, b) => b.rows - a.rows).slice(0, 3);
   console.log(
-    `\n${label}: ${total.toLocaleString("en")} rows read, ${hits.length} statements, ${ms.toFixed(0)} ms\n` +
+    `\n${label}: ${rows.toLocaleString("en")} rows read, ${hits.length} statements, ${ms.toFixed(0)} ms\n` +
       top.map((h) => `   ${String(h.rows).padStart(7)}  ${h.sql.replace(/\s+/g, " ").slice(0, 110)}`).join("\n"),
   );
 }
@@ -114,7 +62,7 @@ beforeAll(async () => {
   }
   for (let i = 0; i < stmts.length; i += 500) await env.DB.batch(stmts.slice(i, i + 500));
   taskId = taskIds[5];
-  instrument();
+  installMeter();
 });
 
 describe("rows read", () => {
@@ -134,6 +82,8 @@ describe("rows read", () => {
     await measure("GET /api/reports (month)", () => api(`/api/reports?start=${month}-01&end=${month}-${last}`, { as: owner }));
     await measure("GET /api/reports (year)", () => api(`/api/reports?start=${y}-01-01&end=${y}-12-31`, { as: owner }));
     await measure("MCP list_boards", () => callTool(key, "list_boards", {}));
+    await measure("MCP list_boards include_counts", () => callTool(key, "list_boards", { include_counts: true }));
+    await measure("GET /api/timer/active", () => api("/api/timer/active", { as: owner }));
     await measure("MCP get_board summary", () => callTool(key, "get_board", { board_id: boardId, detail: "summary" }));
     await measure("MCP create_task", () => callTool(key, "create_task", { title: "via mcp", board_id: boardId }));
   });

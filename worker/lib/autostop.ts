@@ -24,9 +24,13 @@ export function cappedEnd(startedAt: string, endedAt: string, hours: number): st
   return new Date(Math.min(new Date(endedAt).getTime(), limit)).toISOString();
 }
 
-/** Ends the user's running timer if it has exceeded their limit. */
-export async function autoStopExpired(env: Env, userId: string): Promise<void> {
-  const hours = await getAutoStopHours(env, userId);
+/**
+ * Ends the user's running timer if it has exceeded their limit. `knownHours` is the
+ * limit when the caller already has it (Identity.autoStopHours of the signed-in login,
+ * read with the session), which saves a query; otherwise it is read here.
+ */
+export async function autoStopExpired(env: Env, userId: string, knownHours?: number): Promise<void> {
+  const hours = knownHours ?? (await getAutoStopHours(env, userId));
   if (hours <= 0) return;
   const running = await env.DB.prepare(
     "SELECT id, started_at FROM time_entries WHERE user_id = ? AND ended_at IS NULL LIMIT 1",
