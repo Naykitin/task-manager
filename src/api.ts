@@ -150,6 +150,8 @@ export interface EmailPrefs {
   timer_running: boolean;
   /** 1-12 */
   timer_hours: number;
+  /** The welcome and one follow-up with tips (owners only receive them). */
+  onboarding_tips: boolean;
 }
 
 export interface SignOutResult {

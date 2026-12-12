@@ -38,6 +38,7 @@ import { HttpError, json, NEW_PASSWORD_RULES, readJson, requireString } from "..
 import { closeLoginSockets, cutAccessStatements } from "./account.ts";
 import { appOrigin, inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
 import { EMAIL_RE } from "./auth.ts";
+import { sendWelcomeIfDue } from "../lib/onboarding.ts";
 
 /** A link's purpose; also the kind of email (and daily budget) that carries it. */
 export type EmailPurpose = Extract<EmailKind, "reset" | "verify">;
@@ -255,12 +256,19 @@ export async function confirmPasswordReset(req: Request, env: Env, ctx?: Executi
   ]);
   await closeLoginSockets(env, userId);
   const googleRemoved = (results[5].meta.changes ?? 0) > 0;
-  await inBackground(ctx, () => notifyPasswordChanged(env, userId, "reset", req, googleRemoved));
+  await inBackground(ctx, async () => {
+    await notifyPasswordChanged(env, userId, "reset", req, googleRemoved);
+    // A reset proves the mailbox: an owner confirmed by it now gets the welcome.
+    await sendWelcomeIfDue(env, userId, req);
+  });
   return json({ ok: true });
 }
 
-/** POST /api/auth/verify-email - { token }: marks the login's email as verified. */
-export async function verifyEmail(req: Request, env: Env): Promise<Response> {
+/**
+ * POST /api/auth/verify-email - { token }: marks the login's email as verified (and, for an
+ * owner, sends the welcome after the answer: lib/onboarding.ts).
+ */
+export async function verifyEmail(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const body = await readJson<{ token?: unknown }>(req);
   const token = requireToken(body.token);
   const userId = await consumeToken(env, token, "verify");
@@ -272,6 +280,7 @@ export async function verifyEmail(req: Request, env: Env): Promise<Response> {
     ),
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ? AND purpose = 'verify'").bind(userId),
   ]);
+  await inBackground(ctx, () => sendWelcomeIfDue(env, userId, req));
   return json({ ok: true });
 }
 

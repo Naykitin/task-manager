@@ -33,7 +33,10 @@ CREATE TABLE IF NOT EXISTS users (
   avatar        TEXT CHECK (avatar IS NULL OR length(avatar) <= 20),  -- key from shared/avatars.ts
   avatar_tone   TEXT CHECK (avatar_tone IS NULL OR avatar_tone IN ('a', 'b', 'c', 'd', 'e', 'f')),
   -- When the login proved it reads its mailbox; NULL = not yet (migrations/0030_email_tokens.sql).
-  email_verified_at TEXT
+  email_verified_at TEXT,
+  -- Getting-started emails, each sent once (migrations/0036_onboarding_emails.sql).
+  welcome_email_at         TEXT,
+  getting_started_email_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -421,11 +424,11 @@ CREATE TABLE IF NOT EXISTS email_tokens (
 CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpose);
 
 -- Global daily cap on outgoing email (migrations/0031_email_send_counts.sql, kinds
--- extended in 0032, 'contact' in 0033). One row per UTC day and kind of email, no personal data: not
+-- extended in 0032, 'contact' in 0033, 'onboarding' in 0036). One row per UTC day and kind of email, no personal data: not
 -- account data (not deleted or exported with one).
 CREATE TABLE IF NOT EXISTS email_send_counts (
   day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
-  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact')),
+  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact', 'onboarding')),
   count        INTEGER NOT NULL,
   cap_reported INTEGER NOT NULL DEFAULT 0 CHECK (cap_reported IN (0, 1)),
   PRIMARY KEY (day, kind)
@@ -440,7 +443,9 @@ CREATE TABLE IF NOT EXISTS email_prefs (
   timer_running   INTEGER NOT NULL DEFAULT 1 CHECK (timer_running IN (0, 1)),
   timer_hours     INTEGER NOT NULL DEFAULT 4 CHECK (timer_hours BETWEEN 1 AND 12),
   unsub_version   INTEGER NOT NULL DEFAULT 0,
-  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- Getting-started emails (migrations/0036_onboarding_emails.sql).
+  onboarding_tips INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_tips IN (0, 1))
 );
 -- Devices a login signed in from: SHA-256 of "browser family + OS" (no IP, no raw UA).
 CREATE TABLE IF NOT EXISTS login_devices (

@@ -40,7 +40,10 @@ async function rows(env: Env, sql: string, ...binds: unknown[]): Promise<Record<
 const SETTINGS_COLUMNS = `user_id, voice_enabled, auto_stop_hours, anthropic_key_last4, updated_at,
   pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money, members_see_activity`;
 const API_KEY_COLUMNS = "id, user_id, name, key_prefix, scopes, created_at, last_used_at, revoked_at";
-const EMAIL_PREFS_COLUMNS = "security_alerts, timer_running, timer_hours, updated_at";
+const EMAIL_PREFS_COLUMNS = "security_alerts, timer_running, timer_hours, onboarding_tips, updated_at";
+/** welcome_email_at / getting_started_email_at: when those emails went out (lib/onboarding.ts). */
+const USER_COLUMNS = `id, email, created_at, account_id, role, viewer_scope, onboarded_at, email_verified_at, display_name, avatar,
+  avatar_tone, welcome_email_at, getting_started_email_at`;
 /** device_hash: SHA-256 of "browser family + OS" (lib/notifications.ts deviceHash). */
 const LOGIN_DEVICE_COLUMNS = "device_hash, first_seen_at, last_seen_at";
 /** "Continue with Google" links (routes/google.ts): subject is Google's id for the person. */
@@ -52,7 +55,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
   return {
     users: await rows(
       env,
-      `SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, email_verified_at, display_name, avatar, avatar_tone FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
+      `SELECT ${USER_COLUMNS} FROM users WHERE id IN (${ACCOUNT_USERS}) ORDER BY created_at`,
       a,
     ),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`, a),
@@ -163,7 +166,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
   const me = who.actorId;
   const vis = visibleBoards(who, "b");
   return redactMoney(who, {
-    users: await rows(env, "SELECT id, email, created_at, account_id, role, viewer_scope, onboarded_at, email_verified_at, display_name, avatar, avatar_tone FROM users WHERE id = ?1", me),
+    users: await rows(env, `SELECT ${USER_COLUMNS} FROM users WHERE id = ?1`, me),
     settings: await rows(env, `SELECT ${SETTINGS_COLUMNS} FROM user_settings WHERE user_id = ?1`, me),
     terms_acceptances: await rows(
       env,

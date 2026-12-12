@@ -778,7 +778,8 @@ when `SITE_HOST` is set, else the app's `/legal/privacy`). Code:
 Always-sent emails (`service`) and switchable alerts (`security`) have separate daily
 budgets, so a flood of alerts cannot stop a "password changed". Besides the global
 cap per kind, each recipient **address** gets at most 5 emails of one topic a day
-(`email_recipient_counts`, keyed by a SHA-256 of the trimmed, lower-case address):
+(`email_recipient_counts`, keyed by an HMAC of the trimmed, lower-case address with a
+key derived from `JWT_SECRET`, so a database copy cannot be matched against a list of addresses):
 creating and deleting member logins on one address does not reset it. Emails go out
 after the answer (`ctx.waitUntil`) and never fail or slow the request.
 
@@ -793,7 +794,7 @@ spaces and `. - '` (at most 40 characters; a dot before a letter or digit become
 space, so a name cannot look like a domain), always next to the owner's email:
 `Ann Smith (ann@example.com)`, or just the email.
 
-- `GET /api/account/email-prefs` → `{ prefs: { security_alerts, timer_running, timer_hours } }`
+- `GET /api/account/email-prefs` → `{ prefs: { security_alerts, timer_running, timer_hours, onboarding_tips } }`
   and `PATCH` with any of those (booleans; `timer_hours` a whole number 1–12; unknown
   keys are a 400). The signed-in login's own (owner, member or viewer); no row means
   the defaults. REST only: like the password and devices, these are per-login
@@ -835,6 +836,33 @@ space, so a name cannot look like a domain), always next to the owner's email:
   are in the login's own export (the owner's in the account export). The per-address
   counters hold no login id, are pruned after two days and are neither deleted with
   an account nor exported (like `email_send_counts`): a deletion must not reset them.
+
+### Getting-started emails (package 2, `EMAIL_FLOWS=1` and `ONBOARDING_EMAILS=1`)
+
+Two emails that explain the free product the person already has (no plan, price or
+offer), plain text with the same text as simple HTML (no images, no remote content,
+no tracking). Their own flag because they sit between service and commercial email
+(LSSI-CE art. 21; legal register item 29): staging sets it, production leaves it unset
+until a lawyer has looked at them. Code: `worker/lib/onboarding.ts`.
+
+| Email | When | To | Switchable | Default | Kind (daily cap) |
+|---|---|---|---|---|---|
+| Welcome to Naykit | right after the address is confirmed (verify link, password reset, Google sign-up or Google connected); the hourly cron is a backstop. Only within 2 days of the confirmation and for logins under 30 days old | account owners | `onboarding_tips` | on | `onboarding` |
+| Getting started with Naykit | hourly cron, 3 to 10 days after the welcome, only while the owner has not done the basics (a task of their own, time tracked, an AI assistant connected); lists only the missing steps | account owners | `onboarding_tips` | on | `onboarding` |
+
+- **Owners only** (`users.account_id IS NULL`, the people who signed up themselves).
+  Members and viewers never: the owner created their login with an address the owner
+  typed, and they already get "You were added to a Naykit account".
+- **Once each**: `users.welcome_email_at` / `getting_started_email_at` are claimed with
+  a conditional `UPDATE` before the send. A send the daily cap refused (or the
+  per-address cap skipped) gives the claim back for a later run; a provider failure
+  keeps it. The follow-up needs a welcome, so logins from before migration 0036 never
+  get one.
+- Both carry the one-click opt-out (`/unsubscribe#tips.…`, List-Unsubscribe headers)
+  for `onboarding_tips`; Settings → Notifications shows the switch to owners.
+- Data: migration `0036_onboarding_emails.sql` (the two `users` columns, in the
+  login's export; `email_prefs.onboarding_tips`; the kind `onboarding` in
+  `email_send_counts`).
 
 ## Error reporting (optional)
 

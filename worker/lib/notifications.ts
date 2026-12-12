@@ -14,6 +14,7 @@
 //                      kind "security"; default on
 //   timer_running      the timer still runs after the login's threshold (1-12 h,
 //                      default 4); hourly cron; kind "notify"; default on
+//   onboarding_tips    the getting-started emails of lib/onboarding.ts (package 2)
 // Switchable emails go only to logins whose address is confirmed (email_verified_at):
 // an address someone else typed (a squatted sign-up, or a member login the owner
 // created: "address given by the owner") gets the always-sent emails about that
@@ -25,7 +26,7 @@
 //
 // Caps: the global per-kind daily cap (lib/email.ts) and, per recipient ADDRESS, at
 // most RECIPIENT_TOPIC_DAILY_CAP emails of one topic per UTC day
-// (email_recipient_counts, keyed by a SHA-256 of the address), so an owner creating
+// (email_recipient_counts, keyed by an HMAC of the address, addressHash), so an owner creating
 // and deleting member logins on one address, toggling a role, or a script creating
 // API keys cannot mailbomb it; deleting a login does not reset the count. A
 // new-device alert is at most one per device per day.
@@ -34,22 +35,31 @@
 // and logs only a message (never an address, a name or a token).
 import type { Env } from "../env.ts";
 import { hosts } from "../hosts.ts";
-import { activeProvider, sendEmailQuietly, type EmailKind, type EmailMessage, type SendOutcome } from "./email.ts";
+import {
+  activeProvider,
+  isHeaderSafeAddress,
+  sendEmailQuietly,
+  type EmailKind,
+  type EmailMessage,
+  type SendOutcome,
+} from "./email.ts";
 import { emailFlowsEnabled } from "./flags.ts";
 
 // ---- Preferences -----------------------------------------------------------------
 
-export type SwitchableType = "security_alerts" | "timer_running";
-export const SWITCHABLE_TYPES: SwitchableType[] = ["security_alerts", "timer_running"];
+export type SwitchableType = "security_alerts" | "timer_running" | "onboarding_tips";
+export const SWITCHABLE_TYPES: SwitchableType[] = ["security_alerts", "timer_running", "onboarding_tips"];
 
 export interface EmailPrefs {
   security_alerts: boolean;
   timer_running: boolean;
   /** Hours a timer runs before the timer_running email, 1-12. */
   timer_hours: number;
+  /** The getting-started emails (lib/onboarding.ts): the welcome and one follow-up. */
+  onboarding_tips: boolean;
 }
 
-export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4 };
+export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: true };
 export const TIMER_HOURS_MIN = 1;
 export const TIMER_HOURS_MAX = 12;
 
@@ -57,24 +67,41 @@ export const TIMER_HOURS_MAX = 12;
 const TYPE_LABEL: Record<SwitchableType, string> = {
   security_alerts: "security alerts (new sign-ins, new AI apps, new API keys)",
   timer_running: "timer reminders (a timer still running)",
+  onboarding_tips: "getting-started emails (a welcome and one email with tips)",
 };
 
 /** The login's email preferences (the defaults when it never changed them). */
 export async function getEmailPrefs(env: Env, userId: string): Promise<EmailPrefs> {
-  const row = await env.DB.prepare("SELECT security_alerts, timer_running, timer_hours FROM email_prefs WHERE user_id = ?")
+  const row = await env.DB.prepare(
+    "SELECT security_alerts, timer_running, timer_hours, onboarding_tips FROM email_prefs WHERE user_id = ?",
+  )
     .bind(userId)
-    .first<{ security_alerts: number; timer_running: number; timer_hours: number }>();
+    .first<{ security_alerts: number; timer_running: number; timer_hours: number; onboarding_tips: number }>();
   if (!row) return { ...DEFAULT_PREFS };
-  return { security_alerts: row.security_alerts === 1, timer_running: row.timer_running === 1, timer_hours: row.timer_hours };
+  return {
+    security_alerts: row.security_alerts === 1,
+    timer_running: row.timer_running === 1,
+    timer_hours: row.timer_hours,
+    onboarding_tips: row.onboarding_tips === 1,
+  };
 }
 
 /** Writes the whole set (one upsert). */
 export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO email_prefs (user_id, security_alerts, timer_running, timer_hours, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
-     ON CONFLICT(user_id) DO UPDATE SET security_alerts = ?2, timer_running = ?3, timer_hours = ?4, updated_at = ?5`,
+    `INSERT INTO email_prefs (user_id, security_alerts, timer_running, timer_hours, onboarding_tips, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+     ON CONFLICT(user_id) DO UPDATE SET security_alerts = ?2, timer_running = ?3, timer_hours = ?4, onboarding_tips = ?5,
+       updated_at = ?6`,
   )
-    .bind(userId, prefs.security_alerts ? 1 : 0, prefs.timer_running ? 1 : 0, prefs.timer_hours, new Date().toISOString())
+    .bind(
+      userId,
+      prefs.security_alerts ? 1 : 0,
+      prefs.timer_running ? 1 : 0,
+      prefs.timer_hours,
+      prefs.onboarding_tips ? 1 : 0,
+      new Date().toISOString(),
+    )
     .run();
 }
 
@@ -92,9 +119,9 @@ export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs
 //   (INSERT a row with unsub_version = 1 when it has none)
 // Rotating JWT_SECRET ends every link (the Settings switch still works).
 
-const TYPE_CODE: Record<SwitchableType, string> = { security_alerts: "sec", timer_running: "timer" };
-const CODE_TYPE: Record<string, SwitchableType> = { sec: "security_alerts", timer: "timer_running" };
-export const UNSUBSCRIBE_TOKEN_RE = /^(sec|timer)\.([A-Za-z0-9-]{1,64})\.([A-Za-z0-9_-]{43})$/;
+const TYPE_CODE: Record<SwitchableType, string> = { security_alerts: "sec", timer_running: "timer", onboarding_tips: "tips" };
+const CODE_TYPE: Record<string, SwitchableType> = { sec: "security_alerts", timer: "timer_running", tips: "onboarding_tips" };
+export const UNSUBSCRIBE_TOKEN_RE = /^(sec|timer|tips)\.([A-Za-z0-9-]{1,64})\.([A-Za-z0-9_-]{43})$/;
 
 function b64url(bytes: Uint8Array): string {
   let bin = "";
@@ -155,10 +182,16 @@ export async function readUnsubscribeToken(env: Env, token: string): Promise<{ u
   return ok ? { userId, type } : null;
 }
 
+const PREF_COLUMN: Record<SwitchableType, string> = {
+  security_alerts: "security_alerts",
+  timer_running: "timer_running",
+  onboarding_tips: "onboarding_tips",
+};
+
 /** Switches one type off for one login (nothing when the login no longer exists). */
 export async function unsubscribe(env: Env, userId: string, type: SwitchableType): Promise<void> {
   // The column comes from this fixed map, never from the request.
-  const column = type === "security_alerts" ? "security_alerts" : "timer_running";
+  const column = PREF_COLUMN[type];
   await env.DB.prepare(
     `INSERT INTO email_prefs (user_id, ${column}, updated_at) SELECT ?1, 0, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
      ON CONFLICT(user_id) DO UPDATE SET ${column} = 0, updated_at = ?2`,
@@ -201,7 +234,6 @@ export const RECIPIENT_TOPIC_DAILY_CAP = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** SHA-256 hex of the trimmed, lower-case address: the key of the per-address cap. */
 /**
  * The recipient counter's key: an HMAC of the lowercased address with a server key, so
  * a database copy cannot be checked against a list of addresses (a plain hash could).
@@ -245,7 +277,58 @@ interface Footer {
   unsubscribe?: { type: SwitchableType; token: string };
 }
 
-function compose(env: Env, origin: string, to: string, subject: string, body: string[], footer: Footer): EmailMessage {
+/**
+ * " at support@naykit.com" when EMAIL_REPLY_TO is a plain address (replies go there too),
+ * else "": "contact Naykit support" must say how.
+ */
+export function supportAt(env: Env): string {
+  const address = env.EMAIL_REPLY_TO?.trim();
+  return isHeaderSafeAddress(address) ? ` at ${address}` : "";
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/**
+ * The plain text as simple HTML: paragraphs at blank lines, "--" as a rule, http(s) links
+ * clickable. Everything is escaped first; no images, no remote content, no tracking.
+ */
+export function textToHtml(text: string): string {
+  const blocks = text.split(/\n{2,}/).map((block) => {
+    if (block.trim() === "--") return "<hr>";
+    const lines = block.split("\n").map((line) =>
+      escapeHtml(line).replace(/https?:\/\/[^\s<>"']+/g, (url) => {
+        // A sentence's final period is not part of the link.
+        const trail = /[.,)]+$/.exec(url)?.[0] ?? "";
+        const href = url.slice(0, url.length - trail.length);
+        return `<a href="${href}">${href}</a>${trail}`;
+      }),
+    );
+    return `<p>${lines.join("<br>\n")}</p>`;
+  });
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>',
+    '<body style="margin:0;padding:24px 16px;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2328;background:#ffffff">',
+    '<div style="max-width:560px;margin:0 auto">',
+    ...blocks,
+    "</div></body></html>",
+  ].join("\n");
+}
+
+/**
+ * One email: the body, then the footer (why it was sent, the unsubscribe link of a
+ * switchable type, Privacy). `html`: also send the same text as simple HTML.
+ */
+export function compose(
+  env: Env,
+  origin: string,
+  to: string,
+  subject: string,
+  body: string[],
+  footer: Footer,
+  opts: { html?: boolean } = {},
+): EmailMessage {
   const lines = [...body, "", "--", `You get this email because ${footer.reason}.`];
   const headers: EmailMessage["headers"] = [];
   if (footer.unsubscribe) {
@@ -260,14 +343,15 @@ function compose(env: Env, origin: string, to: string, subject: string, body: st
     lines.push("This email is always sent: it is about your access to Naykit.");
   }
   lines.push(`Privacy: ${privacyUrl(env, origin)}`, "Naykit");
-  return { to, subject, text: lines.join("\n"), ...(headers.length ? { headers } : {}) };
+  const text = lines.join("\n");
+  return { to, subject, text, ...(opts.html ? { html: textToHtml(text) } : {}), ...(headers.length ? { headers } : {}) };
 }
 
 /**
  * Sends one service email: only while EMAIL_FLOWS is on, and within the recipient
  * address's per-topic cap. Never throws.
  */
-async function deliver(
+export async function deliver(
   env: Env,
   kind: EmailKind,
   msg: EmailMessage,
@@ -375,7 +459,7 @@ export async function notifyPasswordChanged(
         : []),
       "",
       "If this was you, there is nothing to do.",
-      `If it was not you, reset your password right away (Forgot password on the sign-in page: ${origin}) and contact Naykit support.`,
+      `If it was not you, reset your password right away (Forgot password on the sign-in page: ${origin}) and contact Naykit support${supportAt(env)}.`,
     ],
     { reason: "the password of your Naykit login changed" },
   );
@@ -412,7 +496,7 @@ export async function notifyAccountDeleted(
         `Your Naykit account ${who.owner.email} was deleted at ${when}, with all its data: boards, tasks, time,`,
         "clients, settings and the logins of its members and viewers. This cannot be undone.",
         "",
-        "If you did not do this, contact Naykit support right away.",
+        `If you did not do this, contact Naykit support${supportAt(env)} right away.`,
       ],
       { reason: "your Naykit account was deleted (this is the last email about it)" },
     ),
@@ -471,7 +555,7 @@ export async function notifyMemberLoginGone(
             `Your login ${info.email} in the Naykit account of ${owner} was deleted at ${utcTime(Date.now())}, as you asked.`,
             "The hours you tracked stay in that account, under its owner.",
             "",
-            "If you did not do this, contact Naykit support right away.",
+            `If you did not do this, contact Naykit support${supportAt(env)} right away.`,
           ],
           { reason: "your Naykit login was deleted (this is the last email about it)" },
         )
@@ -507,7 +591,7 @@ export async function notifyMemberAdded(env: Env, memberId: string, accountId: s
       "for it, then change it in Settings > Account. Forgot password on the sign-in page works too.",
       "",
       "The owner gave us your email address to create this login. If you did not expect this,",
-      "ask them to remove you, or contact Naykit support.",
+      `ask them to remove you, or contact Naykit support${supportAt(env)}.`,
     ],
     { reason: "the owner of a Naykit account created a login for you" },
   );
@@ -571,8 +655,8 @@ async function securityAlert(
 const IF_NOT_YOU = (origin: string) => [
   "",
   "If this was you, there is nothing to do.",
-  "If it was not you: change your password in Settings > Account (that signs out every device and",
-  `disconnects AI apps), or reset it from the sign-in page: ${origin}`,
+  "If it was not you: change your password in Settings > Account (that signs out every other device",
+  `and disconnects AI apps), or reset it from the sign-in page: ${origin}`,
 ];
 
 /** "Chrome on Windows" (or the part that is known) from a User-Agent. */

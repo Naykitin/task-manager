@@ -52,8 +52,9 @@
   //   { "binding": "BACKUPS", "bucket_name": "task-manager-backups", "jurisdiction": "eu" }
   // ],
   // Cron triggers, dispatched by their schedule string in worker/scheduled.ts:
-  //   "7 * * * *"   hourly service emails (timer still running); does nothing while
-  //                 EMAIL_FLOWS is off, as in production today
+  //   "7 * * * *"   hourly service emails (timer still running; getting-started emails
+  //                 when ONBOARDING_EMAILS is on too); does nothing while EMAIL_FLOWS is
+  //                 off, as in production today
   //   "17 3 * * *"  the daily backup above: add it to the list when the bucket exists:
   //                 "triggers": { "crons": ["7 * * * *", "17 3 * * *"] },
   "triggers": { "crons": ["7 * * * *"] },
@@ -129,6 +130,10 @@
         "EMAIL_PROJECT_ID": "cac085d8-49b2-4ca9-8cbd-2f77005df66b",
         "EMAIL_FROM": "Naykit <no-reply@naykit.com>",
         "EMAIL_REPLY_TO": "support@naykit.com",
+        // Getting-started emails (worker/lib/onboarding.ts): a welcome after the address is
+        // confirmed and one follow-up with tips. Staging only until legal register item 29
+        // is cleared; production leaves it unset.
+        "ONBOARDING_EMAILS": "1",
         // robots.txt disallows everything on every staging host (worker/hosts.ts).
         "NOINDEX": "1",
         // Host split as production will have it (worker/hosts.ts): the app, and the

@@ -63,6 +63,7 @@ import { googleEnabled } from "../lib/flags.ts";
 import { hosts } from "../hosts.ts";
 import { allow, allowEmailAttempt, clientIp, tooManyRequests } from "../ratelimit.ts";
 import { derivedKey, inBackground, notifyGoogleLinked, recordSignIn } from "../lib/notifications.ts";
+import { sendWelcomeIfDue } from "../lib/onboarding.ts";
 import { HttpError, isUniqueViolation, json, newId, readJson } from "../util.ts";
 import { closeLoginSockets, cutAccessStatements, NO_PASSWORD_YET } from "./account.ts";
 import { defaultBoardStatements, EMAIL_RE } from "./auth.ts";
@@ -355,7 +356,11 @@ export async function googleCallback(req: Request, env: Env, url: URL, ctx?: Exe
     if (!who || who.actorId !== state.u) return fail("signin_required");
     const linked = await linkToLogin(env, who, claims);
     if (linked !== "ok") return fail(linked);
-    await inBackground(ctx, () => notifyGoogleLinked(env, who.actorId, req, "connected"));
+    await inBackground(ctx, async () => {
+      await notifyGoogleLinked(env, who.actorId, req, "connected");
+      // Connecting Google may have confirmed the address (googleOwnsAddress).
+      await sendWelcomeIfDue(env, who.actorId, req);
+    });
     return redirect(back(origin, state, { linked: true }), [clearStateCookie()]);
   }
 
@@ -366,6 +371,9 @@ export async function googleCallback(req: Request, env: Env, url: URL, ctx?: Exe
   await inBackground(ctx, async () => {
     if (found.linked) await notifyGoogleLinked(env, found.userId, req, found.linked);
     await recordSignIn(env, found.userId, ua, req);
+    // A Google sign-up (already confirmed) or a login Google just confirmed; a no-op for
+    // anyone welcomed before, a member, or a login confirmed long ago.
+    await sendWelcomeIfDue(env, found.userId, req);
   });
   return redirect(back(origin, state, {}), [clearStateCookie(), sessionCookie(sessionToken)]);
 }
