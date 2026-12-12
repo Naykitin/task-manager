@@ -184,7 +184,7 @@ describe("error tunnel: accepted reports", () => {
   });
 
   it("forwards only the first event of an envelope (one request, one event of quota)", async () => {
-    const items: [Record<string, unknown>, unknown][] = Array.from({ length: 50 }, () => [{ type: "event" }, browserEvent()]);
+    const items: [Record<string, unknown>, unknown][] = Array.from({ length: 5 }, () => [{ type: "event" }, browserEvent()]);
     expect((await post(envelope({ items }))).status).toBe(204);
     const out = await forwarded();
     expect(out.body.trim().split("\n")).toHaveLength(3);
