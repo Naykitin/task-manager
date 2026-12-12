@@ -65,6 +65,9 @@
     // JWT_SECRET (and the other secrets) are set as SECRETS for production
     // (wrangler secret put JWT_SECRET). For local dev they live in .dev.vars.
     // SENTRY_DSN is a secret too; without it error reporting is off.
+    // GOOGLE_CLIENT_ID (here, public) + the GOOGLE_CLIENT_SECRET secret turn on
+    // "Continue with Google" (worker/routes/google.ts); either unset: it is off. Setup:
+    // README "Continue with Google".
     // APP_HOST / SITE_HOST (worker/hosts.ts): the app's own domain and the public
     // site's. Unset: every host serves the app, as on workers.dev today. SITE_HOST
     // publishes the landing and the legal texts: only after the legal register
@@ -133,6 +136,8 @@
         "APP_HOST": "app-staging.naykit.com",
         "SITE_HOST": "staging.naykit.com",
         "TURNSTILE_SITE_KEY": "0x4AAAAAAGdPBm5extnajqFl"
+        // "GOOGLE_CLIENT_ID": "<id>.apps.googleusercontent.com" (with the GOOGLE_CLIENT_SECRET
+        // secret, `wrangler secret put GOOGLE_CLIENT_SECRET --env staging`): Continue with Google.
       }
     }
   }

@@ -231,6 +231,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
+-- External sign-in ("Continue with Google", migrations/0035_user_identities.sql):
+-- provider + subject open one login; one identity per provider per login.
+CREATE TABLE IF NOT EXISTS user_identities (
+  provider   TEXT NOT NULL CHECK (provider IN ('google')),
+  subject    TEXT NOT NULL,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email      TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (provider, subject)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_identities_user ON user_identities(user_id, provider);
+
 CREATE TABLE IF NOT EXISTS mcp_audit_log (
   id         TEXT PRIMARY KEY,
   user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

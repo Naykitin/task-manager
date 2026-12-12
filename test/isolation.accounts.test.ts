@@ -247,3 +247,28 @@ describe("lists and searches never include another account's data", () => {
     if (r.status === 200) expect(r.body.tasks).toEqual([]);
   });
 });
+
+describe("sign-in methods (Continue with Google) stay within the login", () => {
+  const googleOf = (userId: string) =>
+    env.DB.prepare("SELECT subject, email FROM user_identities WHERE user_id = ? AND provider = 'google'").bind(userId).first();
+
+  it("B neither sees nor disconnects A's Google sign-in", async () => {
+    await env.DB.prepare("INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
+      .bind(`sub-${A.marker}`, A.owner.id, `g-${A.marker}@gmail.test`)
+      .run();
+    const aBefore = await googleOf(A.owner.id);
+
+    const list = await api("/api/account/sign-in-methods", { as: B.owner });
+    expect(list.status, list.text).toBe(200);
+    expect(list.body.google).toBeNull();
+    expect(list.text).not.toContain(A.marker);
+
+    const del = await api("/api/account/sign-in-methods/google", { method: "DELETE", as: B.owner });
+    expect(del.status, del.text).toBe(404);
+    expect(del.body.error, "probe did not reach the handler").not.toBe("Not found");
+    expect(del.text).not.toContain(A.marker);
+
+    expect(await googleOf(A.owner.id)).toEqual(aBefore);
+    expect(await snapshot(A.owner.id)).toEqual(before);
+  });
+});

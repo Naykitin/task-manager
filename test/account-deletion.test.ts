@@ -53,6 +53,7 @@ const KNOWN_TABLES = [
   "tasks",
   "terms_acceptances",
   "time_entries",
+  "user_identities",
   "user_settings",
   "users",
   "viewer_clients",
@@ -167,6 +168,13 @@ async function enrich(A: AccountData, member: Session, viewer: Session): Promise
     ]);
   }
 
+  // A Google sign-in for every login (routes/google.ts).
+  for (const who of [A.owner, member, viewer]) {
+    await env.DB.prepare("INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', ?, ?, ?)")
+      .bind(`sub-${who.id}`, who.id, who.email)
+      .run();
+  }
+
   // Personal settings for the member, a money switch for the owner.
   await ok("/api/settings", { method: "PATCH", as: member, body: { auto_stop_hours: 8 } });
   await ok("/api/settings", { method: "PATCH", as: A.owner, body: { members_see_money: true } });
@@ -222,6 +230,7 @@ describe("schema guard", () => {
       "pomodoro_sessions",
       "terms_acceptances",
       "time_entries",
+      "user_identities",
       "user_settings",
       "users",
       "viewer_clients",

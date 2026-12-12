@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
-import { clientLinksEnabled, emailFlowsEnabled, teamActivityEnabled } from "../lib/flags.ts";
+import { clientLinksEnabled, emailFlowsEnabled, googleEnabled, teamActivityEnabled } from "../lib/flags.ts";
 import { linkOrigin, sendVerificationQuietly } from "./email.ts";
 import { isHeaderSafeAddress } from "../lib/email.ts";
 import {
@@ -8,6 +8,7 @@ import {
   clearSessionCookie,
   createSessionToken,
   hashPassword,
+  hasUsablePassword,
   identityFromRow,
   readSessionCookie,
   revokeSessionToken,
@@ -49,7 +50,7 @@ export const GETTING_STARTED = {
  * Statements that seed a fresh account with one default board (To Do / In Progress / Done)
  * and the Getting started task in To Do.
  */
-function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[] {
+export function defaultBoardStatements(env: Env, userId: string): D1PreparedStatement[] {
   const boardId = newId();
   const stmts = [
     env.DB.prepare(
@@ -229,13 +230,15 @@ export async function login(req: Request, env: Env, ctx?: ExecutionContext): Pro
     .bind(email)
     .first<UserRow & { password_hash: string }>();
 
-  // Always run a verify — including for unknown emails, against a dummy
-  // hash — so response time doesn't reveal whether the account exists.
+  // Always run a verify — including for unknown emails and logins without a password
+  // (Google sign-in only), against a dummy hash — so response time doesn't reveal
+  // whether the account exists or how it signs in.
+  const usable = row !== null && hasUsablePassword(row.password_hash);
   const ok = await verifyPassword(
     password,
-    row ? row.password_hash : DUMMY_PASSWORD_HASH,
+    usable ? row.password_hash : DUMMY_PASSWORD_HASH,
   );
-  if (!row || !ok) {
+  if (!row || !usable || !ok) {
     throw new HttpError(401, "Invalid email or password");
   }
 
@@ -278,6 +281,8 @@ export function authConfig(env: Env): Response {
     terms_version: currentTermsVersion(env),
     turnstile_site_key: turnstileSiteKey(env),
     email_flows: emailFlowsEnabled(env),
+    // "Continue with Google" (routes/google.ts): both GOOGLE_* values are set.
+    google_enabled: googleEnabled(env),
     // The public site (landing, legal texts), or null where it is not served yet.
     site_url: hosts(env).site ? `https://${hosts(env).site}` : null,
     // Where people write for help (the address replies to service emails go to).

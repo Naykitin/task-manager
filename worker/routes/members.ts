@@ -347,6 +347,7 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM oauth_codes WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM mcp_audit_log WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(memberId),
+    env.DB.prepare("DELETE FROM user_identities WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM email_tokens WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM email_prefs WHERE user_id = ?").bind(memberId),
     env.DB.prepare("DELETE FROM login_devices WHERE user_id = ?").bind(memberId),

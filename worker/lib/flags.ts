@@ -28,3 +28,11 @@ export function teamActivityEnabled(env: Env): boolean {
 export function emailFlowsEnabled(env: Env): boolean {
   return env.EMAIL_FLOWS === "1";
 }
+
+/**
+ * "Continue with Google" (routes/google.ts): on only when both the OAuth client id (vars)
+ * and its secret (wrangler secret) are set. Off: its routes answer 404 and the button is hidden.
+ */
+export function googleEnabled(env: Env): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim());
+}

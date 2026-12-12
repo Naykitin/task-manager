@@ -108,7 +108,7 @@ function fromB64url(s: string): Uint8Array {
 }
 
 /** An HMAC key of its own for `info`, derived from JWT_SECRET with HKDF-SHA256. */
-async function derivedKey(env: Env, info: string): Promise<CryptoKey> {
+export async function derivedKey(env: Env, info: string): Promise<CryptoKey> {
   if (!env.JWT_SECRET) throw new Error("JWT_SECRET is not set");
   const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET), "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
@@ -649,6 +649,27 @@ export async function recordSignIn(env: Env, userId: string, userAgent: string |
     ],
     req,
     1,
+  );
+}
+
+/**
+ * After a Google account was connected to this login while signed in (routes/google.ts):
+ * from then on it opens the login without the password, so a stolen session must not be
+ * able to add one quietly.
+ */
+export async function notifyGoogleLinked(env: Env, userId: string, req?: Request): Promise<void> {
+  await securityAlert(
+    env,
+    userId,
+    "google-link",
+    "Google sign-in was connected to your Naykit account",
+    (email, origin) => [
+      `A Google account was connected to your Naykit login ${email} at ${utcTime(Date.now())}.`,
+      "It can now be used to sign in without your password.",
+      "You can see and disconnect it in Settings > Account > Sign-in methods.",
+      ...IF_NOT_YOU(origin),
+    ],
+    req,
   );
 }
 

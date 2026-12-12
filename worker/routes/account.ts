@@ -1,6 +1,14 @@
 import { closeActorSockets } from "../lib/live.ts";
 import type { Env } from "../env.ts";
-import { createSessionToken, hashPassword, SESSION_TTL_SECONDS, sessionCookie, verifyPassword, type Identity } from "../auth.ts";
+import {
+  createSessionToken,
+  hashPassword,
+  hasUsablePassword,
+  SESSION_TTL_SECONDS,
+  sessionCookie,
+  verifyPassword,
+  type Identity,
+} from "../auth.ts";
 import { HttpError, json, readBodyText, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { isAvatarKey, isAvatarTone } from "../../shared/avatars.ts";
 import { inBackground, notifyPasswordChanged } from "../lib/notifications.ts";
@@ -72,6 +80,10 @@ async function invalidateOtherSessions(
   );
 }
 
+/** A login that signs in with Google only has no password to check (routes/google.ts). */
+export const NO_PASSWORD_YET =
+  'This login has no password yet. Set one with "Forgot password?" on the sign-in page.';
+
 /** `revoke_api_keys` defaults to true: only an explicit false keeps the keys. */
 const revokeKeysOf = (body: { revoke_api_keys?: unknown }) => body.revoke_api_keys !== false;
 
@@ -84,6 +96,7 @@ export async function changePassword(req: Request, userId: string, env: Env, ctx
   const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
     .bind(userId)
     .first<{ password_hash: string }>();
+  if (row && !hasUsablePassword(row.password_hash)) throw new HttpError(403, NO_PASSWORD_YET);
   if (!row || !(await verifyPassword(current, row.password_hash))) {
     throw new HttpError(403, "Current password is incorrect");
   }

@@ -95,6 +95,13 @@ export interface Env {
    * used together with APP_HOST; set it when the landing and legal texts go public.
    */
   SITE_HOST?: string;
+  /**
+   * "Continue with Google" (routes/google.ts): the OAuth client id from Google Cloud
+   * Console (wrangler.jsonc vars, public). Off unless GOOGLE_CLIENT_SECRET is set too.
+   */
+  GOOGLE_CLIENT_ID?: string;
+  /** The OAuth client secret of GOOGLE_CLIENT_ID (wrangler secret). */
+  GOOGLE_CLIENT_SECRET?: string;
   /** "1" keeps every host of this deployment out of search engines (staging). See hosts.ts. */
   NOINDEX?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */

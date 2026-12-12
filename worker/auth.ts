@@ -53,8 +53,25 @@ export async function hashPassword(password: string): Promise<string> {
   return `pbkdf2$${PBKDF2_ITERATIONS}$${toBase64(salt)}$${toBase64(hash)}`;
 }
 
+/**
+ * A login that has no password (made by "Continue with Google", or whose password was
+ * voided before linking one; routes/google.ts) stores this instead of a hash. It is not
+ * in the pbkdf2 format, so verifyPassword() never accepts it; the person sets a password
+ * through "Forgot password". The random part only keeps every row different.
+ */
+const NO_PASSWORD_PREFIX = "none$";
+
+export function unusablePasswordHash(): string {
+  return `${NO_PASSWORD_PREFIX}${crypto.randomUUID()}`;
+}
+
+/** False for a login without a password (see unusablePasswordHash). */
+export function hasUsablePassword(stored: string | null | undefined): boolean {
+  return typeof stored === "string" && stored.startsWith("pbkdf2$");
+}
+
 /** Constant-time comparison of two byte arrays. */
-function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];

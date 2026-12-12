@@ -4,11 +4,12 @@
 // Exports list columns explicitly (an allowlist): a new secret column must
 // never reach an export just because someone forgot to exclude it.
 import type { Env } from "../env.ts";
-import { clearSessionCookie, type Identity, verifyPassword } from "../auth.ts";
+import { clearSessionCookie, hasUsablePassword, type Identity, verifyPassword } from "../auth.ts";
 import { redactMoney, visibleBoards } from "../permissions.ts";
 import { allow, tooManyRequests } from "../ratelimit.ts";
 import { HttpError, json, nowIso, readJson, requireString } from "../util.ts";
 import { removeMemberLogin } from "./members.ts";
+import { NO_PASSWORD_YET } from "./account.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import {
@@ -39,6 +40,8 @@ const API_KEY_COLUMNS = "id, user_id, name, key_prefix, scopes, created_at, last
 const EMAIL_PREFS_COLUMNS = "security_alerts, timer_running, timer_hours, updated_at";
 /** device_hash: SHA-256 of "browser family + OS" (lib/notifications.ts deviceHash). */
 const LOGIN_DEVICE_COLUMNS = "device_hash, first_seen_at, last_seen_at";
+/** "Continue with Google" links (routes/google.ts): subject is Google's id for the person. */
+const SIGN_IN_COLUMNS = "provider, subject, email, created_at";
 
 /** Everything the account holds. Owner only. */
 async function exportWholeAccount(env: Env, accountId: string) {
@@ -147,6 +150,8 @@ async function exportWholeAccount(env: Env, accountId: string) {
     // each member's in their own export.
     email_prefs: await rows(env, `SELECT ${EMAIL_PREFS_COLUMNS} FROM email_prefs WHERE user_id = ?1`, a),
     login_devices: await rows(env, `SELECT ${LOGIN_DEVICE_COLUMNS} FROM login_devices WHERE user_id = ?1 ORDER BY first_seen_at`, a),
+    // Sign-in methods are per login too (members' in their own export).
+    sign_in_methods: await rows(env, `SELECT ${SIGN_IN_COLUMNS} FROM user_identities WHERE user_id = ?1 ORDER BY created_at`, a),
   };
 }
 
@@ -199,6 +204,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
     sessions: await rows(env, "SELECT created_at, last_seen_at, user_agent, revoked_at FROM sessions WHERE user_id = ?1 ORDER BY created_at", me),
     email_prefs: await rows(env, `SELECT ${EMAIL_PREFS_COLUMNS} FROM email_prefs WHERE user_id = ?1`, me),
     login_devices: await rows(env, `SELECT ${LOGIN_DEVICE_COLUMNS} FROM login_devices WHERE user_id = ?1 ORDER BY first_seen_at`, me),
+    sign_in_methods: await rows(env, `SELECT ${SIGN_IN_COLUMNS} FROM user_identities WHERE user_id = ?1 ORDER BY created_at`, me),
   });
 }
 
@@ -269,6 +275,8 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM oauth_codes WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM mcp_audit_log WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM sessions WHERE user_id IN (${ACCOUNT_USERS})`),
+    // "Continue with Google" links (routes/google.ts).
+    s(`DELETE FROM user_identities WHERE user_id IN (${ACCOUNT_USERS})`),
     // Reset and verification links: credentials, never exported.
     s(`DELETE FROM email_tokens WHERE user_id IN (${ACCOUNT_USERS})`),
     // Email switches and known sign-in devices. (email_recipient_counts is keyed by an
@@ -303,6 +311,7 @@ export async function deleteAccount(req: Request, who: Identity, env: Env, ctx?:
   const row = await env.DB.prepare("SELECT password_hash FROM users WHERE id = ?")
     .bind(who.actorId)
     .first<{ password_hash: string }>();
+  if (row && !hasUsablePassword(row.password_hash)) throw new HttpError(403, NO_PASSWORD_YET);
   if (!row || !(await verifyPassword(password, row.password_hash))) {
     throw new HttpError(403, "Password is incorrect");
   }
