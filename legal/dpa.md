@@ -138,24 +138,26 @@ DPA and the Terms conflict on data protection, this DPA prevails.
   all administrative accounts; operator tools show metadata, not content, and
   their use is logged.
 - **Availability:** daily backups in the EU, kept 30 days; tested restore
-  procedure; uptime monitoring and error reporting without personal data.
+  procedure; uptime monitoring; error reporting that is minimised and pseudonymous
+  (no user, email, cookies, request bodies or content; Sentry derives an
+  approximate location from the IP address).
 - **Development:** code review and automated tests before release;
   dependency updates and vulnerability alerts; separate staging environment
   with its own database.
 - **Data minimisation:** no advertising or analytics trackers; error reports
-  without personal data; data deleted on account deletion.
+  minimised and pseudonymous; data deleted on account deletion.
 
 ## Annex III: Sub-processors
 
 | Sub-processor | Service | Location of data | Transfer basis |
 |---|---|---|---|
 | Cloudflare, Inc. (USA) | Hosting, database, backups, network security, bot check | Database and backups in the EU; requests through Cloudflare's global network | Data Privacy Framework; Standard Contractual Clauses |
-| Functional Software, Inc. (Sentry) (USA) | Error reporting (no personal data by design) | Germany | Data Privacy Framework; Standard Contractual Clauses |
+| Functional Software, Inc. (Sentry) (USA) | Error reporting (minimised and pseudonymous: no user, email, cookies or content; approximate location derived from the IP) | Germany | Data Privacy Framework; Standard Contractual Clauses |
 | Paddle.com Market Limited (UK) | Payments and subscriptions (account owner's billing data only) | United Kingdom | Adequacy decision |
 | Scaleway SAS | Sending service emails | France (EU) | No transfer outside the EU/EEA |
 
-> VERIFY before publishing: remove the email row if Cloudflare sends the
-> emails (it is already listed), and check each provider's DPF certification.
+> VERIFY before publishing: check each provider's DPF certification and the
+> transfer basis for Scaleway (France, stays in the EU).
 
 "Continue with Google" (optional for each login) is not listed: Google
 authenticates the person on its own page as an independent controller and
