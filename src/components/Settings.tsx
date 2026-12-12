@@ -31,6 +31,8 @@ import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
 import { PasswordInput } from "./PasswordInput.tsx";
+import { GoogleButton } from "./AuthPage.tsx";
+import { GOOGLE_CONNECT, takeGoogleResult } from "../googleResult.ts";
 
 import { visibleSections, type Section } from "../settingsSections.ts";
 
@@ -149,6 +151,80 @@ function ProfileForm() {
   );
 }
 
+type SignInMethodsState = Awaited<ReturnType<typeof api.signInMethods>> | "off" | null;
+
+/**
+ * Settings > Account > Sign-in methods: Google connected or not (worker/routes/google.ts).
+ * Shown only while Google sign-in is configured on the server.
+ */
+function SignInMethods({ methods, onChange }: { methods: SignInMethodsState; onChange: () => void }) {
+  // "Connect Google" comes back to /settings/account with a result in the address.
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(() => {
+    const r = takeGoogleResult();
+    if (!r) return null;
+    return r.kind === "linked" ? { ok: true, text: "Google is connected." } : { ok: false, text: r.message };
+  });
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (!methods || methods === "off") return null;
+
+  async function disconnect() {
+    setConfirm(false);
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api.disconnectGoogle();
+      setMsg({ ok: true, text: "Google is disconnected. Sign in with your email and password from now on." });
+      onChange();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="settings-form">
+      <h4>Sign-in methods</h4>
+      <p className="muted">Password: {methods.has_password ? "set" : "not set"}</p>
+      {methods.google ? (
+        <>
+          <p className="muted">
+            Google: connected as <strong>{methods.google.email ?? "a Google account"}</strong>
+          </p>
+          {!methods.has_password && (
+            <p className="muted small">
+              To disconnect Google, first set a password with &ldquo;Forgot password?&rdquo; on the sign-in page, or you
+              could not sign in any more.
+            </p>
+          )}
+          <div className="settings-actions">
+            <button type="button" className="btn" disabled={busy || !methods.has_password} onClick={() => setConfirm(true)}>
+              Disconnect Google
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="muted">Google: not connected. Connect it to sign in with your Google account instead of the password.</p>
+          <div className="settings-actions">
+            <GoogleButton href={GOOGLE_CONNECT} label="Connect Google" inline />
+          </div>
+        </>
+      )}
+      {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}
+      {confirm && (
+        <ConfirmModal
+          title="Disconnect Google"
+          message="You will sign in with your email and password only. Continue?"
+          onCancel={() => setConfirm(false)}
+          onConfirm={disconnect}
+        />
+      )}
+    </div>
+  );
+}
+
 function AccountSection() {
   const { user } = useAuth();
   const [current, setCurrent] = useState("");
@@ -159,6 +235,15 @@ function AccountSection() {
   const [confirmOut, setConfirmOut] = useState(false);
   // Someone who learned the password may have created an API key: revoke keys too by default.
   const [revokeKeys, setRevokeKeys] = useState(true);
+  // Password and Google status; "off" while Google sign-in is not configured (404).
+  const [methods, setMethods] = useState<SignInMethodsState>(null);
+  const loadMethods = useCallback(() => {
+    api
+      .signInMethods()
+      .then(setMethods)
+      .catch(() => setMethods("off"));
+  }, []);
+  useEffect(loadMethods, [loadMethods]);
   const revokedNote = (r: SignOutResult) =>
     [
       r.revoked.oauth_tokens > 0 ? "connected AI apps will ask you to sign in again" : "",
@@ -227,25 +312,37 @@ function AccountSection() {
 
       <ProfileForm />
 
-      <form onSubmit={changePassword} className="settings-form">
-        <h4>Change password</h4>
-        <label className="field">
-          <span>Current password</span>
-          <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>New password (min. 8 characters)</span>
-          <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-        </label>
-        <label className="field">
-          <span>Repeat new password</span>
-          <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
-        </label>
-        {keysCheckbox}
-        <button className="btn primary" disabled={busy || !current || next.length < 8}>
-          {busy ? "Saving…" : "Change password"}
-        </button>
-      </form>
+      <SignInMethods methods={methods} onChange={loadMethods} />
+
+      {methods && methods !== "off" && !methods.has_password ? (
+        <div className="settings-form">
+          <h4>Password</h4>
+          <p className="muted">
+            This login signs in with Google and has no password. To add one, log out and use &ldquo;Forgot password?&rdquo; on
+            the sign-in page.
+          </p>
+        </div>
+      ) : (
+        <form onSubmit={changePassword} className="settings-form">
+          <h4>Change password</h4>
+          <label className="field">
+            <span>Current password</span>
+            <PasswordInput autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>New password (min. 8 characters)</span>
+            <PasswordInput autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Repeat new password</span>
+            <PasswordInput autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} />
+          </label>
+          {keysCheckbox}
+          <button className="btn primary" disabled={busy || !current || next.length < 8}>
+            {busy ? "Saving…" : "Change password"}
+          </button>
+        </form>
+      )}
 
       <div className="settings-form settings-wide">
         <h4>Devices</h4>
