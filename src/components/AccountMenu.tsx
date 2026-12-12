@@ -4,13 +4,16 @@ import { useFeatures } from "../features.ts";
 import { visibleSections, type Section } from "../settingsSections.ts";
 import { Popover } from "./Popover.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
+import { promptInstall, useInstall } from "../install.ts";
+import { useSiteLinks } from "../siteLinks.ts";
 
 /** Settings sections the menu links to directly (when this login sees them). */
 const SHORTCUTS: Section[] = ["account", "members", "notifications", "appearance", "integrations"];
 
 /**
  * Phone and rail account button: a circle with the email's first letter. The menu
- * shows who is signed in, shortcuts into Settings and Log out.
+ * shows who is signed in, shortcuts into Settings, installing the app, links to the
+ * public site (once it is served) and Log out.
  */
 export function AccountMenu({
   side = false,
@@ -21,6 +24,8 @@ export function AccountMenu({
 }) {
   const { user, logout } = useAuth();
   const features = useFeatures();
+  const install = useInstall();
+  const site = useSiteLinks();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -58,6 +63,45 @@ export function AccountMenu({
               {s.label}
             </button>
           ))}
+          {(install.canPrompt || install.iosHint) && (
+            <>
+              <div className="menu-sep" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item"
+                onClick={() => {
+                  if (install.canPrompt) {
+                    close();
+                    void promptInstall();
+                  } else go("appearance"); // Safari: the steps are explained there
+                }}
+              >
+                Install app
+              </button>
+            </>
+          )}
+          {site && (
+            <>
+              <div className="menu-sep" role="separator" />
+              <a role="menuitem" className="menu-item" href={site.about} target="_blank" rel="noopener" onClick={close}>
+                About Naykit
+              </a>
+              {site.support && (
+                <a role="menuitem" className="menu-item" href={site.support} onClick={close}>
+                  Contact support
+                </a>
+              )}
+              <div className="menu-links">
+                <a href={site.terms} target="_blank" rel="noopener" onClick={close}>
+                  Terms
+                </a>
+                <a href={site.privacy} target="_blank" rel="noopener" onClick={close}>
+                  Privacy
+                </a>
+              </div>
+            </>
+          )}
           <div className="menu-sep" role="separator" />
           <button
             type="button"

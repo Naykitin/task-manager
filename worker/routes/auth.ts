@@ -2,6 +2,7 @@ import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
 import { clientLinksEnabled, emailFlowsEnabled, teamActivityEnabled } from "../lib/flags.ts";
 import { linkOrigin, sendVerificationQuietly } from "./email.ts";
+import { isHeaderSafeAddress } from "../lib/email.ts";
 import {
   IDENTITY_COLUMNS,
   clearSessionCookie,
@@ -18,6 +19,7 @@ import { HttpError, isUniqueViolation, json, newId, readJson, requireString, NEW
 import { currentTermsVersion, recordAcceptance, requireTermsConsent, termsPendingFor } from "../lib/terms.ts";
 import { requireTurnstile, turnstileSiteKey } from "../lib/turnstile.ts";
 import { allowLoginAttempt } from "../ratelimit.ts";
+import { hosts } from "../hosts.ts";
 import { closeActorSockets } from "../lib/live.ts";
 import { inBackground, recordSignIn } from "../lib/notifications.ts";
 
@@ -276,6 +278,10 @@ export function authConfig(env: Env): Response {
     terms_version: currentTermsVersion(env),
     turnstile_site_key: turnstileSiteKey(env),
     email_flows: emailFlowsEnabled(env),
+    // The public site (landing, legal texts), or null where it is not served yet.
+    site_url: hosts(env).site ? `https://${hosts(env).site}` : null,
+    // Where people write for help (the address replies to service emails go to).
+    support_email: hosts(env).site && isHeaderSafeAddress(env.EMAIL_REPLY_TO) ? env.EMAIL_REPLY_TO : null,
   });
 }
 
