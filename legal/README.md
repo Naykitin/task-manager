@@ -37,7 +37,7 @@ the page is published as final with the next deploy, with no other change.
 
 ## Placeholders
 
-The owner's identity (`OWNER_NAME`, `NIF`, `ADDRESS`, `COURTS_CITY`) stays out of git
+The owner's identity (`OWNER_NAME`, `NIF`, `ADDRESS`, `PHONE`, `COURTS_CITY`) stays out of git
 because this repository is public: the texts keep the placeholders, and
 `scripts/legal-pages.ts` fills them at build from `private/legal-identity.json`
 (local only). Without that file the pages build as drafts, and a production build with
@@ -48,6 +48,7 @@ SITE_HOST refuses them (`scripts/strip-unreleased.mjs`).
 | `{{OWNER_NAME}}` | Your full legal name (as on the NIF) | you |
 | `{{NIF}}` | NIF | you |
 | `{{ADDRESS}}` | Postal address for legal notices | you / gestor |
+| `{{PHONE}}` | A phone number for customers (TRLGDCU arts. 21.3, 97.1.c) | you |
 | `{{EFFECTIVE_DATE}}` | Date the texts take effect, e.g. 15 January 2027 | at publishing |
 | `{{PRICE_MONTHLY}}` / `{{PRICE_YEARLY}}` | Pro prices incl. VAT, e.g. €2.99 / €24 | pricing decision |
 | `{{TRIAL_DAYS}}` | Free Pro trial length, e.g. 14 | pricing decision |
