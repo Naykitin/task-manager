@@ -455,10 +455,29 @@ select {
   font-size: 13px;
   line-height: 1.4;
 }
-.auth-forgot {
+/* Under the password: "Keep me signed in" on the left, "Forgot password?" on the right. */
+.auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
   margin: -6px 0 14px;
-  text-align: right;
   font-size: 13px;
+}
+.auth-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.auth-remember input {
+  margin: 0;
+  flex: none;
+}
+.auth-forgot-link {
+  margin-left: auto;
 }
 /* "Confirm your email" (src/components/VerifyEmailBanner.tsx): a quiet strip above the main view. */
 .verify-banner {

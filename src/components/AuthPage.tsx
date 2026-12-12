@@ -129,14 +129,6 @@ export function AuthPage() {
               : "Sign up with your email and a password."}
         </p>
 
-        {/* Above the Google button: it applies to both ways of signing in. */}
-        {mode !== "forgot" && (
-          <label className="auth-consent">
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-            <span>Keep me signed in (30 days; unticked, you are signed out when the browser closes)</span>
-          </label>
-        )}
-
         {google && mode !== "forgot" && (
           <>
             <GoogleButton href={googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
@@ -168,19 +160,27 @@ export function AuthPage() {
           </label>
         )}
 
-        {mode === "login" && emailFlows && (
-          <div className="auth-forgot">
-            <button
-              type="button"
-              className="link"
-              onClick={() => {
-                setMode("forgot");
-                setError(null);
-                setSent(null);
-              }}
-            >
-              Forgot password?
-            </button>
+        {/* Where people expect it, under the password; the Google link reads it too
+            (googleStartUrl(remember)), so ticking it first also keeps a Google sign-in. */}
+        {mode !== "forgot" && (
+          <div className="auth-row">
+            <label className="auth-remember" title="Unticked, you are signed out when the browser closes">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              <span>Keep me signed in (30 days)</span>
+            </label>
+            {mode === "login" && emailFlows && (
+              <button
+                type="button"
+                className="link auth-forgot-link"
+                onClick={() => {
+                  setMode("forgot");
+                  setError(null);
+                  setSent(null);
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
           </div>
         )}
 
