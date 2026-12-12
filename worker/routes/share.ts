@@ -17,6 +17,8 @@
 //   account without Pro, or the feature switched off (CLIENT_LINKS): all the same 404.
 //   Revoking works on every plan.
 // - Off in production until the legal review (env CLIENT_LINKS = "1" turns it on).
+// - While email flows are on, creating, changing or rotating a link needs the owner's
+//   email confirmed (verification.ts, 403 code "email_unverified"); revoking does not.
 import type { Env } from "../env.ts";
 import type { ClientLink, MoneyAmount, SharedTask, SharedView } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
@@ -31,6 +33,7 @@ import { Money } from "./timesheet.ts";
 import { monthStart } from "./reports.ts";
 
 import { clientLinksEnabled } from "../lib/flags.ts";
+import { requireVerifiedOwner } from "../verification.ts";
 import { hosts } from "../hosts.ts";
 export { clientLinksEnabled };
 
@@ -113,7 +116,11 @@ async function guard(env: Env, who: Identity, clientId: string, needsPro: boolea
   if (!clientLinksEnabled(env)) throw new HttpError(404, "Not found");
   requireCan(who, "client:share");
   await assertClientVisible(env, who, clientId);
-  if (needsPro) requirePlan(who, "client_links");
+  if (needsPro) {
+    // Creating, changing or replacing a link (not reading or revoking it).
+    requirePlan(who, "client_links");
+    requireVerifiedOwner(env, who, "sharing a client link");
+  }
 }
 
 function parseFlag(v: unknown, name: string): number | undefined {
