@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS users (
   email_verified_at TEXT,
   -- Getting-started emails, each sent once (migrations/0036_onboarding_emails.sql).
   welcome_email_at         TEXT,
-  getting_started_email_at TEXT
+  getting_started_email_at TEXT,
+  -- When the hourly cron last checked this owner's budgets (migrations/0039_budget_alerts.sql).
+  budget_alerts_checked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 
@@ -55,7 +57,11 @@ CREATE TABLE IF NOT EXISTS clients (
   budget_kind   TEXT CHECK (budget_kind IN ('hours', 'money')),
   budget_amount INTEGER CHECK (budget_amount IS NULL OR budget_amount > 0),
   budget_period TEXT CHECK (budget_period IN ('total', 'month')),
-  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- Budget alert emails claimed at 80% and 100% (migrations/0039_budget_alerts.sql,
+  -- worker/lib/budgetAlerts.ts): "<kind>:<amount>:<period>:<currency>|<YYYY-MM or total>".
+  budget_alert_80  TEXT,
+  budget_alert_100 TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_clients_user ON clients(user_id);
 
@@ -84,7 +90,10 @@ CREATE TABLE IF NOT EXISTS boards (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   -- Tasks on the board, kept by triggers (migrations/0034_board_task_counts.sql; triggers
   -- at the end of this file). The task cap sums it per account.
-  task_count INTEGER NOT NULL DEFAULT 0
+  task_count INTEGER NOT NULL DEFAULT 0,
+  -- Budget alert emails claimed at 80% and 100% (migrations/0039_budget_alerts.sql).
+  budget_alert_80  TEXT,
+  budget_alert_100 TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_boards_user ON boards(user_id);
 CREATE INDEX IF NOT EXISTS idx_boards_client ON boards(client_id) WHERE client_id IS NOT NULL;
@@ -428,11 +437,11 @@ CREATE TABLE IF NOT EXISTS email_tokens (
 CREATE INDEX IF NOT EXISTS idx_email_tokens_user ON email_tokens(user_id, purpose);
 
 -- Global daily cap on outgoing email (migrations/0031_email_send_counts.sql, kinds
--- extended in 0032, 'contact' in 0033, 'onboarding' in 0036). One row per UTC day and kind of email, no personal data: not
+-- extended in 0032, 'contact' in 0033, 'onboarding' in 0036, 'budget' in 0039). One row per UTC day and kind of email, no personal data: not
 -- account data (not deleted or exported with one).
 CREATE TABLE IF NOT EXISTS email_send_counts (
   day          TEXT NOT NULL,                   -- UTC 'YYYY-MM-DD'
-  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact', 'onboarding')),
+  kind         TEXT NOT NULL CHECK (kind IN ('reset', 'verify', 'service', 'security', 'notify', 'contact', 'onboarding', 'budget')),
   count        INTEGER NOT NULL,
   cap_reported INTEGER NOT NULL DEFAULT 0 CHECK (cap_reported IN (0, 1)),
   PRIMARY KEY (day, kind)
@@ -452,7 +461,10 @@ CREATE TABLE IF NOT EXISTS email_prefs (
   -- writes it (sign-up stores the tick, Google sign-up and one-click unsubscribe write 0)
   -- and a missing row means off; the column default of 1 is never relied on. Migration
   -- 0037 reset rows made while it was opt-out.
-  onboarding_tips INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_tips IN (0, 1))
+  onboarding_tips INTEGER NOT NULL DEFAULT 1 CHECK (onboarding_tips IN (0, 1)),
+  -- Budget alert emails to the owner (migrations/0039_budget_alerts.sql); default on, and
+  -- every insert writes it explicitly.
+  budget_alerts   INTEGER NOT NULL DEFAULT 1 CHECK (budget_alerts IN (0, 1))
 );
 -- Devices a login signed in from: SHA-256 of "browser family + OS" (no IP, no raw UA).
 CREATE TABLE IF NOT EXISTS login_devices (

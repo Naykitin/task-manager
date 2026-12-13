@@ -1250,7 +1250,8 @@ function NotificationsSection() {
  */
 function EmailPrefsCard() {
   const { canTrack } = usePerms();
-  // Getting-started emails go to account owners only (worker/lib/onboarding.ts).
+  // Getting-started emails and budget alerts go to account owners only
+  // (worker/lib/onboarding.ts, worker/lib/budgetAlerts.ts).
   const isOwner = useAuth().user?.role === "owner";
   const [enabled, setEnabled] = useState(false);
   const [prefs, setPrefsState] = useState<EmailPrefs | null>(null);
@@ -1349,6 +1350,20 @@ function EmailPrefsCard() {
               <span>
                 <strong>Getting started</strong>
                 <small>A welcome when you confirm your email, and one email with tips a few days later</small>
+              </span>
+            </label>
+          )}
+          {isOwner && (
+            <label className="notify-row">
+              <input
+                type="checkbox"
+                checked={prefs.budget_alerts}
+                disabled={saving}
+                onChange={(e) => void save({ budget_alerts: e.target.checked })}
+              />
+              <span>
+                <strong>Budget alerts</strong>
+                <small>When a client's or board's budget reaches 80%, and when it is used up (Pro)</small>
               </span>
             </label>
           )}

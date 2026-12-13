@@ -15,6 +15,8 @@
 //   timer_running      the timer still runs after the login's threshold (1-12 h,
 //                      default 4); hourly cron; kind "notify"; default on
 //   onboarding_tips    the getting-started emails of lib/onboarding.ts (package 2)
+//   budget_alerts      a budget at 80% or used up, to the account owner only
+//                      (lib/budgetAlerts.ts); hourly cron; kind "budget"; default on
 // Switchable emails go only to logins whose address is confirmed (email_verified_at):
 // an address someone else typed (a squatted sign-up, or a member login the owner
 // created: "address given by the owner") gets the always-sent emails about that
@@ -47,8 +49,8 @@ import { emailFlowsEnabled } from "./flags.ts";
 
 // ---- Preferences -----------------------------------------------------------------
 
-export type SwitchableType = "security_alerts" | "timer_running" | "onboarding_tips";
-export const SWITCHABLE_TYPES: SwitchableType[] = ["security_alerts", "timer_running", "onboarding_tips"];
+export type SwitchableType = "security_alerts" | "timer_running" | "onboarding_tips" | "budget_alerts";
+export const SWITCHABLE_TYPES: SwitchableType[] = ["security_alerts", "timer_running", "onboarding_tips", "budget_alerts"];
 
 export interface EmailPrefs {
   security_alerts: boolean;
@@ -57,9 +59,17 @@ export interface EmailPrefs {
   timer_hours: number;
   /** The getting-started emails (lib/onboarding.ts): the welcome and one follow-up. */
   onboarding_tips: boolean;
+  /** Budget alerts (lib/budgetAlerts.ts): only account owners receive them. */
+  budget_alerts: boolean;
 }
 
-export const DEFAULT_PREFS: EmailPrefs = { security_alerts: true, timer_running: true, timer_hours: 4, onboarding_tips: false };
+export const DEFAULT_PREFS: EmailPrefs = {
+  security_alerts: true,
+  timer_running: true,
+  timer_hours: 4,
+  onboarding_tips: false,
+  budget_alerts: true,
+};
 export const TIMER_HOURS_MIN = 1;
 export const TIMER_HOURS_MAX = 12;
 
@@ -68,31 +78,33 @@ const TYPE_LABEL: Record<SwitchableType, string> = {
   security_alerts: "security alerts (new sign-ins, new AI apps, new API keys)",
   timer_running: "timer reminders (a timer still running)",
   onboarding_tips: "getting-started emails (a welcome and one email with tips)",
+  budget_alerts: "budget alerts (a budget at 80% or used up)",
 };
 
 /** The login's email preferences (the defaults when it never changed them). */
 export async function getEmailPrefs(env: Env, userId: string): Promise<EmailPrefs> {
   const row = await env.DB.prepare(
-    "SELECT security_alerts, timer_running, timer_hours, onboarding_tips FROM email_prefs WHERE user_id = ?",
+    "SELECT security_alerts, timer_running, timer_hours, onboarding_tips, budget_alerts FROM email_prefs WHERE user_id = ?",
   )
     .bind(userId)
-    .first<{ security_alerts: number; timer_running: number; timer_hours: number; onboarding_tips: number }>();
+    .first<{ security_alerts: number; timer_running: number; timer_hours: number; onboarding_tips: number; budget_alerts: number }>();
   if (!row) return { ...DEFAULT_PREFS };
   return {
     security_alerts: row.security_alerts === 1,
     timer_running: row.timer_running === 1,
     timer_hours: row.timer_hours,
     onboarding_tips: row.onboarding_tips === 1,
+    budget_alerts: row.budget_alerts === 1,
   };
 }
 
 /** Writes the whole set (one upsert). */
 export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO email_prefs (user_id, security_alerts, timer_running, timer_hours, onboarding_tips, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+    `INSERT INTO email_prefs (user_id, security_alerts, timer_running, timer_hours, onboarding_tips, budget_alerts, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?7, ?6)
      ON CONFLICT(user_id) DO UPDATE SET security_alerts = ?2, timer_running = ?3, timer_hours = ?4, onboarding_tips = ?5,
-       updated_at = ?6`,
+       budget_alerts = ?7, updated_at = ?6`,
   )
     .bind(
       userId,
@@ -101,6 +113,7 @@ export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs
       prefs.timer_hours,
       prefs.onboarding_tips ? 1 : 0,
       new Date().toISOString(),
+      prefs.budget_alerts ? 1 : 0,
     )
     .run();
 }
@@ -119,9 +132,19 @@ export async function saveEmailPrefs(env: Env, userId: string, prefs: EmailPrefs
 //   (INSERT a row with unsub_version = 1 when it has none)
 // Rotating JWT_SECRET ends every link (the Settings switch still works).
 
-const TYPE_CODE: Record<SwitchableType, string> = { security_alerts: "sec", timer_running: "timer", onboarding_tips: "tips" };
-const CODE_TYPE: Record<string, SwitchableType> = { sec: "security_alerts", timer: "timer_running", tips: "onboarding_tips" };
-export const UNSUBSCRIBE_TOKEN_RE = /^(sec|timer|tips)\.([A-Za-z0-9-]{1,64})\.([A-Za-z0-9_-]{43})$/;
+const TYPE_CODE: Record<SwitchableType, string> = {
+  security_alerts: "sec",
+  timer_running: "timer",
+  onboarding_tips: "tips",
+  budget_alerts: "budget",
+};
+const CODE_TYPE: Record<string, SwitchableType> = {
+  sec: "security_alerts",
+  timer: "timer_running",
+  tips: "onboarding_tips",
+  budget: "budget_alerts",
+};
+export const UNSUBSCRIBE_TOKEN_RE = /^(sec|timer|tips|budget)\.([A-Za-z0-9-]{1,64})\.([A-Za-z0-9_-]{43})$/;
 
 function b64url(bytes: Uint8Array): string {
   let bin = "";
@@ -186,18 +209,21 @@ const PREF_COLUMN: Record<SwitchableType, string> = {
   security_alerts: "security_alerts",
   timer_running: "timer_running",
   onboarding_tips: "onboarding_tips",
+  budget_alerts: "budget_alerts",
 };
 
 /** Switches one type off for one login (nothing when the login no longer exists). */
 export async function unsubscribe(env: Env, userId: string, type: SwitchableType): Promise<void> {
   // The column comes from this fixed map, never from the request.
   const column = PREF_COLUMN[type];
-  // A new row writes onboarding_tips = 0 explicitly: the getting-started emails are
-  // opt-in, and the column default (1, migration 0036) must never switch them on.
-  const extra = column === "onboarding_tips" ? "" : ", onboarding_tips";
-  const extraValue = column === "onboarding_tips" ? "" : ", 0";
+  // A new row writes every switch explicitly: this one off, the others at DEFAULT_PREFS.
+  // Column defaults are never relied on (onboarding_tips defaults to 1 in migration 0036
+  // but is opt-in: a one-click unsubscribe from another email must never switch it on).
+  const others = SWITCHABLE_TYPES.filter((t) => t !== type);
+  const cols = [column, ...others.map((t) => PREF_COLUMN[t])].join(", ");
+  const values = ["0", ...others.map((t) => (DEFAULT_PREFS[t] ? "1" : "0"))].join(", ");
   await env.DB.prepare(
-    `INSERT INTO email_prefs (user_id, ${column}${extra}, updated_at) SELECT ?1, 0${extraValue}, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
+    `INSERT INTO email_prefs (user_id, ${cols}, updated_at) SELECT ?1, ${values}, ?2 WHERE EXISTS (SELECT 1 FROM users WHERE id = ?1)
      ON CONFLICT(user_id) DO UPDATE SET ${column} = 0, updated_at = ?2`,
   )
     .bind(userId, new Date().toISOString())

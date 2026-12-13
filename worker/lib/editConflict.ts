@@ -28,6 +28,12 @@ export interface FieldWrite {
    * `sql` is a literal from the caller, never user input; values go in `binds`.
    */
   guard?: { sql: string; binds: unknown[] };
+  /**
+   * Extra `col = expr` set in the same UPDATE only when this field is written (e.g. a
+   * budget change clears its alert records). `sql` is a literal from the caller; its
+   * expressions see the row as it was before the update.
+   */
+  alsoSet?: { sql: string; binds: unknown[] };
 }
 
 export type CasResult =
@@ -81,6 +87,8 @@ export async function casUpdate(env: Env, o: CasOptions): Promise<CasResult> {
     const cols = toWrite.flatMap((w) => w.cols);
     const sets = cols.map((c) => `${c} = ?`);
     if (o.extraSets) sets.push(o.extraSets.sql);
+    const also = toWrite.filter((w) => w.alsoSet);
+    for (const w of also) sets.push(w.alsoSet!.sql);
     const guards = toWrite.filter((w) => w.guard);
     const res = await env.DB.prepare(
       `UPDATE ${o.table} SET ${sets.join(", ")} WHERE id = ? AND ${[
@@ -91,6 +99,7 @@ export async function casUpdate(env: Env, o: CasOptions): Promise<CasResult> {
       .bind(
         ...toWrite.flatMap((w) => w.values),
         ...(o.extraSets?.binds ?? []),
+        ...also.flatMap((w) => w.alsoSet!.binds),
         o.id,
         ...cols.map((c) => current[c]),
         ...guards.flatMap((w) => w.guard!.binds),

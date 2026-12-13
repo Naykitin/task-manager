@@ -87,6 +87,16 @@ const openAtNotifications = (() => {
 })();
 
 /**
+ * /time/report (the link in budget alert emails, worker/lib/budgetAlerts.ts) opens the
+ * Report; the address bar goes back to "/". Read once per page load.
+ */
+const openAtReport = (() => {
+  if (location.pathname.replace(/\/+$/, "") !== "/time/report") return false;
+  history.replaceState(null, "", "/");
+  return true;
+})();
+
+/**
  * /settings/account: where "Connect Google" comes back (worker/routes/google.ts); the
  * result in its query is read by googleResult.ts first (imported above).
  */
@@ -98,7 +108,7 @@ const openAtAccount = (() => {
 
 export function App() {
   const { user, loading, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : "board");
+  const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : openAtReport ? "timesheet" : "board");
   // Which Settings section is open; the account menu opens Settings at one of them.
   const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
   const openSettings = (section: Section) => {
@@ -209,7 +219,7 @@ export function App() {
         {view === "board" && <BoardView openBoard={boardRequest} />}
         <PartBoundary key={view}>
           <Suspense fallback={pageLoading}>
-            {view === "timesheet" && <TimeView />}
+            {view === "timesheet" && <TimeView report={openAtReport} />}
             {view === "settings" && <Settings section={settingsSection} onSection={setSettingsSection} />}
           </Suspense>
         </PartBoundary>

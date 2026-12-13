@@ -2,17 +2,18 @@ import { useState } from "react";
 import { api, ApiError } from "../api.ts";
 
 // /unsubscribe#<token>: the link at the bottom of a switchable email (security alerts,
-// timer reminders, getting-started emails; worker/lib/notifications.ts). No sign-in needed. Opening the page
+// timer reminders, getting-started emails, budget alerts; worker/lib/notifications.ts). No sign-in needed. Opening the page
 // changes nothing (link scanners open links): the person presses the button, which
 // POSTs the token. The token sits in the fragment and is dropped from the address bar
 // on load, like the /reset and /verify pages (EmailLinkPage.tsx).
 
-const TOKEN_RE = /^(sec|timer|tips)\.[A-Za-z0-9-]{1,64}\.[A-Za-z0-9_-]{43}$/;
+const TOKEN_RE = /^(sec|timer|tips|budget)\.[A-Za-z0-9-]{1,64}\.[A-Za-z0-9_-]{43}$/;
 
 const LABEL: Record<string, string> = {
   sec: "security alerts (new sign-ins, new AI apps, new API keys)",
   timer: "timer reminders (a timer still running)",
   tips: "getting-started emails (a welcome and one email with tips)",
+  budget: "budget alerts (a budget at 80% or used up)",
 };
 
 export function isUnsubscribePage(): boolean {

@@ -176,8 +176,8 @@ export function activeProvider(env: Env): string | null {
 // A safety net against abuse and cost, on top of the per-login and per-address limits
 // of routes/email.ts: at most EMAIL_DAILY_LIMIT emails of each kind per UTC day go to
 // the provider. Each kind has its own budget, so a flood of sign-ups (verify) cannot
-// use up the password resets; the total is at most 5x the limit (1250 a day by default,
-// about EUR 0.31 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
+// use up the password resets; the total is at most 7x the limit plus the contact form's
+// CONTACT_DAILY_LIMIT (1850 a day by default, about EUR 0.46 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
 // migration 0031; no personal data). Every attempt handed to a provider takes a slot,
 // even when the provider then fails; nothing is counted while sending is off.
 
@@ -191,11 +191,13 @@ export function activeProvider(env: Env): string | null {
  *   notify    reminders the person can switch off: timer still running
  *   onboarding  getting-started emails (lib/onboarding.ts): the welcome and its one
  *             follow-up; switchable
+ *   budget    budget alerts to account owners (lib/budgetAlerts.ts): a budget at 80% or
+ *             used up; hourly cron; switchable
  *   contact   the landing's contact form, to our own inbox (CONTACT_EMAIL); its budget
  *             is the lower of EMAIL_DAILY_LIMIT and CONTACT_DAILY_LIMIT
  * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
  */
-export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact" | "onboarding";
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact" | "onboarding" | "budget";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /**

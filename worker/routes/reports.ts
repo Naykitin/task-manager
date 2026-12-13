@@ -1,9 +1,10 @@
 import type { Env } from "../env.ts";
-import type { BudgetStatus, ReportResponse, ReportRow } from "../../shared/types.ts";
+import type { ReportResponse, ReportRow } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
-import { isNarrowed, ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
+import { ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
+import { budgetStatuses } from "../lib/budget.ts";
 import { requirePlan } from "../plan.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from "./timesheet.ts";
@@ -12,7 +13,8 @@ import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from
 // Finished time of everyone in the account on the boards the caller may see, summed
 // per client, per board and per person: total, billable (a rate above 0 on a client that is not a
 // personal project) and money per currency; plus every budget the caller may see and
-// how much of it is used. Money goes through redactMoney; money budgets are left out
+// how much of it is used (lib/budget.ts budgetStatuses, shared with the budget alert
+// emails of lib/budgetAlerts.ts). Money goes through redactMoney; money budgets are left out
 // for callers who may not see money.
 
 interface Row {
@@ -173,100 +175,6 @@ async function peopleRows(
       };
     })
     .sort(bySecs);
-}
-
-const MAX_BUDGETS = 100;
-
-/** First moment of the current local month, as a UTC ISO string. */
-export function monthStart(tzOffsetMin: number): string {
-  const local = new Date(Date.now() + tzOffsetMin * 60_000);
-  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - tzOffsetMin * 60_000).toISOString();
-}
-
-/**
- * Every budget on a client or board the caller may see, with what is used of it: all
- * time, or since the start of this month. Spending is counted on the boards the caller
- * may see only, so a private board's time never shows through a client's budget.
- */
-async function budgetStatuses(
-  env: Env,
-  who: Identity,
-  clientFilter: string | null,
-  tzOffsetMin: number,
-): Promise<BudgetStatus[]> {
-  const vis = visibleBoards(who, "b");
-  const since = monthStart(tzOffsetMin);
-  const filterClient = clientFilter && clientFilter !== "none" ? clientFilter : null;
-
-  type Target = {
-    scope: "client" | "board";
-    id: string;
-    name: string;
-    client_id: string | null;
-    kind: "hours" | "money";
-    amount: number;
-    period: "total" | "month";
-    currency: string | null;
-  };
-  const targets: Target[] = [];
-  if (clientFilter !== "none") {
-    const vc = await env.DB.prepare(
-      `SELECT c.id, c.name, c.budget_kind AS kind, c.budget_amount AS amount, c.budget_period AS period, c.currency
-         FROM clients c
-        WHERE c.user_id = ? AND c.budget_kind IS NOT NULL
-          AND (? IS NULL OR c.id = ?)
-          AND (NOT ? OR c.id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?))`,
-    )
-      .bind(who.accountId, filterClient, filterClient, isNarrowed(who) ? 1 : 0, who.actorId)
-      .all<{ id: string; name: string; kind: "hours" | "money"; amount: number; period: "total" | "month"; currency: string }>();
-    for (const c of vc.results) targets.push({ scope: "client", id: c.id, name: c.name, client_id: c.id, kind: c.kind, amount: c.amount, period: c.period, currency: c.currency });
-  }
-  const filterSql = clientFilter === "none" ? "AND b.client_id IS NULL" : filterClient ? "AND b.client_id = ?" : "";
-  const vb = await env.DB.prepare(
-    `SELECT b.id, b.name, b.client_id, b.budget_kind AS kind, b.budget_amount AS amount, b.budget_period AS period, cl.currency
-       FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
-      WHERE ${vis.sql} AND b.budget_kind IS NOT NULL ${filterSql}`,
-  )
-    .bind(...vis.binds, ...(filterClient ? [filterClient] : []))
-    .all<{ id: string; name: string; client_id: string | null; kind: "hours" | "money"; amount: number; period: "total" | "month"; currency: string | null }>();
-  for (const b of vb.results) targets.push({ scope: "board", ...b });
-
-  const out: BudgetStatus[] = [];
-  // One query per budget: keep it bounded (D1 has a per-request query limit).
-  for (const t of targets.slice(0, MAX_BUDGETS)) {
-    if (t.kind === "money" && (!who.seesMoney || !t.currency)) continue;
-    const where = t.scope === "client" ? "b.client_id = ?" : "b.id = ?";
-    const fromSql = t.period === "month" ? "AND te.started_at >= ?" : "";
-    const row = await env.DB.prepare(
-      `SELECT COALESCE(SUM(te.duration_seconds), 0) AS secs,
-              COALESCE(SUM(CASE WHEN rate_currency = ? THEN te.duration_seconds * rate END), 0) AS rate_secs
-         FROM (SELECT te.duration_seconds, te.started_at,
-                      COALESCE(te.rate_minor, cl.rate_minor) AS rate,
-                      CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency
-                 FROM time_entries te
-                 JOIN tasks t ON t.id = te.task_id
-                 JOIN columns c ON c.id = t.column_id
-                 JOIN boards b ON b.id = c.board_id
-                 LEFT JOIN clients cl ON cl.id = b.client_id
-                WHERE ${vis.sql} AND ${where} AND te.ended_at IS NOT NULL ${fromSql}) te`,
-    )
-      .bind(t.currency, ...vis.binds, t.id, ...(t.period === "month" ? [since] : []))
-      .first<{ secs: number; rate_secs: number }>();
-    const spent = t.kind === "hours" ? (row?.secs ?? 0) : Math.round((row?.rate_secs ?? 0) / 3600);
-    out.push({
-      scope: t.scope,
-      id: t.id,
-      name: t.name,
-      client_id: t.client_id,
-      kind: t.kind,
-      period: t.period,
-      limit: t.amount,
-      spent,
-      ...(t.kind === "money" ? { currency: t.currency! } : {}),
-      ratio: Math.round((spent / t.amount) * 1000) / 1000,
-    });
-  }
-  return out.sort((a, b) => b.ratio - a.ratio);
 }
 
 /** GET /api/reports */

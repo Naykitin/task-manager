@@ -3,7 +3,7 @@ import type { Client } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { assertClientVisible } from "../db.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
-import { parseBudget, withBudget } from "../lib/budget.ts";
+import { parseBudget, resetBudgetAlerts, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
 import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
@@ -201,11 +201,13 @@ export async function updateClient(
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
     if (body.budget !== null) requirePlan(who, "budgets");
+    const values = parseBudget(body.budget);
     writes.push({
       field: "budget",
       cols: ["budget_kind", "budget_amount", "budget_period"],
-      values: parseBudget(body.budget),
+      values,
       base: baseFor("budget", parseBudget),
+      alsoSet: resetBudgetAlerts(values),
     });
   }
   if (writes.length === 0) throw new HttpError(400, "Nothing to update");

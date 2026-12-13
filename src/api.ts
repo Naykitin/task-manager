@@ -152,6 +152,8 @@ export interface EmailPrefs {
   timer_hours: number;
   /** The welcome and one follow-up with tips (owners only receive them). */
   onboarding_tips: boolean;
+  /** A budget at 80% or used up (owners only receive them). */
+  budget_alerts: boolean;
 }
 
 export interface SignOutResult {
