@@ -730,7 +730,7 @@ tracking:
 | `EMAIL_REPLY_TO` | var, optional | e.g. `support@naykit.com` |
 | `EMAIL_PROJECT_ID` | var | Scaleway project id |
 | `EMAIL_API_KEY` | secret | `npx wrangler secret put EMAIL_API_KEY` |
-| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `service`, `security`, `notify`, `contact`) (default `250` when unset or not a whole number; `0` stops all email). `contact` is also capped at 100 whatever this says. |
+| `EMAIL_DAILY_LIMIT` | var, optional | At most this many emails per UTC day **of each kind** (`reset`, `verify`, `service`, `security`, `notify`, `onboarding`, `budget`, `contact`) (default `250` when unset or not a whole number; `0` stops all email). `contact` is also capped at 100 whatever this says. |
 | `CONTACT_EMAIL` | var, optional | Inbox of the landing's contact form (default `hello@naykit.com`); a bare address, otherwise the form is off. |
 
 A global daily cap is the safety net against abuse and cost: every email handed to
@@ -738,8 +738,8 @@ the provider first takes a slot in `email_send_counts` (one row per UTC day and 
 no personal data, migration `0031_email_send_counts.sql`; rows older than 40 days are
 pruned as emails go out), in one atomic statement, so parallel sends never pass the
 limit. Each kind has its own budget, so a flood of sign-ups cannot use up the
-password resets; the total is at most 5× the limit (1250 a day by default, about
-€0.31 at €0.25 per 1000). Past it nothing is sent: a reset request still answers the
+password resets; the total is at most 7× the limit plus the contact form's 100 (1850
+a day by default, about €0.46 at €0.25 per 1000). Past it nothing is sent: a reset request still answers the
 same 200, a verification resend answers the same 503 as when the provider fails. The
 link of an email that did not go out stops working at once: when the cap refused it
 (no slot taken) it is deleted, so it counts toward neither the one-a-minute nor the
@@ -775,6 +775,7 @@ when `SITE_HOST` is set, else the app's `/legal/privacy`). Code:
 | AI app connected | an OAuth app got its first tokens (not a re-approval of an app still connected) | the login | `security_alerts` | on | `security` |
 | New API key | the login created an API key (prefix and scopes, never the key) | the login | `security_alerts` | on | `security` |
 | Timer still running | the login's own timer ran past its threshold (1–12 h, default 4); once per time entry; not when the auto-stop limit already ends it | the login that tracks the time | `timer_running` | on, 4 h | `notify` |
+| Budget alert | hourly cron: a client's or board's budget reached 80% or is used up; once per budget, threshold and period (see below); all budgets crossed in one run in one email | the account owner only | `budget_alerts` | on | `budget` |
 
 Always-sent emails (`service`) and switchable alerts (`security`) have separate daily
 budgets, so a flood of alerts cannot stop a "password changed". Besides the global
@@ -795,7 +796,7 @@ spaces and `. - '` (at most 40 characters; a dot before a letter or digit become
 space, so a name cannot look like a domain), always next to the owner's email:
 `Ann Smith (ann@example.com)`, or just the email.
 
-- `GET /api/account/email-prefs` → `{ prefs: { security_alerts, timer_running, timer_hours, onboarding_tips } }`
+- `GET /api/account/email-prefs` → `{ prefs: { security_alerts, timer_running, timer_hours, onboarding_tips, budget_alerts } }`
   and `PATCH` with any of those (booleans; `timer_hours` a whole number 1–12; unknown
   keys are a 400). The signed-in login's own (owner, member or viewer); no row means
   the defaults. REST only: like the password and devices, these are per-login
@@ -837,6 +838,38 @@ space, so a name cannot look like a domain), always next to the owner's email:
   are in the login's own export (the owner's in the account export). The per-address
   counters hold no login id, are pruned after two days and are neither deleted with
   an account nor exported (like `email_send_counts`): a deletion must not reset them.
+
+### Budget alerts (same flag)
+
+`worker/lib/budgetAlerts.ts`, run by the hourly cron after the timer and getting-started
+jobs. Subjects: "Naykit budget alert: a budget is used up" / "Naykit budget alert: a
+budget reached 80%". The body lists each budget (client or board name, % used, hours or
+money with currency used of the budget, the period), links to `/time/report` (opens Time →
+Report) and carries the one-click opt-out (`/unsubscribe#budget.…`, List-Unsubscribe).
+
+- **Usage** comes from `lib/budget.ts` `budgetStatuses()`, the same function as the Report,
+  `get_report` and the in-app alert, called as the owner (all boards, private ones too).
+  **Monthly budgets count the calendar month in UTC** (the server has no time zone for
+  the owner; the app's report uses the device's, so they can differ by a few hours at
+  the turn of a month).
+- **Who**: the account owner only (money and rates); never members or viewers. Only with
+  the plan feature `budgets` (Pro), a confirmed owner address and `budget_alerts` on
+  (default on, also when the owner has no `email_prefs` row).
+- **Once**: `clients/boards.budget_alert_80` / `budget_alert_100` hold the key the alert
+  was claimed for, `<kind>:<amount>:<period>:<currency>|<YYYY-MM or total>`. A new UTC
+  month (monthly budgets) or a changed budget means a new key, so it is alerted again; a
+  budget PATCH (REST or MCP) that really changes kind, amount or period also clears both
+  in the same `UPDATE` (`resetBudgetAlerts`). A budget that jumps past 100% gets only the
+  "used up" email. Claimed with a conditional `UPDATE` before the send (racing runs send
+  once); a send the daily or per-address cap refused gives the claims back, a provider
+  failure keeps them.
+- **Bounded**: up to 50 owner accounts and about 300 budgets (one query each) per run;
+  accounts take turns by `users.budget_alerts_checked_at`.
+- The in-app alert (Settings → Notifications → Budgets, per device, while the app is
+  open) stays as it was.
+- Data: migration `0039_budget_alerts.sql` (the alert columns on `clients` and `boards`,
+  in the owner's export and deleted with the rows; `users.budget_alerts_checked_at`;
+  `email_prefs.budget_alerts`; the kind `budget` in `email_send_counts`).
 
 ### Getting-started emails (package 2, `EMAIL_FLOWS=1` and `ONBOARDING_EMAILS=1`)
 

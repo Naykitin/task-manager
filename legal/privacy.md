@@ -32,7 +32,7 @@ controller of that data and we process it on your behalf as a processor. The
 | **Connections:** API keys and AI-client connections (OAuth) you create, stored as hashes; their names, permissions and last use; a log of actions taken through them (tool, time, success, and for a refused action an error code, never its content or arguments) | Let AI assistants and tools act on your boards, and let you see what they did | Contract (6.1.b) |
 | **Your Anthropic API key** (optional) | Structure voice notes using Claude with your own key | Contract (6.1.b); the key is stored encrypted (AES-256-GCM) |
 | **Signed-in devices:** for each browser session, when it started, when it was last active, and your browser's user agent (to show your devices and let you sign one out) | Keep your account secure; let you see and end sessions | Contract and legitimate interest in security (6.1.b, 6.1.f) |
-| **Email preferences and sign-in devices:** which optional emails you want (new sign-in and connection alerts, timer reminder and its threshold, getting-started emails) and when you last changed that; for each device you sign in from, a label of browser family and operating system (for example "Chrome on Windows", stored as a hash, no IP address) with when it was first and last seen | Send the emails you chose; warn you about a sign-in from a device we have not seen for your account | Contract and legitimate interest in security (6.1.b, 6.1.f) |
+| **Email preferences and sign-in devices:** which optional emails you want (new sign-in and connection alerts, timer reminder and its threshold, budget alerts, getting-started emails) and when you last changed that; for account owners, which budget alerts were already sent for each client and board budget (so each goes out only once); for each device you sign in from, a label of browser family and operating system (for example "Chrome on Windows", stored as a hash, no IP address) with when it was first and last seen | Send the emails you chose; warn you about a sign-in from a device we have not seen for your account | Contract and legitimate interest in security (6.1.b, 6.1.f) |
 | **Sign-in with Google** (only if you use "Continue with Google"): the identifier Google gives your Google account for our app, and the email address Google confirmed, as it was when you connected it; when connected | Let you sign in with your Google account; link it to your login | Contract (6.1.b). We ask Google only for your email address (scopes `openid` and `email`), never for your contacts, files or profile. You can disconnect it in Settings |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
 | **Technical data:** IP address, browser user agent, request time, path and query string (for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
@@ -61,7 +61,10 @@ we do not profile you. The emails we send: to verify your address, reset a
 password, confirm security changes (password changed, account or login
 deleted, added to or removed from an account, role changed); the optional
 alerts and reminders you can switch off in Settings → Notifications or with the
-link in each of those emails; and, only if you asked for them, the
+link in each of those emails (new sign-in and connection alerts, a timer still
+running, and, to account owners only, budget alerts when a client's or board's
+budget reaches 80% and when it is used up, with the hours or amounts used); and,
+only if you asked for them, the
 getting-started emails described above. No tracking pixels or tracked links.
 Any other marketing emails only with your separate consent (we send none today).
 
