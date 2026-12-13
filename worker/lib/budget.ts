@@ -104,6 +104,10 @@ export function monthStart(tzOffsetMin: number, now = Date.now()): string {
  * client's budget. The one place that counts budgets: Reports, get_report, the in-app
  * alerts (through the report) and the budget alert emails (lib/budgetAlerts.ts, as the
  * owner, in UTC) all read it.
+ *
+ * Budgets are taken in a stable order (clients by id, then boards by id). Without `page`
+ * the first MAX_BUDGETS are counted (the report); with `page` exactly that slice of the
+ * whole list, without the cap (the cron pages through an account across runs).
  */
 export async function budgetStatuses(
   env: Env,
@@ -111,6 +115,7 @@ export async function budgetStatuses(
   clientFilter: string | null,
   tzOffsetMin: number,
   now = Date.now(),
+  page?: { offset: number; limit: number },
 ): Promise<BudgetStatus[]> {
   const vis = visibleBoards(who, "b");
   const since = monthStart(tzOffsetMin, now);
@@ -133,7 +138,8 @@ export async function budgetStatuses(
          FROM clients c
         WHERE c.user_id = ? AND c.budget_kind IS NOT NULL
           AND (? IS NULL OR c.id = ?)
-          AND (NOT ? OR c.id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?))`,
+          AND (NOT ? OR c.id IN (SELECT vc.client_id FROM viewer_clients vc WHERE vc.user_id = ?))
+        ORDER BY c.id`,
     )
       .bind(who.accountId, filterClient, filterClient, isNarrowed(who) ? 1 : 0, who.actorId)
       .all<{ id: string; name: string; kind: "hours" | "money"; amount: number; period: "total" | "month"; currency: string }>();
@@ -143,7 +149,8 @@ export async function budgetStatuses(
   const vb = await env.DB.prepare(
     `SELECT b.id, b.name, b.client_id, b.budget_kind AS kind, b.budget_amount AS amount, b.budget_period AS period, cl.currency
        FROM boards b LEFT JOIN clients cl ON cl.id = b.client_id
-      WHERE ${vis.sql} AND b.budget_kind IS NOT NULL ${filterSql}`,
+      WHERE ${vis.sql} AND b.budget_kind IS NOT NULL ${filterSql}
+      ORDER BY b.id`,
   )
     .bind(...vis.binds, ...(filterClient ? [filterClient] : []))
     .all<{ id: string; name: string; client_id: string | null; kind: "hours" | "money"; amount: number; period: "total" | "month"; currency: string | null }>();
@@ -151,7 +158,8 @@ export async function budgetStatuses(
 
   const out: BudgetStatus[] = [];
   // One query per budget: keep it bounded (D1 has a per-request query limit).
-  for (const t of targets.slice(0, MAX_BUDGETS)) {
+  const slice = page ? targets.slice(page.offset, page.offset + page.limit) : targets.slice(0, MAX_BUDGETS);
+  for (const t of slice) {
     if (t.kind === "money" && (!who.seesMoney || !t.currency)) continue;
     const where = t.scope === "client" ? "b.client_id = ?" : "b.id = ?";
     const fromSql = t.period === "month" ? "AND te.started_at >= ?" : "";

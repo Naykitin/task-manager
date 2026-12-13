@@ -37,8 +37,10 @@ CREATE TABLE IF NOT EXISTS users (
   -- Getting-started emails, each sent once (migrations/0036_onboarding_emails.sql).
   welcome_email_at         TEXT,
   getting_started_email_at TEXT,
-  -- When the hourly cron last checked this owner's budgets (migrations/0039_budget_alerts.sql).
-  budget_alerts_checked_at TEXT
+  -- When the hourly cron last finished checking this owner's budgets, and where an
+  -- unfinished pass continues (migrations/0039_budget_alerts.sql).
+  budget_alerts_checked_at TEXT,
+  budget_alerts_offset     INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_users_account ON users(account_id) WHERE account_id IS NOT NULL;
 

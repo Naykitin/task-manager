@@ -379,7 +379,9 @@ export function compose(
 
 /**
  * Sends one service email: only while EMAIL_FLOWS is on, and within the recipient
- * address's per-topic cap. Never throws.
+ * address's per-topic cap. Never throws. "skipped" and "capped" mean nothing reached
+ * the provider (switched off, a cap, or a database error while counting): callers that
+ * claimed the email give the claim back. "failed": the provider was asked and failed.
  */
 export async function deliver(
   env: Env,
@@ -389,7 +391,14 @@ export async function deliver(
 ): Promise<SendOutcome | "skipped"> {
   try {
     if (!emailFlowsEnabled(env)) return "skipped";
-    if (!(await claimRecipientSlot(env, msg.to, cap.topic, cap.max))) return "skipped";
+    let slot: boolean;
+    try {
+      slot = await claimRecipientSlot(env, msg.to, cap.topic, cap.max);
+    } catch (e) {
+      console.error("service email not sent (counting failed):", e instanceof Error ? e.message : "unknown error");
+      return "skipped";
+    }
+    if (!slot) return "skipped";
     return await sendEmailQuietly(env, msg, kind);
   } catch (e) {
     console.error("service email not sent:", e instanceof Error ? e.message : "unknown error");

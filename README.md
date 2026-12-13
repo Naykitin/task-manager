@@ -861,14 +861,23 @@ Report) and carries the one-click opt-out (`/unsubscribe#budget.…`, List-Unsub
   budget PATCH (REST or MCP) that really changes kind, amount or period also clears both
   in the same `UPDATE` (`resetBudgetAlerts`). A budget that jumps past 100% gets only the
   "used up" email. Claimed with a conditional `UPDATE` before the send (racing runs send
-  once); a send the daily or per-address cap refused gives the claims back, a provider
-  failure keeps them.
-- **Bounded**: up to 50 owner accounts and about 300 budgets (one query each) per run;
-  accounts take turns by `users.budget_alerts_checked_at`.
+  once); a send that never reached the provider (the daily or per-address cap, or a
+  database error while counting it) gives the claims back, a provider failure keeps them.
+- **Bounded by D1 queries**: the job runs through a metered database binding and stops
+  at 400 queries a run (a batch counts each statement), leaving the rest of the
+  per-invocation limit to the other cron jobs; up to 50 owner accounts a run. Every budget
+  is counted (no cap of 100 like the report): an account with more budgets than fit is
+  counted a page at a time in a stable order (clients, then boards, by id) and continues
+  on the next run (`users.budget_alerts_offset`); accounts take turns by
+  `users.budget_alerts_checked_at`.
+- Client and board names (a member may name a board) are cleaned like display names:
+  letters, digits, spaces and `. - '`, a dot before a letter or digit becomes a space,
+  at most 60 characters.
 - The in-app alert (Settings → Notifications → Budgets, per device, while the app is
   open) stays as it was.
 - Data: migration `0039_budget_alerts.sql` (the alert columns on `clients` and `boards`,
-  in the owner's export and deleted with the rows; `users.budget_alerts_checked_at`;
+  in the owner's export and deleted with the rows; `users.budget_alerts_checked_at` and
+  `budget_alerts_offset`;
   `email_prefs.budget_alerts`; the kind `budget` in `email_send_counts`).
 
 ### Getting-started emails (package 2, `EMAIL_FLOWS=1` and `ONBOARDING_EMAILS=1`)

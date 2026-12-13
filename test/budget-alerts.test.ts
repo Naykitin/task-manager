@@ -5,7 +5,7 @@
 import { env } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { capturedEmails, type EmailMessage } from "../worker/lib/email.ts";
-import { MAX_BUDGETS_PER_RUN, runBudgetAlerts, SUBJECT_USED_UP, SUBJECT_WARN } from "../worker/lib/budgetAlerts.ts";
+import { QUERY_ALLOWANCE, runBudgetAlerts, SUBJECT_USED_UP, SUBJECT_WARN } from "../worker/lib/budgetAlerts.ts";
 import { unsubscribeToken } from "../worker/lib/notifications.ts";
 import { NOTIFY_CRON, runScheduled } from "../worker/scheduled.ts";
 import { addMember, api, callTool, createApiKey, ok, register, type Session } from "./helpers.ts";
@@ -405,7 +405,93 @@ describe("sent once", () => {
     await runBudgetAlerts(env, NOW);
     const first = await env.DB.prepare("SELECT budget_alerts_checked_at AS at FROM users WHERE id = ?").bind(s.owner.id).first<{ at: string | null }>();
     expect(first?.at).toBe(new Date(NOW).toISOString());
-    expect(MAX_BUDGETS_PER_RUN).toBeGreaterThan(0);
+    expect(QUERY_ALLOWANCE).toBeLessThan(1000);
+  });
+
+  it("a send that never reached the provider (counting failed) gives the claims back", async () => {
+    const s = await setup("dberror");
+    await setClientBudget(s, { kind: "hours", hours: 10, period: "total" });
+    await track(s, 8 * H);
+    // The recipient and daily counters are batches: make every batch fail.
+    const db = env.DB;
+    const broken = {
+      ...env,
+      DB: {
+        prepare: (sql: string) => db.prepare(sql),
+        batch: async () => {
+          throw new Error("D1 is down");
+        },
+      } as unknown as D1Database,
+    } as typeof env;
+    expect(await runBudgetAlerts(broken, NOW)).toBe(0);
+    expect(alerts(s.owner.email)).toEqual([]);
+    expect(await records("clients", s.clientId)).toEqual({ a80: null, a100: null });
+    await runBudgetAlerts(env, NOW);
+    expect(alerts(s.owner.email)).toHaveLength(1);
+  });
+
+  it("every budget of an account is counted, a page per run when the query allowance is small", async () => {
+    const owner = await register("budget-pages@example.test");
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const board = await ok("/api/boards", { method: "POST", as: owner, body: { name: `Page board ${i}` } });
+      const column = await ok("/api/columns", { method: "POST", as: owner, body: { board_id: board.board.id, name: "Doing" } });
+      const task = await ok("/api/tasks", { method: "POST", as: owner, body: { column_id: column.column.id, title: "Work" } });
+      const s: Setup = { owner, clientId: "", boardId: board.board.id, taskId: task.task.id };
+      await setBoardBudget(s, { kind: "hours", hours: 1, period: "total" });
+      await track(s, 2 * H);
+      ids.push(board.board.id);
+    }
+    // Room for the candidate query, one account and two budgets per run.
+    const small = 1 + 14 + 2 * 3;
+    for (let run = 0; run < 3; run++) await runBudgetAlerts(env, NOW, small);
+    const sent = alerts(owner.email);
+    expect(sent).toHaveLength(3);
+    const lines = sent.flatMap((m) => m.text.split("\n").filter((l) => l.startsWith('- Board "Page board')));
+    expect(lines).toHaveLength(5);
+    expect(new Set(lines).size).toBe(5);
+    for (const id of ids) expect((await records("boards", id))?.a100).toBe("hours:3600:total:|total");
+    // The pass is finished: back in the queue, nothing more to send.
+    const row = await env.DB.prepare("SELECT budget_alerts_offset AS o, budget_alerts_checked_at AS at FROM users WHERE id = ?")
+      .bind(owner.id)
+      .first<{ o: number; at: string | null }>();
+    expect(row).toEqual({ o: 0, at: new Date(NOW).toISOString() });
+    await runBudgetAlerts(env, NOW);
+    expect(alerts(owner.email)).toHaveLength(3);
+  });
+});
+
+describe("one email per account", () => {
+  it("two accounts over 80% each get only their own budgets", async () => {
+    const a = await setup("pair-a");
+    const b = await setup("pair-b");
+    await setClientBudget(a, { kind: "hours", hours: 10, period: "total" });
+    await setBoardBudget(b, { kind: "money", amount_minor: 20000, period: "total" });
+    await track(a, 9 * H);
+    await track(b, 2 * H, { rate: 10000 });
+    await runBudgetAlerts(env, NOW);
+    const [ma] = alerts(a.owner.email);
+    const [mb] = alerts(b.owner.email);
+    expect(alerts(a.owner.email)).toHaveLength(1);
+    expect(alerts(b.owner.email)).toHaveLength(1);
+    expect(ma.text).toContain('- Client "Acme pair-a": 90% used.');
+    expect(ma.text).not.toContain("pair-b");
+    expect(ma.text).not.toContain("EUR");
+    expect(mb.text).toContain('- Board "Site pair-b": used up (100%). 200.00 EUR of 200.00 EUR in total.');
+    expect(mb.text).not.toContain("pair-a");
+  });
+
+  it("client and board names are cleaned: never a link or a domain", async () => {
+    const s = await setup("names");
+    const member = await addMember(s.owner, "budget-names-member@example.test", "member");
+    await ok(`/api/boards/${s.boardId}`, { method: "PATCH", as: member, body: { name: "Pay now at evil.example/login <b>https://x.test</b>" } });
+    await setBoardBudget(s, { kind: "hours", hours: 1, period: "total" });
+    await track(s, 2 * H);
+    await runBudgetAlerts(env, NOW);
+    const [m] = alerts(s.owner.email);
+    const line = m.text.split("\n").find((l) => l.startsWith("- Board"))!;
+    expect(line).not.toMatch(/evil\.example|https?:|x\.test|[<>/]/);
+    expect(line).toContain('"Pay now at evil example login b https x test b"');
   });
 });
 

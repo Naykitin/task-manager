@@ -27,12 +27,23 @@
 // Claim before send (like lib/onboarding.ts): one conditional UPDATE per budget and
 // threshold, which also re-checks that the budget is still the one counted, so racing
 // cron runs or retries never send twice. All budgets of one account that crossed a
-// threshold in a run go out in ONE email. A send the daily cap refused, or that the
-// per-address cap or a switched-off flag skipped, gives the claims back (a later run tries
-// again); a provider failure keeps them (never twice, at worst never).
+// threshold in a run go out in ONE email. A send that never reached the provider (the
+// daily cap, the per-address cap, a switched-off flag, or a database error while counting
+// it) gives the claims back, so a later run tries again; a provider failure keeps them
+// (never twice, at worst never).
 //
-// Bounded per run: accounts take turns (users.budget_alerts_checked_at, oldest first) and a
-// run stops after about MAX_BUDGETS_PER_RUN budgets (one query each).
+// Bounded per run by D1 QUERIES, not by budgets: the job runs through a metered copy of
+// the database binding and stops when QUERY_ALLOWANCE is spent (the timer and onboarding
+// jobs share the invocation and its per-invocation query limit). Every budget of an
+// account is counted (no cap of 100 like the report): an account with more budgets than
+// fit in what is left of a run is counted a page at a time, in a stable order, and
+// continues where it stopped on the next run (users.budget_alerts_offset). Accounts take
+// turns: an unfinished pass first, then the oldest finished one
+// (users.budget_alerts_checked_at).
+//
+// Names in the email (a board may be named by a member) are cleaned like display names
+// (notifications.ts safePersonName): letters, digits, spaces and . - ' only, and a dot
+// before a letter or digit becomes a space, so a name can never be a link or a domain.
 //
 // Quiet like lib/notifications.ts: never throws out of the job for one account, logs no
 // address and no budget name.
@@ -43,15 +54,22 @@ import { hasFeature } from "../plan.ts";
 import { budgetStatuses } from "./budget.ts";
 import type { EmailMessage } from "./email.ts";
 import { emailFlowsEnabled } from "./flags.ts";
-import { appOrigin, compose, deliver, unsubscribeToken } from "./notifications.ts";
+import { appOrigin, compose, deliver, safePersonName, unsubscribeToken } from "./notifications.ts";
 
 /** The two thresholds, as BudgetStatus.ratio values. */
 export const WARN_RATIO = 0.8;
 export const USED_UP_RATIO = 1;
 /** Owner accounts looked at per run (at most). */
 const ACCOUNTS_PER_RUN = 50;
-/** Budgets counted per run (one query each); the first account is always checked. */
-export const MAX_BUDGETS_PER_RUN = 300;
+/**
+ * D1 queries this job may use per run (a batch counts each statement). Workers Paid allow
+ * 1000 per invocation; the rest is left to the timer and getting-started jobs.
+ */
+export const QUERY_ALLOWANCE = 400;
+/** Queries one account can cost besides its budgets: reading them, the turn, the email. */
+const ACCOUNT_QUERIES = 14;
+/** Queries one budget can cost: counting it, a claim, a claim given back. */
+const BUDGET_QUERIES = 3;
 
 export const SUBJECT_USED_UP = "Naykit budget alert: a budget is used up";
 export const SUBJECT_WARN = "Naykit budget alert: a budget reached 80%";
@@ -68,14 +86,12 @@ export function alertKey(s: Pick<BudgetStatus, "kind" | "limit" | "period" | "cu
 
 // ---- Text -------------------------------------------------------------------------
 
-/** A client or board name fit for one line of an email: no control characters, at most 80. */
-function cleanName(name: string): string {
-  const clean = name
-    .normalize("NFC")
-    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return (clean.length > 80 ? `${clean.slice(0, 79)}…` : clean) || "(no name)";
+/**
+ * A client or board name fit for an email: cleaned like a display name (safePersonName),
+ * at most 60 characters, so a name typed by a member can never be a link or a domain.
+ */
+export function cleanName(name: string): string {
+  return safePersonName(name, 60) ?? "(no name)";
 }
 
 /** Decimal places of a currency (2 for EUR, 0 for JPY), like src/format.ts currencyDigits. */
@@ -157,17 +173,59 @@ async function release(env: Env, accountId: string, s: BudgetStatus, level: Leve
 
 // ---- The hourly job ---------------------------------------------------------------
 
+/** Counts the D1 queries made through it (each statement of a batch counts). */
+class Meter {
+  used = 0;
+  wrap(env: Env): Env {
+    const meter = this;
+    const db = env.DB;
+    class Stmt {
+      constructor(readonly inner: D1PreparedStatement) {}
+      bind(...values: unknown[]) {
+        return new Stmt(this.inner.bind(...values));
+      }
+      first<T>(col?: string): Promise<T | null> {
+        meter.used += 1;
+        return col === undefined ? this.inner.first<T>() : this.inner.first<T>(col);
+      }
+      run<T>() {
+        meter.used += 1;
+        return this.inner.run<T>();
+      }
+      all<T>() {
+        meter.used += 1;
+        return this.inner.all<T>();
+      }
+    }
+    const metered = {
+      prepare: (sql: string) => new Stmt(db.prepare(sql)),
+      batch: (stmts: unknown[]) => {
+        meter.used += stmts.length;
+        return db.batch(stmts.map((x) => (x instanceof Stmt ? x.inner : (x as D1PreparedStatement))));
+      },
+    };
+    return { ...env, DB: metered as unknown as D1Database };
+  }
+}
+
 interface OwnerRow extends IdentityRow {
   id: string;
   email: string;
   budgets: number;
+  budget_alerts_offset: number;
 }
 
-/** One owner: claims what is due, sends one email. Returns true when it went out. */
-async function alertOwner(env: Env, origin: string, owner: OwnerRow, now: number): Promise<boolean> {
+/** Counts one page of an owner's budgets, claims what is due, sends one email. True when it went out. */
+async function alertOwner(
+  env: Env,
+  origin: string,
+  owner: OwnerRow,
+  page: { offset: number; limit: number },
+  now: number,
+): Promise<boolean> {
   const who = identityFromRow(owner.id, owner);
   if (who.role !== "owner" || !hasFeature(who, "budgets")) return false;
-  const statuses = await budgetStatuses(env, who, null, 0, now);
+  const statuses = await budgetStatuses(env, who, null, 0, now, page);
   const claimed: { status: BudgetStatus; level: Level; key: string }[] = [];
   for (const s of statuses) {
     if (s.ratio < WARN_RATIO) continue;
@@ -178,16 +236,23 @@ async function alertOwner(env: Env, origin: string, owner: OwnerRow, now: number
   if (!claimed.length) return false;
   // Used up first, then the fullest.
   claimed.sort((a, b) => b.level - a.level || b.status.ratio - a.status.ratio);
-  const token = await unsubscribeToken(env, owner.id, "budget_alerts");
-  const msg: EmailMessage = compose(
-    env,
-    origin,
-    owner.email,
-    claimed[0].level === 100 ? SUBJECT_USED_UP : SUBJECT_WARN,
-    alertBody(origin, claimed, now),
-    { reason: "budget alerts are on for your Naykit account", unsubscribe: { type: "budget_alerts", token } },
-  );
-  const outcome = await deliver(env, "budget", msg, { topic: "budget" });
+  let outcome: Awaited<ReturnType<typeof deliver>>;
+  try {
+    const token = await unsubscribeToken(env, owner.id, "budget_alerts");
+    const msg: EmailMessage = compose(
+      env,
+      origin,
+      owner.email,
+      claimed[0].level === 100 ? SUBJECT_USED_UP : SUBJECT_WARN,
+      alertBody(origin, claimed, now),
+      { reason: "budget alerts are on for your Naykit account", unsubscribe: { type: "budget_alerts", token } },
+    );
+    outcome = await deliver(env, "budget", msg, { topic: "budget" });
+  } catch (e) {
+    // Nothing reached the provider (deliver itself never throws).
+    console.error("budget alert not sent:", e instanceof Error ? e.message : "unknown error");
+    outcome = "skipped";
+  }
   if (outcome === "capped" || outcome === "skipped") {
     for (const c of claimed) await release(env, who.accountId, c.status, c.level, c.key);
   }
@@ -196,16 +261,19 @@ async function alertOwner(env: Env, origin: string, owner: OwnerRow, now: number
 
 /**
  * Hourly (scheduled.ts NOTIFY_CRON): budget alert emails to account owners. Returns how
- * many emails went out (one per owner at most). Does nothing while EMAIL_FLOWS is off.
+ * many emails went out (one per owner and run at most). Does nothing while EMAIL_FLOWS is
+ * off. `allowance`: the D1 queries it may use (tests lower it).
  */
-export async function runBudgetAlerts(env: Env, now = Date.now()): Promise<number> {
+export async function runBudgetAlerts(env: Env, now = Date.now(), allowance = QUERY_ALLOWANCE): Promise<number> {
   if (!emailFlowsEnabled(env)) return 0;
   const origin = appOrigin(env);
   if (!origin) return 0;
-  const { results } = await env.DB.prepare(
-    `SELECT id, email, budgets, account_id, role, viewer_scope, members_see_money, members_see_activity, plan,
-            auto_stop_hours, terms_accepted, owner_verified_at, owner_created_at FROM (
-       SELECT u.id, u.email, u.budget_alerts_checked_at, ${IDENTITY_COLUMNS},
+  const meter = new Meter();
+  const db = meter.wrap(env);
+  const { results } = await db.DB.prepare(
+    `SELECT id, email, budgets, budget_alerts_offset, account_id, role, viewer_scope, members_see_money, members_see_activity,
+            plan, auto_stop_hours, terms_accepted, owner_verified_at, owner_created_at FROM (
+       SELECT u.id, u.email, u.budget_alerts_checked_at, u.budget_alerts_offset, ${IDENTITY_COLUMNS},
               (SELECT COUNT(*) FROM clients c WHERE c.user_id = u.id AND c.budget_kind IS NOT NULL)
             + (SELECT COUNT(*) FROM boards b WHERE b.user_id = u.id AND b.budget_kind IS NOT NULL) AS budgets
          FROM users u LEFT JOIN email_prefs p ON p.user_id = u.id
@@ -213,22 +281,32 @@ export async function runBudgetAlerts(env: Env, now = Date.now()): Promise<numbe
           AND u.email_verified_at IS NOT NULL
           AND COALESCE(p.budget_alerts, 1) = 1)
       WHERE budgets > 0
-      ORDER BY budget_alerts_checked_at IS NOT NULL, budget_alerts_checked_at, id
+      ORDER BY budget_alerts_offset = 0, budget_alerts_checked_at IS NOT NULL, budget_alerts_checked_at, id
       LIMIT ?`,
   )
     .bind(ACCOUNTS_PER_RUN)
     .all<OwnerRow>();
 
   let sent = 0;
-  let counted = 0;
   const nowIso = new Date(now).toISOString();
   for (const owner of results) {
-    if (counted > 0 && counted + owner.budgets > MAX_BUDGETS_PER_RUN) break;
-    counted += owner.budgets;
+    const left = Math.floor((allowance - meter.used - ACCOUNT_QUERIES) / BUDGET_QUERIES);
+    if (left < 1) break;
+    // Budgets added or removed since the offset was stored: start over when it is past the end.
+    const offset = owner.budget_alerts_offset > 0 && owner.budget_alerts_offset < owner.budgets ? owner.budget_alerts_offset : 0;
+    const page = { offset, limit: left };
+    const done = offset + left >= owner.budgets;
     try {
-      // Its turn is used even when something below fails, so one account cannot hold up the rest.
-      await env.DB.prepare("UPDATE users SET budget_alerts_checked_at = ? WHERE id = ? AND account_id IS NULL").bind(nowIso, owner.id).run();
-      if (await alertOwner(env, origin, owner, now)) sent += 1;
+      // The turn is recorded first, so one failing account cannot hold up the rest: a
+      // finished pass goes to the back of the queue, an unfinished one continues next run.
+      await db.DB.prepare(
+        done
+          ? "UPDATE users SET budget_alerts_checked_at = ?, budget_alerts_offset = 0 WHERE id = ? AND account_id IS NULL"
+          : "UPDATE users SET budget_alerts_offset = ? WHERE id = ? AND account_id IS NULL",
+      )
+        .bind(done ? nowIso : offset + left, owner.id)
+        .run();
+      if (await alertOwner(db, origin, owner, page, now)) sent += 1;
     } catch (e) {
       console.error("budget alert not sent:", e instanceof Error ? e.message : "unknown error");
     }

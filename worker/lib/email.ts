@@ -231,6 +231,18 @@ export class EmailCapReached extends Error {
   }
 }
 
+/**
+ * Thrown by sendEmail when counting the send failed (a database error) before anything
+ * reached the provider: no slot was taken and nothing was sent, so callers treat it like
+ * the cap ("capped": try again later) rather than like a provider failure.
+ */
+export class EmailNotAttempted extends Error {
+  constructor(cause: unknown) {
+    super(`email: not sent, counting it failed (${cause instanceof Error ? cause.message : "unknown error"})`);
+    this.name = "EmailNotAttempted";
+  }
+}
+
 /** Where the once-a-day-per-kind cap alert goes (an object so tests can watch it). */
 export const emailAlerts = {
   capReached(kind: EmailKind): void {
@@ -286,8 +298,14 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
   if (msg.replyTo !== undefined && !isHeaderSafeAddress(msg.replyTo)) throw new Error("email: the Reply-To address is not valid");
   provider.check?.(env, msg);
   const now = Date.now();
-  if (!(await claimSendSlot(env, kind, kindDailyLimit(env, kind), now))) {
-    await capReached(env, kind, now);
+  let slot: boolean;
+  try {
+    slot = await claimSendSlot(env, kind, kindDailyLimit(env, kind), now);
+  } catch (e) {
+    throw new EmailNotAttempted(e);
+  }
+  if (!slot) {
+    await capReached(env, kind, now).catch(() => undefined);
     throw new EmailCapReached();
   }
   await provider.send(env, msg);
@@ -296,9 +314,9 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
 /**
  * Sends without failing the caller: errors are logged by message only (never the
  * email). For ctx.waitUntil() on routes whose answer must not reveal anything.
- * Returns what happened: "sent" (or sending is off), "capped" (the daily cap refused
- * it, no slot was taken) or "failed" (misconfigured, or the provider failed after a slot
- * was taken).
+ * Returns what happened: "sent" (or sending is off), "capped" (nothing reached the
+ * provider and no slot was taken: the daily cap refused it, or counting it failed) or
+ * "failed" (misconfigured, or the provider failed after a slot was taken).
  */
 export async function sendEmailQuietly(env: Env, msg: EmailMessage, kind: EmailKind): Promise<SendOutcome> {
   try {
@@ -314,6 +332,10 @@ export type SendOutcome = "sent" | "capped" | "failed";
 /** Classifies an error from sendEmail, logging it by message only (the cap is already logged). */
 export function sendFailure(e: unknown): Exclude<SendOutcome, "sent"> {
   if (e instanceof EmailCapReached) return "capped";
+  if (e instanceof EmailNotAttempted) {
+    console.error(e.message);
+    return "capped";
+  }
   console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
   return "failed";
 }

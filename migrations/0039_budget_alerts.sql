@@ -8,8 +8,10 @@
 --   current key has not been alerted: a new month, or a changed budget, starts afresh.
 --   The budget PATCH also clears both when the budget really changes. NULL for every
 --   row today. Deleted with the row; in the owner's export.
--- users.budget_alerts_checked_at: when the cron last looked at the account's budgets, so
---   accounts take turns when there are more than one run can check (owner logins only).
+-- users.budget_alerts_checked_at: when the cron last finished a pass over the account's
+--   budgets, so accounts take turns when there are more than one run can check (owner
+--   logins only). users.budget_alerts_offset: where the pass continues when an account has
+--   more budgets than one run can count (0 = from the start).
 -- email_prefs.budget_alerts: the switch (default on: a notice about limits the owner set
 --   themselves; one-click opt-out in each email, Settings > Notifications). Every insert
 --   writes it explicitly. Old code ignores it; a row it writes gets the default (on).
@@ -23,6 +25,7 @@ ALTER TABLE boards ADD COLUMN budget_alert_80 TEXT;
 ALTER TABLE boards ADD COLUMN budget_alert_100 TEXT;
 
 ALTER TABLE users ADD COLUMN budget_alerts_checked_at TEXT;
+ALTER TABLE users ADD COLUMN budget_alerts_offset INTEGER NOT NULL DEFAULT 0;
 
 ALTER TABLE email_prefs ADD COLUMN budget_alerts INTEGER NOT NULL DEFAULT 1 CHECK (budget_alerts IN (0, 1));
 
