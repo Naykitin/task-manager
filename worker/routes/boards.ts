@@ -18,7 +18,7 @@ import { can, isNarrowed, ownHoursOnly, requireCan, visibleBoards } from "../per
 import { assigneeColumn } from "../lib/assignee.ts";
 import { FREE_BOARD_LIMIT, hasFeature, requireBoardSlot, requirePlan } from "../plan.ts";
 import { stopTimersOutsideScope } from "../lib/scope.ts";
-import { type BudgetColumns, parseBudget, withBudget } from "../lib/budget.ts";
+import { type BudgetColumns, parseBudget, resetBudgetAlerts, withBudget } from "../lib/budget.ts";
 import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
 import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
@@ -187,6 +187,7 @@ export async function updateBoard(
       cols: ["budget_kind", "budget_amount", "budget_period"],
       values: [kind, amount, period],
       base: baseFor("budget", parseBudget),
+      alsoSet: resetBudgetAlerts([kind, amount, period]),
     });
   }
   if (writes.length === 0) {

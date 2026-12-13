@@ -116,6 +116,8 @@ export interface Env {
    * (public/landing/analytics.js); unset: no analytics and no banner.
    */
   GA_MEASUREMENT_ID?: string;
+  /** D1 queries the budget alert job may use per cron run (lib/budgetAlerts.ts queryAllowance). */
+  BUDGET_ALERT_QUERIES?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */
   MCP_LIMITER?: RateLimit;
   AUTH_LIMITER?: RateLimit;

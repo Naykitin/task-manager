@@ -271,6 +271,7 @@ describe("switched off", () => {
       timer_running: true,
       timer_hours: 4,
       onboarding_tips: false,
+      budget_alerts: true,
     });
     await runAt(Date.now() + 3 * DAY + 60_000);
     expect(sentTo(s.email, FOLLOW_UP_SUBJECT)).toHaveLength(0);

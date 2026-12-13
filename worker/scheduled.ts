@@ -2,6 +2,7 @@
 // strings must match wrangler.jsonc "triggers".
 import type { Env } from "./env.ts";
 import { runBackup } from "./lib/backup.ts";
+import { queryAllowance, runBudgetAlerts } from "./lib/budgetAlerts.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import { runTimerReminders } from "./lib/notifications.ts";
 import { runOnboardingEmails } from "./lib/onboarding.ts";
@@ -27,6 +28,9 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     if (onboarding.welcome || onboarding.followUp) {
       console.log(`getting-started emails: ${onboarding.welcome} welcome, ${onboarding.followUp} follow-up sent`);
     }
+    // Budget alerts to account owners (lib/budgetAlerts.ts): a budget at 80% or used up.
+    const budgets = await runBudgetAlerts(env, now, queryAllowance(env));
+    if (budgets) console.log(`budget alerts: ${budgets} sent`);
     return;
   }
   console.warn(`scheduled: no job for cron "${cron}"`);

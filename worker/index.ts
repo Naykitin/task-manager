@@ -91,7 +91,8 @@ const handler = {
   /**
    * Cron triggers (wrangler.jsonc "triggers"), dispatched by their schedule string:
    *   BACKUP_CRON  daily D1 backup to R2 (off until the bucket exists; see wrangler.jsonc)
-   *   NOTIFY_CRON  hourly service emails (timer still running), only while EMAIL_FLOWS is on
+   *   NOTIFY_CRON  hourly service emails (timer still running, getting-started, budget alerts),
+   *                only while EMAIL_FLOWS is on
    * Awaited and not caught, so a failure shows as a failed cron run (and can alert)
    * instead of a silent success.
    */

@@ -16,9 +16,12 @@ function initialTab(): Tab {
   }
 }
 
-/** The Time screen: the Timesheet (entries by day) or the Report (totals, money, budgets). */
-export function TimeView() {
-  const [tab, setTab] = useState<Tab>(initialTab);
+/**
+ * The Time screen: the Timesheet (entries by day) or the Report (totals, money, budgets).
+ * `report`: open on the Report (the /time/report link of the budget alert emails).
+ */
+export function TimeView({ report = false }: { report?: boolean }) {
+  const [tab, setTab] = useState<Tab>(() => (report ? "report" : initialTab()));
   const { hasPro } = usePerms();
   return (
     <div className="time-view">

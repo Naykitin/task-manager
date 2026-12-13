@@ -176,8 +176,8 @@ export function activeProvider(env: Env): string | null {
 // A safety net against abuse and cost, on top of the per-login and per-address limits
 // of routes/email.ts: at most EMAIL_DAILY_LIMIT emails of each kind per UTC day go to
 // the provider. Each kind has its own budget, so a flood of sign-ups (verify) cannot
-// use up the password resets; the total is at most 5x the limit (1250 a day by default,
-// about EUR 0.31 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
+// use up the password resets; the total is at most 7x the limit plus the contact form's
+// CONTACT_DAILY_LIMIT (1850 a day by default, about EUR 0.46 at Scaleway's EUR 0.25 per 1000). Counted in D1 (email_send_counts,
 // migration 0031; no personal data). Every attempt handed to a provider takes a slot,
 // even when the provider then fails; nothing is counted while sending is off.
 
@@ -191,11 +191,13 @@ export function activeProvider(env: Env): string | null {
  *   notify    reminders the person can switch off: timer still running
  *   onboarding  getting-started emails (lib/onboarding.ts): the welcome and its one
  *             follow-up; switchable
+ *   budget    budget alerts to account owners (lib/budgetAlerts.ts): a budget at 80% or
+ *             used up; hourly cron; switchable
  *   contact   the landing's contact form, to our own inbox (CONTACT_EMAIL); its budget
  *             is the lower of EMAIL_DAILY_LIMIT and CONTACT_DAILY_LIMIT
  * A flood of one kind (sign-ups, a cron run) cannot use up the budget of another.
  */
-export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact" | "onboarding";
+export type EmailKind = "reset" | "verify" | "service" | "security" | "notify" | "contact" | "onboarding" | "budget";
 
 export const DEFAULT_EMAIL_DAILY_LIMIT = 250;
 /**
@@ -226,6 +228,18 @@ export class EmailCapReached extends Error {
   constructor() {
     super("email: the daily limit is reached");
     this.name = "EmailCapReached";
+  }
+}
+
+/**
+ * Thrown by sendEmail when counting the send failed (a database error) before anything
+ * reached the provider: no slot was taken and nothing was sent, so callers treat it like
+ * the cap ("capped": try again later) rather than like a provider failure.
+ */
+export class EmailNotAttempted extends Error {
+  constructor(cause: unknown) {
+    super(`email: not sent, counting it failed (${cause instanceof Error ? cause.message : "unknown error"})`);
+    this.name = "EmailNotAttempted";
   }
 }
 
@@ -284,8 +298,14 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
   if (msg.replyTo !== undefined && !isHeaderSafeAddress(msg.replyTo)) throw new Error("email: the Reply-To address is not valid");
   provider.check?.(env, msg);
   const now = Date.now();
-  if (!(await claimSendSlot(env, kind, kindDailyLimit(env, kind), now))) {
-    await capReached(env, kind, now);
+  let slot: boolean;
+  try {
+    slot = await claimSendSlot(env, kind, kindDailyLimit(env, kind), now);
+  } catch (e) {
+    throw new EmailNotAttempted(e);
+  }
+  if (!slot) {
+    await capReached(env, kind, now).catch(() => undefined);
     throw new EmailCapReached();
   }
   await provider.send(env, msg);
@@ -294,9 +314,9 @@ export async function sendEmail(env: Env, msg: EmailMessage, kind: EmailKind): P
 /**
  * Sends without failing the caller: errors are logged by message only (never the
  * email). For ctx.waitUntil() on routes whose answer must not reveal anything.
- * Returns what happened: "sent" (or sending is off), "capped" (the daily cap refused
- * it, no slot was taken) or "failed" (misconfigured, or the provider failed after a slot
- * was taken).
+ * Returns what happened: "sent" (or sending is off), "capped" (nothing reached the
+ * provider and no slot was taken: the daily cap refused it, or counting it failed) or
+ * "failed" (misconfigured, or the provider failed after a slot was taken).
  */
 export async function sendEmailQuietly(env: Env, msg: EmailMessage, kind: EmailKind): Promise<SendOutcome> {
   try {
@@ -312,6 +332,10 @@ export type SendOutcome = "sent" | "capped" | "failed";
 /** Classifies an error from sendEmail, logging it by message only (the cap is already logged). */
 export function sendFailure(e: unknown): Exclude<SendOutcome, "sent"> {
   if (e instanceof EmailCapReached) return "capped";
+  if (e instanceof EmailNotAttempted) {
+    console.error(e.message);
+    return "capped";
+  }
   console.error("email not sent:", e instanceof Error ? e.message : "unknown error");
   return "failed";
 }

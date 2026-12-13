@@ -196,11 +196,11 @@ export async function register(req: Request, env: Env, ctx?: ExecutionContext): 
     await env.DB.batch([
       env.DB.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)").bind(id, email, passwordHash),
       ...(termsVersion ? [recordAcceptance(env, id, termsVersion)] : []),
-      // The opt-in is stored either way, so "off" is an explicit choice too.
-      env.DB.prepare("INSERT INTO email_prefs (user_id, onboarding_tips, updated_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").bind(
-        id,
-        tips ? 1 : 0,
-      ),
+      // The opt-in is stored either way, so "off" is an explicit choice too. Budget alerts
+      // are written explicitly as well (on by default; lib/budgetAlerts.ts).
+      env.DB.prepare(
+        "INSERT INTO email_prefs (user_id, onboarding_tips, budget_alerts, updated_at) VALUES (?, ?, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+      ).bind(id, tips ? 1 : 0),
       ...defaultBoardStatements(env, id),
     ]);
   } catch (e) {

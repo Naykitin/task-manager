@@ -151,7 +151,10 @@
         // (public/landing/analytics.js, legal register row 29). Production: property
         // "Naykit" G-0CYXG3L77K, added at launch (private/launch-day-checklist.md).
         // Staging: property "Naykit staging" (stream staging.naykit.com).
-        "GA_MEASUREMENT_ID": "G-NCSGNMZKTF"
+        "GA_MEASUREMENT_ID": "G-NCSGNMZKTF",
+        // Workers Free: D1 allows 50 queries per invocation, shared with the timer and
+        // getting-started jobs of the same cron run. Drop this once on Workers Paid.
+        "BUDGET_ALERT_QUERIES": "25"
       }
     }
   }
