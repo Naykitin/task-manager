@@ -66,6 +66,16 @@ const ACCOUNTS_PER_RUN = 50;
  * 1000 per invocation; the rest is left to the timer and getting-started jobs.
  */
 export const QUERY_ALLOWANCE = 400;
+
+/**
+ * The allowance for this deployment: BUDGET_ALERT_QUERIES when set (D1 allows only 50
+ * queries per invocation on Workers Free, so a Free account must set a small value),
+ * else QUERY_ALLOWANCE (Workers Paid).
+ */
+export function queryAllowance(env: { BUDGET_ALERT_QUERIES?: string }): number {
+  const n = Number(env.BUDGET_ALERT_QUERIES);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, QUERY_ALLOWANCE) : QUERY_ALLOWANCE;
+}
 /** Queries one account can cost besides its budgets: reading them, the turn, the email. */
 const ACCOUNT_QUERIES = 14;
 /** Queries one budget can cost: counting it, a claim, a claim given back. */
