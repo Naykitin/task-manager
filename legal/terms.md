@@ -219,10 +219,14 @@ it except as described in the Privacy Policy.
   not refund the current period, except within the 14 days of section 6 or
   where the law requires it.
 - We can end the agreement or suspend the account for serious or repeated
-  breaches of these terms (section 7), or with at least 30 days' notice for
-  any other reason (for example if we stop running the Service). With notice,
-  you keep access to export your data until the end, and get back the unused
-  part of any prepaid period.
+  breaches of these terms (section 7). For the Free plan, we can end the
+  agreement for any other reason with at least 30 days' notice. For a paid plan,
+  we can end the subscription at the end of its current paid period with at
+  least 30 days' notice; we only end it early during a paid period for a serious
+  or repeated breach (section 7), or if we stop running the Service altogether,
+  in which case we give at least 30 days' notice and refund the unused part of
+  what you paid. Whenever we end the agreement with notice, you keep access to
+  export your data until the end.
 
 ## 10. AI features and third-party services
 
@@ -252,14 +256,15 @@ contract. These terms do not limit that guarantee.
   negligence, for injury to life, body or health, and wherever the law does not
   allow a limit.
 - Otherwise, for business customers, our total liability in any 12-month
-  period is limited to the amount you paid us in that period, and we are not
-  liable for indirect damage or lost profits.
+  period is limited to the amount you paid us in that period, or €100,
+  whichever is higher, and we are not liable for indirect damage or lost
+  profits.
 - For consumers, liability follows the applicable consumer protection law.
 
-> VERIFY (lawyer): whether a cap equal to the amount paid is valid for business
-> customers on the Free plan (paid €0) under Spanish law (Civil Code arts.
-> 1102-1103; Ley 7/1998 art. 8.1). If not, a fixed minimum (for example "the
-> amount paid, and at least €100") would avoid a zero cap.
+> VERIFY (lawyer): confirm that this B2B liability cap (amount paid in the
+> preceding 12 months, or €100, whichever is higher) is valid for Free and paid
+> business customers under Spanish law (Civil Code arts. 1102-1103; Ley 7/1998
+> art. 8.1).
 
 ## 13. Changes to these terms
 
@@ -273,8 +278,8 @@ change is refunded.
 
 ## 14. Complaints, law and courts
 
-**Complaints.** Write to [support@naykit.com](mailto:support@naykit.com), call
-{{PHONE}}, or write to {{ADDRESS}}, Spain. We confirm receipt by email with a
+**Complaints.** Write to [support@naykit.com](mailto:support@naykit.com) or by
+post to {{ADDRESS}}, Spain. We confirm receipt by email with a
 reference and answer as soon as possible, within 15 days at the latest. We
 have not joined the consumer arbitration system (Sistema Arbitral de Consumo)
 or any other dispute resolution body; if we cannot solve your complaint, our
@@ -294,7 +299,7 @@ designates.
 
 ## 15. Contact
 
-{{OWNER_NAME}} · {{ADDRESS}}, Spain · {{PHONE}} ·
+{{OWNER_NAME}} · {{ADDRESS}}, Spain ·
 [support@naykit.com](mailto:support@naykit.com)
 
 ---

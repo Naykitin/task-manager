@@ -4525,6 +4525,7 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   padding: 16px 24px 24px;
   text-align: center;
 }
+.share-foot a { color: inherit; }
 @media (max-width: 600px) {
   .share-main { padding: 16px; }
   .share-head { padding: 12px 16px; }

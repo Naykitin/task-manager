@@ -83,7 +83,10 @@ export function SharePage() {
         {state.kind === "ok" && <View view={state.view} />}
       </main>
       <footer className="share-foot muted small">
-        Shared with you through Naykit. Read-only.
+        Shared with you through Naykit. Read-only. ·{" "}
+        <a href="/legal/privacy" rel="noreferrer">
+          Privacy
+        </a>
       </footer>
     </div>
   );
