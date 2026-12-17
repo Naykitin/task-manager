@@ -83,7 +83,7 @@ export function ActiveTimerPill({
           onClick={() => setPopoverOpen((v) => !v)}
         >
           <span className="rec-dot" aria-hidden="true" />
-          <span className="time-value live" aria-hidden="true">
+          <span key={timers.length} className="time-value live badge-pop" aria-hidden="true">
             {timers.length} active
           </span>
         </button>
@@ -189,7 +189,9 @@ export function ActiveTimerPill({
             onClick={() => setExpanded((v) => !v)}
           >
             <span className="rec-dot" aria-hidden="true" />
-            <span className="timer-pill-title">{timers.length} active timers</span>
+            <span key={timers.length} className="timer-pill-title badge-pop">
+              {timers.length} active timers
+            </span>
             <span className="muted small">{expanded ? "Hide" : "Show"}</span>
           </button>
           <button

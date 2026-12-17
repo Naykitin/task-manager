@@ -437,3 +437,27 @@ if (contact) {
     fields.email.focus();
   });
 }
+
+/* ---------- Magnetic CTA buttons ---------- */
+// Subtle cursor attraction on pointer-fine devices only (never on touch or reduced motion).
+if (!reduced && matchMedia("(hover: hover) and (pointer: fine)").matches) {
+  const STRENGTH = 0.22;
+  const MAX_PULL = 8;
+  for (const btn of document.querySelectorAll(".cta")) {
+    const reset = () => {
+      btn.classList.remove("is-magnetic");
+      btn.style.setProperty("--mag-x", "0px");
+      btn.style.setProperty("--mag-y", "0px");
+    };
+    btn.addEventListener("pointermove", (e) => {
+      const r = btn.getBoundingClientRect();
+      const dx = clamp((e.clientX - (r.left + r.width / 2)) * STRENGTH, -MAX_PULL, MAX_PULL);
+      const dy = clamp((e.clientY - (r.top + r.height / 2)) * STRENGTH, -MAX_PULL, MAX_PULL);
+      btn.classList.add("is-magnetic");
+      btn.style.setProperty("--mag-x", `${dx.toFixed(2)}px`);
+      btn.style.setProperty("--mag-y", `${dy.toFixed(2)}px`);
+    });
+    btn.addEventListener("pointerleave", reset);
+    btn.addEventListener("pointercancel", reset);
+  }
+}
