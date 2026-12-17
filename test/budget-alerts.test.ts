@@ -49,6 +49,7 @@ interface Setup {
   clientId: string;
   boardId: string;
   taskId: string;
+  nextStart?: number;
 }
 
 /** An owner with one client (100.00 EUR an hour), one board of it, one task. */
@@ -58,14 +59,13 @@ async function setup(tag: string, opts: Parameters<typeof register>[1] = {}): Pr
   const board = await ok("/api/boards", { method: "POST", as: owner, body: { name: `Site ${tag}`, client_id: client.client.id } });
   const column = await ok("/api/columns", { method: "POST", as: owner, body: { board_id: board.board.id, name: "Doing" } });
   const task = await ok("/api/tasks", { method: "POST", as: owner, body: { column_id: column.column.id, title: "Work" } });
-  return { owner, clientId: client.client.id, boardId: board.board.id, taskId: task.task.id };
+  return { owner, clientId: client.client.id, boardId: board.board.id, taskId: task.task.id, nextStart: MONTH_START + 60_000 };
 }
 
-let seq = 0;
 /** A finished entry straight in the database (rate snapshot optional). */
 async function track(s: Setup, seconds: number, opts: { at?: number; rate?: number; currency?: string; userId?: string } = {}) {
-  seq += 1;
-  const start = (opts.at ?? MONTH_START + 60_000) + seq * 1000;
+  const start = opts.at ?? s.nextStart ?? MONTH_START + 60_000;
+  if (opts.at === undefined) s.nextStart = start + seconds * 1000 + 1000;
   await env.DB.prepare(
     "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   )

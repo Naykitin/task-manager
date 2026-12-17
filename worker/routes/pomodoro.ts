@@ -151,7 +151,7 @@ async function advance(env: Env, row: LoadedRow, cfg: PomodoroSettings): Promise
 
     const fresh = Date.now() - endMs <= AUTO_START_GRACE_MS;
     if (cfg.auto_start && fresh) {
-      if (next === "focus") await openEntry(env, row.user_id, row.task_id, iso(endMs));
+      if (next === "focus") await openEntry(env, row.user_id, row.task_id, iso(endMs), { forceSingle: true });
       row.phase = next;
       row.status = "running";
       row.phase_started_at = iso(endMs);
@@ -233,7 +233,7 @@ export async function pomodoroAction(
     }
     await assertPomodoroTask(env, who, body.task_id);
     // openEntry stops whatever the user had running (including a previous focus).
-    await openEntry(env, userId, body.task_id, iso(now));
+    await openEntry(env, userId, body.task_id, iso(now), { forceSingle: true });
     await saveRow(env, {
       user_id: userId,
       task_id: body.task_id,
@@ -263,7 +263,7 @@ export async function pomodoroAction(
     if (row.phase === "focus") {
       if (typeof body.task_id === "string" && body.task_id) row.task_id = body.task_id;
       await assertPomodoroTask(env, who, row.task_id);
-      await openEntry(env, userId, row.task_id, iso(now));
+      await openEntry(env, userId, row.task_id, iso(now), { forceSingle: true });
     }
     row.status = "running";
     row.phase_started_at = iso(now);
@@ -287,7 +287,7 @@ export async function pomodoroAction(
     if (row.status !== "paused") throw new HttpError(409, "The session is not paused");
     if (row.phase === "focus") {
       await assertPomodoroTask(env, who, row.task_id);
-      await openEntry(env, userId, row.task_id, iso(now));
+      await openEntry(env, userId, row.task_id, iso(now), { forceSingle: true });
     }
     row.status = "running";
     row.phase_ends_at = iso(now + (row.remaining_ms ?? phaseMs(cfg, row.phase)));

@@ -334,16 +334,18 @@ export async function getBoard(
     .bind(own ? who.actorId : null, boardId)
     .all<Omit<Task, "running_entry">>();
 
-  // The caller's own single running timer (if any) — attached to its task.
-  const running = await env.DB.prepare(
+  // The caller's running timers (one in single-timer mode, possibly several in parallel mode).
+  const { results: runningRows } = await env.DB.prepare(
     `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
        FROM time_entries
-      WHERE user_id = ? AND ended_at IS NULL
-      ORDER BY started_at DESC
-      LIMIT 1`,
+      WHERE user_id = ? AND ended_at IS NULL`,
   )
     .bind(actorId)
-    .first<TimeEntry>();
+    .all<TimeEntry>();
+  const runningByTask = new Map<string, TimeEntry>();
+  for (const r of runningRows) {
+    if (!runningByTask.has(r.task_id)) runningByTask.set(r.task_id, r);
+  }
 
   // Every link between two tasks on this board, one row per link — expanded
   // into two per-task view entries (one for each side) below.
@@ -408,7 +410,7 @@ export async function getBoard(
   for (const t of tasks.results) {
     const task: Task = {
       ...t,
-      running_entry: running && running.task_id === t.id ? running : null,
+      running_entry: runningByTask.get(t.id) ?? null,
       links: linksByTask.get(t.id) ?? [],
       checklist: checklistByTask.get(t.id) ?? [],
     };

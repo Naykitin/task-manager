@@ -30,13 +30,13 @@ afterAll(() => {
 });
 
 describe("one running timer per login", () => {
-  it("the database refuses a second open entry", async () => {
+  it("the database refuses a second open entry on the same task", async () => {
     await env.DB.prepare("INSERT INTO time_entries (id, task_id, user_id, started_at) VALUES (?, ?, ?, ?)")
       .bind(crypto.randomUUID(), A.taskId, A.owner.id, new Date().toISOString())
       .run();
     await expect(
       env.DB.prepare("INSERT INTO time_entries (id, task_id, user_id, started_at) VALUES (?, ?, ?, ?)")
-        .bind(crypto.randomUUID(), A.otherTaskId, A.owner.id, new Date().toISOString())
+        .bind(crypto.randomUUID(), A.taskId, A.owner.id, new Date().toISOString())
         .run(),
     ).rejects.toThrow(/UNIQUE/);
     await env.DB.prepare("DELETE FROM time_entries WHERE user_id = ? AND ended_at IS NULL").bind(A.owner.id).run();
@@ -107,7 +107,8 @@ describe("same start twice (two Pomodoro auto-advances at once)", () => {
 describe("migration 0024", () => {
   it("closes existing duplicates at the next start and keeps the latest running", async () => {
     const B = await seedAccount("timer-dupes");
-    await env.DB.prepare("DROP INDEX idx_time_entries_one_running").run();
+    await env.DB.prepare("DROP INDEX IF EXISTS idx_time_entries_one_running").run();
+    await env.DB.prepare("DROP INDEX IF EXISTS idx_time_entries_one_running_per_task").run();
     const t0 = Date.parse("2026-11-01T09:00:00.000Z");
     const ids = ["dup-a", "dup-b", "dup-c"];
     for (const [i, id] of ids.entries()) {

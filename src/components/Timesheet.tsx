@@ -314,6 +314,9 @@ export function Timesheet() {
                           style={{ background: c.color ?? "var(--border)" }}
                         />{" "}
                         {c.client_name}
+                        {(c.overlap_seconds ?? 0) > 0 && (
+                          <span className="muted small"> · parallel merged</span>
+                        )}
                       </td>
                       <td className="num">{formatHours(c.duration_seconds)}</td>
                       <td className="num">{formatDuration(c.duration_seconds)}</td>
@@ -398,32 +401,87 @@ export function Timesheet() {
               </div>
             ) : (
               <div className="ts-days">
-                {data.days.map((day) => (
-                  <div key={day.date} className="ts-day">
-                    <div className="ts-day-head">
-                      <span className="ts-day-date">
-                        {formatDate(day.date + "T00:00:00")}
-                      </span>
-                      <span className="ts-day-total">
-                        {formatDuration(day.total_seconds)} ·{" "}
-                        {formatHours(day.total_seconds)}h
-                      </span>
+                {data.days.map((day) => {
+                  // Subtract task durations already shown inside parallel groups so tasks aren't duplicated.
+                  const groupedSecs = new Map<string, number>();
+                  for (const g of day.parallel_groups ?? []) {
+                    for (const t of g.tasks) {
+                      groupedSecs.set(t.task_id, (groupedSecs.get(t.task_id) ?? 0) + t.duration_seconds);
+                    }
+                  }
+                  const soloTasks = day.tasks
+                    .map((t) => ({
+                      ...t,
+                      duration_seconds: t.duration_seconds - (groupedSecs.get(t.task_id) ?? 0),
+                    }))
+                    .filter((t) => t.duration_seconds > 0);
+                  return (
+                    <div key={day.date} className="ts-day">
+                      <div className="ts-day-head">
+                        <span className="ts-day-date">
+                          {formatDate(day.date + "T00:00:00")}
+                        </span>
+                        <span className="ts-day-total">
+                          {formatDuration(day.total_seconds)} ·{" "}
+                          {formatHours(day.total_seconds)}h
+                        </span>
+                      </div>
+                      {day.parallel_groups && day.parallel_groups.length > 0 && (
+                        <div className="ts-parallel-groups">
+                          {day.parallel_groups.map((g, idx) => (
+                            <div key={`${g.client_id ?? "none"}:${g.started_at ?? ""}:${idx}`} className="ts-parallel-group">
+                              <div className="ts-parallel-head">
+                                <span className="ts-parallel-badge">Parallel</span>
+                                <span>
+                                  {g.client_name}
+                                  {g.started_at && g.ended_at && (
+                                    <>
+                                      {" · "}
+                                      {new Date(g.started_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                      –
+                                      {new Date(g.ended_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                                    </>
+                                  )}
+                                </span>
+                                <span className="ts-parallel-total">
+                                  {formatDuration(g.duration_seconds)} counted once
+                                </span>
+                              </div>
+                              <table className="ts-table compact">
+                                <tbody>
+                                  {g.tasks.map((t) => (
+                                    <tr key={t.task_id}>
+                                      <td>{t.task_title}</td>
+                                      <td className="muted">{t.board_name}</td>
+                                      <td className="num muted">
+                                        {formatDuration(t.duration_seconds)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {soloTasks.length > 0 && (
+                        <table className="ts-table compact">
+                          <tbody>
+                            {soloTasks.map((t) => (
+                              <tr key={t.task_id}>
+                                <td>{t.task_title}</td>
+                                <td className="muted">{t.board_name}</td>
+                                <td className="num">
+                                  {formatDuration(t.duration_seconds)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      )}
                     </div>
-                    <table className="ts-table compact">
-                      <tbody>
-                        {day.tasks.map((t) => (
-                          <tr key={t.task_id}>
-                            <td>{t.task_title}</td>
-                            <td className="muted">{t.board_name}</td>
-                            <td className="num">
-                              {formatDuration(t.duration_seconds)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

@@ -172,10 +172,13 @@ CREATE TABLE IF NOT EXISTS time_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id);
 CREATE INDEX IF NOT EXISTS idx_time_entries_user ON time_entries(user_id);
--- At most one running timer per login (ended_at IS NULL), enforced here (0024);
--- also the fast lookup of that timer.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_running
-  ON time_entries(user_id) WHERE ended_at IS NULL;
+-- At most one running timer per login + task (ended_at IS NULL), enforced here (0040);
+-- single-timer mode is enforced in application code unless user_settings.parallel_timers = 1.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_time_entries_one_running_per_task
+  ON time_entries(user_id, task_id) WHERE ended_at IS NULL;
+-- Fast lookup of all running timers for a login, ordered by start time.
+CREATE INDEX IF NOT EXISTS idx_time_entries_user_running
+  ON time_entries(user_id, started_at) WHERE ended_at IS NULL;
 -- Timesheet queries scan completed entries by user + start time.
 CREATE INDEX IF NOT EXISTS idx_time_entries_user_started
   ON time_entries(user_id, started_at) WHERE ended_at IS NOT NULL;
@@ -347,6 +350,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   members_see_money   INTEGER NOT NULL DEFAULT 0  CHECK (members_see_money IN (0, 1)),
   -- Owner's row: members see colleagues' current work and hours (migrations/0023_members_see_activity.sql).
   members_see_activity INTEGER NOT NULL DEFAULT 1 CHECK (members_see_activity IN (0, 1)),
+  -- Personal: allow running timers on multiple tasks at once (migrations/0040_parallel_timers.sql).
+  parallel_timers     INTEGER NOT NULL DEFAULT 0  CHECK (parallel_timers IN (0, 1)),
   updated_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
