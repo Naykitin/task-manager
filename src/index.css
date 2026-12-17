@@ -1521,8 +1521,18 @@ select {
   color: var(--text);
 }
 @media (max-width: 640px) {
+  .board-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .board-search.open {
+    flex: 1 0 100%;
+    order: 10;
+    max-width: 100%;
+  }
   .board-search.open .board-search-input {
-    width: 130px;
+    flex: 1;
+    width: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {
