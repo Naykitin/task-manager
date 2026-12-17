@@ -9,6 +9,7 @@ import { clearPomodoroSession } from "../lib/pomodoro.ts";
 import { taskInScope } from "../lib/scope.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
+import { isParallelTimersEnabled } from "./settings.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -84,42 +85,109 @@ function findRunningEntry(env: Env, userId: string): Promise<TimeEntry | null> {
     .first<TimeEntry>();
 }
 
+/** Hard cap on simultaneous running timers per login when parallel_timers is enabled. */
+export const MAX_PARALLEL_TIMERS = 10;
+
+function findRunningEntryForTask(env: Env, userId: string, taskId: string): Promise<TimeEntry | null> {
+  return env.DB.prepare(
+    `SELECT id, task_id, user_id, started_at, ended_at, duration_seconds
+       FROM time_entries WHERE user_id = ? AND task_id = ? AND ended_at IS NULL
+      ORDER BY started_at DESC LIMIT 1`,
+  )
+    .bind(userId, taskId)
+    .first<TimeEntry>();
+}
+
 /**
- * Starts a timer on a task at `now`, first stopping whatever the user had
- * running (a single active timer is enforced). Shared with Pomodoro focus.
+ * Starts a timer on a task at `now`. When `parallel_timers` is off (the default) or
+ * `opts.forceSingle` is set, any other running timer for the user is stopped first.
+ * When `parallel_timers` is on, other tasks keep running and starting an already-running
+ * task returns its open entry as-is. Shared with Pomodoro focus.
  */
 export async function openEntry(
   env: Env,
   userId: string,
   taskId: string,
   now: string,
+  opts?: { forceSingle?: boolean },
 ): Promise<{ entry: TimeEntry; stopped: TimeEntry | null }> {
+  const parallel = !opts?.forceSingle && (await isParallelTimersEnabled(env, userId));
   const id = newId();
   const snap = await rateSnapshot(env, taskId);
   const insert = env.DB.prepare(
     "INSERT INTO time_entries (id, task_id, user_id, started_at, ended_at, duration_seconds, rate_minor, currency) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)",
   ).bind(id, taskId, userId, now, snap.rate_minor, snap.currency);
 
-  // The unique index idx_time_entries_one_running (0024) allows one open entry per login.
-  // Two simultaneous starts can both find nothing to stop; the loser's insert is refused
-  // and it stops the winner's timer and tries again, so the later start wins, as it
-  // would one after the other.
   let stopped: TimeEntry | null = null;
-  for (let attempt = 0; ; attempt++) {
-    // The same start already landed (two Pomodoro auto-advances at once): keep it
-    // instead of stopping it at zero length and opening a copy.
-    const current = await findRunningEntry(env, userId);
-    if (current && current.task_id === taskId && current.started_at === now) {
-      return { entry: current, stopped };
+  if (parallel) {
+    const existing = await findRunningEntryForTask(env, userId, taskId);
+    if (existing) return { entry: existing, stopped: null };
+    const countRow = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM time_entries WHERE user_id = ? AND ended_at IS NULL",
+    )
+      .bind(userId)
+      .first<{ n: number }>();
+    if ((countRow?.n ?? 0) >= MAX_PARALLEL_TIMERS) {
+      throw new HttpError(409, `At most ${MAX_PARALLEL_TIMERS} timers can run at the same time`);
     }
-    stopped = (await stopRunningForUser(env, userId, now)) ?? stopped;
     try {
       await insert.run();
-      break;
     } catch (e) {
-      if (!isUniqueViolation(e) || attempt >= 2) {
-        if (isUniqueViolation(e)) throw new HttpError(409, "Another timer was started at the same time");
-        throw e;
+      if (isUniqueViolation(e)) {
+        const raced = await findRunningEntryForTask(env, userId, taskId);
+        if (raced) return { entry: raced, stopped: null };
+        throw new HttpError(409, "Another timer was started at the same time");
+      }
+      throw e;
+    }
+  } else {
+    // Single-timer mode: stop any running entries first, then insert. The unique index
+    // idx_time_entries_one_running_per_task prevents two open entries on the same task;
+    // after insert we also close any concurrent open entry on another task so at most
+    // one timer remains running for this login.
+    for (let attempt = 0; ; attempt++) {
+      const current = await findRunningEntry(env, userId);
+      if (current && current.task_id === taskId && current.started_at === now) {
+        return { entry: current, stopped };
+      }
+      if (current) {
+        while (true) {
+          const s = await stopRunningForUser(env, userId, now);
+          if (!s) break;
+          stopped = s;
+        }
+      }
+      try {
+        await insert.run();
+        break;
+      } catch (e) {
+        if (!isUniqueViolation(e) || attempt >= 2) {
+          if (isUniqueViolation(e)) throw new HttpError(409, "Another timer was started at the same time");
+          throw e;
+        }
+      }
+    }
+    // If another request opened a timer on a different task in parallel with our insert,
+    // close all open entries other than the newest one so single-timer mode holds.
+    const { results: others } = await env.DB.prepare(
+      `SELECT id, started_at FROM time_entries
+        WHERE user_id = ? AND ended_at IS NULL
+        ORDER BY started_at DESC, id DESC`,
+    )
+      .bind(userId)
+      .all<{ id: string; started_at: string }>();
+    if (others.length > 1) {
+      const hours = await getAutoStopHours(env, userId);
+      const stmts = others.slice(1).map((extra) => {
+        let end = cappedEnd(extra.started_at, now, hours);
+        if (end < extra.started_at) end = extra.started_at;
+        return env.DB.prepare(
+          "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
+        ).bind(end, durationSeconds(extra.started_at, end), extra.id);
+      });
+      await env.DB.batch(stmts);
+      if (others[0].id !== id) {
+        throw new HttpError(409, "Another timer was started at the same time");
       }
     }
   }
@@ -150,32 +218,44 @@ export interface ActiveTimer {
   task_title: string;
   board_id: string;
   board_name: string;
+  client_id?: string | null;
+  client_name?: string | null;
   elapsed_seconds: number;
 }
 
 /**
- * The actor's running timer, if any. The entry is found by actor; the board is
- * filtered by visibleBoards so a stray entry on a board of another account, or
- * one hidden from a narrowed member, can never leak. Shared by GET /api/timer/active and the MCP
- * get_active_timer tool.
+ * All of the actor's running timers (one in single-timer mode, possibly several when
+ * parallel_timers is enabled). Filtered by visibleBoards so a stray entry on a hidden
+ * board can never leak.
  */
-export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTimer | null> {
+export async function findActiveTimers(env: Env, who: Identity): Promise<ActiveTimer[]> {
   await autoStopExpired(env, who.actorId, who.autoStopHours);
-  // Only boards the caller may see: a timer left on a hidden board is never shown.
   const vis = visibleBoards(who, "b");
-  const row = await env.DB.prepare(
+  const { results } = await env.DB.prepare(
     `SELECT te.id AS entry_id, te.started_at, t.id AS task_id, t.title AS task_title,
-            b.id AS board_id, b.name AS board_name
+            b.id AS board_id, b.name AS board_name, cl.id AS client_id, cl.name AS client_name
        FROM time_entries te JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id JOIN boards b ON b.id = c.board_id
+       LEFT JOIN clients cl ON cl.id = b.client_id
       WHERE te.user_id = ? AND te.ended_at IS NULL AND ${vis.sql}
-      ORDER BY te.started_at DESC LIMIT 1`,
+      ORDER BY te.started_at ASC`,
   )
     .bind(who.actorId, ...vis.binds)
-    .first<Omit<ActiveTimer, "elapsed_seconds">>();
-  if (!row) return null;
-  const elapsed = Math.round((Date.now() - new Date(row.started_at).getTime()) / 1000);
-  return { ...row, elapsed_seconds: elapsed };
+    .all<Omit<ActiveTimer, "elapsed_seconds">>();
+  const now = Date.now();
+  return results.map((row) => ({
+    ...row,
+    elapsed_seconds: Math.max(0, Math.round((now - new Date(row.started_at).getTime()) / 1000)),
+  }));
+}
+
+/**
+ * The actor's running timer, if any (the first one when several are running).
+ * Shared by GET /api/timer/active and the MCP get_active_timer tool.
+ */
+export async function findActiveTimer(env: Env, who: Identity): Promise<ActiveTimer | null> {
+  const all = await findActiveTimers(env, who);
+  return all[0] ?? null;
 }
 
 export interface TeamTimer {
@@ -252,7 +332,8 @@ export async function getTeamTimers(who: Identity, env: Env): Promise<Response> 
 
 /** GET /api/timer/active */
 export async function getActiveTimer(who: Identity, env: Env): Promise<Response> {
-  return json({ active: await findActiveTimer(env, who) });
+  const timers = await findActiveTimers(env, who);
+  return json({ active: timers[0] ?? null, timers });
 }
 
 /** POST /api/tasks/:id/timer/start */

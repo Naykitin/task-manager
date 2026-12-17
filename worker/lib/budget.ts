@@ -3,6 +3,7 @@ import type { Env } from "../env.ts";
 import type { Identity } from "../auth.ts";
 import { isNarrowed, visibleBoards } from "../permissions.ts";
 import { HttpError } from "../util.ts";
+import { deduplicateEntries } from "./timeOverlap.ts";
 
 // Budgets on clients and boards (migrations/0019_budgets.sql). Three columns:
 // budget_kind 'hours' | 'money', budget_amount (seconds for hours, minor units of the
@@ -162,23 +163,38 @@ export async function budgetStatuses(
   for (const t of slice) {
     if (t.kind === "money" && (!who.seesMoney || !t.currency)) continue;
     const where = t.scope === "client" ? "b.client_id = ?" : "b.id = ?";
-    const fromSql = t.period === "month" ? "AND te.started_at >= ?" : "";
-    const row = await env.DB.prepare(
-      `SELECT COALESCE(SUM(te.duration_seconds), 0) AS secs,
-              COALESCE(SUM(CASE WHEN rate_currency = ? THEN te.duration_seconds * rate END), 0) AS rate_secs
-         FROM (SELECT te.duration_seconds, te.started_at,
-                      COALESCE(te.rate_minor, cl.rate_minor) AS rate,
-                      CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency
-                 FROM time_entries te
-                 JOIN tasks t ON t.id = te.task_id
-                 JOIN columns c ON c.id = t.column_id
-                 JOIN boards b ON b.id = c.board_id
-                 LEFT JOIN clients cl ON cl.id = b.client_id
-                WHERE ${vis.sql} AND ${where} AND te.ended_at IS NOT NULL ${fromSql}) te`,
+    const isMonth = t.period === "month";
+    const fromSql = isMonth ? "AND te.started_at >= ?" : "";
+    // For monthly budgets, walk account logins via idx_time_entries_user_started (BY_LOGIN)
+    // instead of scanning all historical tasks of the board/client.
+    const { results: entries } = await env.DB.prepare(
+      `SELECT te.user_id, te.started_at, te.ended_at, te.duration_seconds,
+              COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
+              CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS currency
+         ${isMonth ? "FROM users u CROSS JOIN time_entries te ON te.user_id = u.id" : "FROM time_entries te"}
+         JOIN tasks t ON t.id = te.task_id
+         JOIN columns c ON c.id = t.column_id
+         JOIN boards b ON b.id = c.board_id
+         LEFT JOIN clients cl ON cl.id = b.client_id
+        WHERE ${vis.sql} AND ${where} AND te.ended_at IS NOT NULL ${fromSql}
+          ${isMonth ? "AND (u.id = ? OR u.account_id = ?)" : ""}`,
     )
-      .bind(t.currency, ...vis.binds, t.id, ...(t.period === "month" ? [since] : []))
-      .first<{ secs: number; rate_secs: number }>();
-    const spent = t.kind === "hours" ? (row?.secs ?? 0) : Math.round((row?.rate_secs ?? 0) / 3600);
+      .bind(...vis.binds, t.id, ...(isMonth ? [since, who.accountId, who.accountId] : []))
+      .all<{
+        user_id: string;
+        started_at: string;
+        ended_at: string;
+        duration_seconds: number;
+        rate_minor: number | null;
+        currency: string | null;
+      }>();
+    const dedup = deduplicateEntries(
+      entries,
+      (e) => e.user_id,
+      (e) => e.currency === t.currency && e.rate_minor != null,
+    );
+    const rateSecs = t.currency ? (dedup.rateSecondsByCurrency.get(t.currency) ?? 0) : 0;
+    const spent = t.kind === "hours" ? dedup.seconds : Math.round(rateSecs / 3600);
     out.push({
       scope: t.scope,
       id: t.id,

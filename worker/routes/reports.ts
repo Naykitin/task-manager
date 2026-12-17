@@ -1,5 +1,5 @@
 import type { Env } from "../env.ts";
-import type { ReportResponse, ReportRow } from "../../shared/types.ts";
+import type { MoneyAmount, ReportResponse, ReportRow } from "../../shared/types.ts";
 import type { Identity } from "../auth.ts";
 import { json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
@@ -7,7 +7,8 @@ import { ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 import { budgetStatuses } from "../lib/budget.ts";
 import { requirePlan } from "../plan.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
-import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from "./timesheet.ts";
+import { deduplicateEntries, type DeduplicatedResult } from "../lib/timeOverlap.ts";
+import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, periodWindow } from "./timesheet.ts";
 
 // GET /api/reports?start=&end=&tzOffset=&client_id= (client_id: an id, or "none").
 // Finished time of everyone in the account on the boards the caller may see, summed
@@ -16,9 +17,15 @@ import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, Money, periodWindow } from
 // how much of it is used (lib/budget.ts budgetStatuses, shared with the budget alert
 // emails of lib/budgetAlerts.ts). Money goes through redactMoney; money budgets are left out
 // for callers who may not see money.
+//
+// Overlapping entries by the same user within the same client are merged into their
+// union (so parallel tasks for one client are not double-billed), while different
+// clients (and different users) are summed independently.
 
 interface Row {
-  secs: number;
+  started_at: string;
+  ended_at: string;
+  duration_seconds: number;
   user_id: string;
   board_id: string;
   board_name: string;
@@ -30,18 +37,10 @@ interface Row {
   currency: string | null;
 }
 
-class Acc {
-  seconds = 0;
-  billable = 0;
-  money = new Money();
-  add(r: Row) {
-    this.seconds += r.secs;
-    const billable = (r.rate_minor ?? 0) > 0 && r.is_personal !== 1;
-    if (billable) {
-      this.billable += r.secs;
-      this.money.add(r.secs, r.rate_minor, r.currency);
-    }
-  }
+function amountsFromMap(rateSeconds: Map<string, number>): MoneyAmount[] {
+  return [...rateSeconds.entries()]
+    .map(([currency, rs]) => ({ currency, amount_minor: Math.round(rs / 3600) }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
 }
 
 /** Same rate rule as the Timesheet: the entry's snapshot, else the client's current rate. */
@@ -71,7 +70,9 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
   // budget check asks for today and read ~8.7k rows on a big account.
   const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
-    `SELECT te.duration_seconds AS secs, te.user_id AS user_id, b.id AS board_id, b.name AS board_name,
+    `SELECT te.started_at AS started_at, te.ended_at AS ended_at,
+            te.duration_seconds AS duration_seconds, te.user_id AS user_id,
+            b.id AS board_id, b.name AS board_name,
             cl.id AS client_id, cl.name AS client_name, cl.color AS client_color,
             cl.is_personal AS is_personal, ${RATE_SQL}
        ${byLogin ? BY_LOGIN : "FROM time_entries te"}
@@ -88,49 +89,83 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
     .bind(...binds, ...(byLogin ? [who.accountId, who.accountId] : []))
     .all<Row>();
 
-  const total = new Acc();
-  const byClient = new Map<string, { row: Row; acc: Acc }>();
-  const byBoard = new Map<string, { row: Row; acc: Acc }>();
-  const byPerson = new Map<string, Acc>();
+  const total = deduplicateEntries(results, (r) => `${r.user_id}\0${r.client_id ?? ""}`);
+
+  const clientGroups = new Map<string, { row: Row; rows: Row[] }>();
+  const boardGroups = new Map<string, { row: Row; rows: Row[] }>();
+  const personGroups = new Map<string, Row[]>();
+
   for (const r of results) {
-    total.add(r);
-    if (!byPerson.has(r.user_id)) byPerson.set(r.user_id, new Acc());
-    byPerson.get(r.user_id)!.add(r);
+    let pl = personGroups.get(r.user_id);
+    if (!pl) {
+      pl = [];
+      personGroups.set(r.user_id, pl);
+    }
+    pl.push(r);
+
     const ck = r.client_id ?? "";
-    if (!byClient.has(ck)) byClient.set(ck, { row: r, acc: new Acc() });
-    byClient.get(ck)!.acc.add(r);
-    if (!byBoard.has(r.board_id)) byBoard.set(r.board_id, { row: r, acc: new Acc() });
-    byBoard.get(r.board_id)!.acc.add(r);
+    let cg = clientGroups.get(ck);
+    if (!cg) {
+      cg = { row: r, rows: [] };
+      clientGroups.set(ck, cg);
+    }
+    cg.rows.push(r);
+
+    let bg = boardGroups.get(r.board_id);
+    if (!bg) {
+      bg = { row: r, rows: [] };
+      boardGroups.set(r.board_id, bg);
+    }
+    bg.rows.push(r);
   }
+
   const bySecs = (a: ReportRow, b: ReportRow) => b.seconds - a.seconds || a.name.localeCompare(b.name);
-  const clients: ReportRow[] = [...byClient.values()]
-    .map(({ row, acc }) => ({
-      id: row.client_id,
-      name: row.client_name ?? "No client",
-      color: row.client_color,
-      is_personal: row.is_personal === 1,
-      seconds: acc.seconds,
-      billable_seconds: acc.billable,
-      amounts: acc.money.amounts(),
-    }))
-    .sort(bySecs);
-  const boards: ReportRow[] = [...byBoard.values()]
-    .map(({ row, acc }) => ({
-      id: row.board_id,
-      name: row.board_name,
-      client_id: row.client_id,
-      seconds: acc.seconds,
-      billable_seconds: acc.billable,
-      amounts: acc.money.amounts(),
-    }))
+  const clients: ReportRow[] = [...clientGroups.values()]
+    .map(({ row, rows }) => {
+      const d = deduplicateEntries(rows, (r) => r.user_id);
+      return {
+        id: row.client_id,
+        name: row.client_name ?? "No client",
+        color: row.client_color,
+        is_personal: row.is_personal === 1,
+        seconds: d.seconds,
+        ...(d.overlapSeconds > 0 ? { overlap_seconds: d.overlapSeconds } : {}),
+        billable_seconds: d.billableSeconds,
+        amounts: amountsFromMap(d.rateSecondsByCurrency),
+      };
+    })
     .sort(bySecs);
 
+  const boards: ReportRow[] = [...boardGroups.values()]
+    .map(({ row, rows }) => {
+      const d = deduplicateEntries(rows, (r) => r.user_id);
+      return {
+        id: row.board_id,
+        name: row.board_name,
+        client_id: row.client_id,
+        seconds: d.seconds,
+        ...(d.overlapSeconds > 0 ? { overlap_seconds: d.overlapSeconds } : {}),
+        billable_seconds: d.billableSeconds,
+        amounts: amountsFromMap(d.rateSecondsByCurrency),
+      };
+    })
+    .sort(bySecs);
+
+  const byPerson = new Map<string, DeduplicatedResult>();
+  for (const [uid, rows] of personGroups) {
+    byPerson.set(uid, deduplicateEntries(rows, (r) => r.client_id ?? ""));
+  }
   const people = await peopleRows(env, who, byPerson, bySecs);
 
   const report: ReportResponse = {
     start,
     end,
-    totals: { seconds: total.seconds, billable_seconds: total.billable, amounts: total.money.amounts() },
+    totals: {
+      seconds: total.seconds,
+      ...(total.overlapSeconds > 0 ? { overlap_seconds: total.overlapSeconds } : {}),
+      billable_seconds: total.billableSeconds,
+      amounts: amountsFromMap(total.rateSecondsByCurrency),
+    },
     clients,
     boards,
     people,
@@ -153,7 +188,7 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
 async function peopleRows(
   env: Env,
   who: Identity,
-  byPerson: Map<string, Acc>,
+  byPerson: Map<string, DeduplicatedResult>,
   bySecs: (a: ReportRow, b: ReportRow) => number,
 ): Promise<ReportRow[]> {
   if (!teamActivityEnabled(env) || !who.seesActivity) return [];
@@ -165,13 +200,14 @@ async function peopleRows(
   if (users.length < 2) return [];
   return users
     .map((u) => {
-      const acc = byPerson.get(u.id);
+      const d = byPerson.get(u.id);
       return {
         id: u.id,
         name: u.display_name || u.email,
-        seconds: acc?.seconds ?? 0,
-        billable_seconds: acc?.billable ?? 0,
-        amounts: acc?.money.amounts() ?? [],
+        seconds: d?.seconds ?? 0,
+        ...(d && d.overlapSeconds > 0 ? { overlap_seconds: d.overlapSeconds } : {}),
+        billable_seconds: d?.billableSeconds ?? 0,
+        amounts: d ? amountsFromMap(d.rateSecondsByCurrency) : [],
       };
     })
     .sort(bySecs);

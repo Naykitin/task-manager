@@ -366,7 +366,8 @@ export const TOOLS: Tool[] = [
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", properties: {} },
     async handler(_a, { who, env }) {
-      return { active: await timer.findActiveTimer(env, who) };
+      const timers = await timer.findActiveTimers(env, who);
+      return { active: timers[0] ?? null, timers };
     },
   },
   {

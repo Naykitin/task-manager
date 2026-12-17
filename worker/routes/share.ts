@@ -31,6 +31,7 @@ import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../
 import { allow, tooManyRequests } from "../ratelimit.ts";
 import { Money } from "./timesheet.ts";
 import { monthStart } from "../lib/budget.ts";
+import { deduplicateEntries } from "../lib/timeOverlap.ts";
 
 import { clientLinksEnabled } from "../lib/flags.ts";
 import { requireVerifiedOwner } from "../verification.ts";
@@ -247,15 +248,18 @@ interface ViewRow {
   plan: string | null;
 }
 
-interface TimeRow {
+interface ShareEntryRow {
+  user_id: string;
+  started_at: string;
+  ended_at: string;
+  duration_seconds: number;
+  rate_minor: number | null;
   currency: string | null;
-  secs: number;
-  rate_secs: number;
 }
 
 /** The rate rule of Reports and the Timesheet: the entry's snapshot, else the client's rate. */
-const RATE_COLUMNS = `COALESCE(te.rate_minor, cl.rate_minor) AS rate,
-       CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS rate_currency`;
+const RATE_COLUMNS = `COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
+       CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS currency`;
 
 /** POST /api/share - { token, tzOffset? }. No sign-in; reads nothing but the link's client. */
 export async function viewShare(req: Request, env: Env): Promise<Response> {
@@ -304,7 +308,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
              c.position AS col_pos FROM tasks t JOIN columns c ON c.id = t.column_id
       WHERE c.board_id IN (${BOARDS}) ORDER BY c.position, t.position, t.id LIMIT ${MAX_TASKS + 1})`;
 
-  const [boards, columns, tasks, steps, allTime, monthTime] = await env.DB.batch([
+  const [boards, columns, tasks, steps, allTime] = await env.DB.batch([
     env.DB.prepare("SELECT id, name FROM boards WHERE user_id = ? AND client_id = ? AND private = 0 ORDER BY created_at, id").bind(acc, cid),
     env.DB.prepare(`SELECT id, board_id, name FROM columns WHERE board_id IN (${BOARDS}) ORDER BY position, id`).bind(acc, cid),
     env.DB.prepare(
@@ -317,46 +321,17 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
       `SELECT i.task_id, COUNT(*) AS total, SUM(i.done) AS done
          FROM task_checklist_items i WHERE i.task_id IN (SELECT id FROM ${LISTED} lt) GROUP BY i.task_id`,
     ).bind(acc, cid),
-    // All-time hours: the totals stored on the tasks (migrations/0029), not every entry.
+    // All-time entries for this client's visible boards (deduplicated per user for parallel timers).
+    // Current-month rows are derived from this same set in memory (avoids a second D1 scan).
     env.DB.prepare(
-      `SELECT COALESCE(SUM(t.tracked_seconds), 0) AS secs
-         FROM tasks t JOIN columns c ON c.id = t.column_id WHERE c.board_id IN (${BOARDS})`,
-    ).bind(acc, cid),
-    // This month: entries read login by login from the month's start (index on
-    // user_id, started_at), so a view reads this month's entries, not all of them.
-    // Finished time only. Billable rule as in Reports: a rate above 0, on a client
-    // that is not a personal project.
-    env.DB.prepare(
-      `SELECT rate_currency AS currency, SUM(secs) AS secs,
-              SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs
-         FROM (SELECT te.duration_seconds AS secs, ${RATE_COLUMNS}
-                 FROM users u CROSS JOIN time_entries te
-                   ON te.user_id = u.id AND te.started_at >= ? AND te.ended_at IS NOT NULL
-                 JOIN tasks t ON t.id = te.task_id
-                 JOIN columns c ON c.id = t.column_id
-                 JOIN clients cl ON cl.id = ?
-                WHERE (u.id = ? OR u.account_id = ?) AND c.board_id IN (${BOARDS}))
-        GROUP BY rate_currency`,
-    ).bind(since, cid, acc, acc, acc, cid),
+      `SELECT te.user_id, te.started_at, te.ended_at, te.duration_seconds, ${RATE_COLUMNS}
+         FROM time_entries te
+         JOIN tasks t ON t.id = te.task_id
+         JOIN columns c ON c.id = t.column_id
+         JOIN clients cl ON cl.id = ?
+        WHERE c.board_id IN (${BOARDS}) AND te.ended_at IS NOT NULL`,
+    ).bind(cid, acc, cid),
   ]);
-
-  // All-time money reads every entry of the client: only when the owner shows money.
-  const allMoneyRows = showMoney
-    ? (
-        await env.DB.prepare(
-          `SELECT rate_currency AS currency, SUM(CASE WHEN rate > 0 THEN secs * rate ELSE 0 END) AS rate_secs
-             FROM (SELECT te.duration_seconds AS secs, ${RATE_COLUMNS}
-                     FROM time_entries te
-                     JOIN tasks t ON t.id = te.task_id
-                     JOIN columns c ON c.id = t.column_id
-                     JOIN clients cl ON cl.id = ?
-                    WHERE c.board_id IN (${BOARDS}) AND te.ended_at IS NOT NULL)
-            GROUP BY rate_currency`,
-        )
-          .bind(cid, acc, cid)
-          .all<{ currency: string | null; rate_secs: number }>()
-      ).results
-    : [];
 
   const names = new Map<string, string>();
   if (link.show_people) {
@@ -370,21 +345,31 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   }
 
   const billable = link.is_personal !== 1;
-  const all = (allTime.results[0] as { secs: number } | undefined)?.secs ?? 0;
-  let month = 0;
+  const allRows = allTime.results as ShareEntryRow[];
+  const monthRows = allRows.filter((r) => r.started_at >= since);
+  const allDedup = deduplicateEntries(
+    allRows,
+    (r) => r.user_id,
+    (r) => (r.rate_minor ?? 0) > 0,
+  );
+  const monthDedup = deduplicateEntries(
+    monthRows,
+    (r) => r.user_id,
+    (r) => (r.rate_minor ?? 0) > 0,
+  );
+  const all = allDedup.seconds;
+  const month = monthDedup.seconds;
   const money = new Money();
   const monthMoney = new Money();
   let budgetRateSecs = 0;
   let budgetMonthRateSecs = 0;
-  // Money adds secs x rate; feed it the products as "1 second at rate_secs".
-  for (const r of monthTime.results as TimeRow[]) {
-    month += r.secs;
-    if (billable && r.currency) monthMoney.add(1, r.rate_secs, r.currency);
-    if (r.currency === link.currency) budgetMonthRateSecs += r.rate_secs;
+  for (const [currency, rateSecs] of monthDedup.rateSecondsByCurrency) {
+    if (billable) monthMoney.add(1, rateSecs, currency);
+    if (currency === link.currency) budgetMonthRateSecs += rateSecs;
   }
-  for (const r of allMoneyRows) {
-    if (billable && r.currency) money.add(1, r.rate_secs, r.currency);
-    if (r.currency === link.currency) budgetRateSecs += r.rate_secs;
+  for (const [currency, rateSecs] of allDedup.rateSecondsByCurrency) {
+    if (billable) money.add(1, rateSecs, currency);
+    if (currency === link.currency) budgetRateSecs += rateSecs;
   }
 
   const stepsBy = new Map<string, { total: number; done: number }>();

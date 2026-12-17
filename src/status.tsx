@@ -86,10 +86,18 @@ interface PomodoroValue {
 }
 
 interface TimerValue {
+  /** First running timer (null when nothing is running). */
   active: ActiveTimer | null;
+  /** All running timers for this login (0, 1, or more when parallel timers are enabled). */
+  timers: ActiveTimer[];
+  /** Live elapsed seconds for `active`. */
   elapsed: number;
+  /** Live elapsed seconds for any timer in `timers`. */
+  elapsedFor: (t: ActiveTimer) => number;
   busy: boolean;
-  stop: () => Promise<void>;
+  busyIds: ReadonlySet<string>;
+  stop: (taskId?: string) => Promise<void>;
+  stopAll: () => Promise<void>;
 }
 
 const PomodoroContext = createContext<PomodoroValue | null>(null);
@@ -132,19 +140,20 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   const session = data?.session ?? null;
   const running = session?.status === "running";
 
-  // ---- running timer ----
-  const [active, setActive] = useState<ActiveTimer | null>(null);
+  // ---- running timers ----
+  const [timers, setTimers] = useState<ActiveTimer[]>([]);
   // elapsed_seconds is the server's view; adding the time since we fetched it
   // keeps the clock right even when the device clock is off.
   const fetchedAt = useRef(Date.now());
-  const [tBusy, setTBusy] = useState(false);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
 
   const loadTimer = useCallback(async () => {
     try {
-      const { active: next } = await api.activeTimer();
+      const res = await api.activeTimer();
+      const next = res.timers ?? (res.active ? [res.active] : []);
       fetchedAt.current = Date.now();
       setNow(Date.now());
-      setActive(next);
+      setTimers(next);
     } catch {
       /* transient; the next change retries */
     }
@@ -163,8 +172,8 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   }, ["time", "board"]); // "board": the timer shows the task's title
 
   // One ticker for both: only while something is counting.
-  const runningId = active?.entry_id;
-  const ticking = Boolean(running || runningId);
+  const active = timers[0] ?? null;
+  const ticking = Boolean(running || timers.length > 0);
   useEffect(() => {
     if (!ticking) return;
     setNow(Date.now());
@@ -215,32 +224,75 @@ export function StatusProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const stop = useCallback(async () => {
-    if (!active) return;
-    setTBusy(true);
-    try {
-      await api.stopTimer(active.task_id);
-      PomodoroSync.changed();
-      setActive(null);
-      notifyLocal(); // an open board refreshes its cards
-    } catch {
-      await loadTimer();
-    } finally {
-      setTBusy(false);
-    }
-  }, [active, loadTimer]);
+  const stop = useCallback(
+    async (taskId?: string) => {
+      const target = taskId ? timers.find((t) => t.task_id === taskId) : timers[0];
+      if (!target) return;
+      const tid = target.task_id;
+      setBusyIds((prev) => new Set(prev).add(tid));
+      try {
+        await api.stopTimer(tid);
+        PomodoroSync.changed();
+        setTimers((prev) => prev.filter((t) => t.task_id !== tid));
+        notifyLocal(); // an open board refreshes its cards
+      } catch {
+        await loadTimer();
+      } finally {
+        setBusyIds((prev) => {
+          const next = new Set(prev);
+          next.delete(tid);
+          return next;
+        });
+      }
+    },
+    [timers, loadTimer],
+  );
 
-  const elapsed = active
-    ? Math.max(0, active.elapsed_seconds + Math.floor((now - fetchedAt.current) / 1000))
-    : 0;
+  const stopAll = useCallback(async () => {
+    if (timers.length === 0) return;
+    const ids = timers.map((t) => t.task_id);
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    try {
+      await Promise.allSettled(ids.map((id) => api.stopTimer(id)));
+      PomodoroSync.changed();
+      await loadTimer();
+      notifyLocal();
+    } finally {
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  }, [timers, loadTimer]);
+
+  const deltaSeconds = Math.floor((now - fetchedAt.current) / 1000);
+  const elapsedFor = useCallback(
+    (t: ActiveTimer) => Math.max(0, t.elapsed_seconds + deltaSeconds),
+    [deltaSeconds],
+  );
+  const elapsed = active ? elapsedFor(active) : 0;
 
   const pomodoroValue = useMemo<PomodoroValue>(
     () => ({ session, remainingMs, busy: pBusy, error, act }),
     [session, remainingMs, pBusy, error, act],
   );
   const timerValue = useMemo<TimerValue>(
-    () => ({ active, elapsed, busy: tBusy, stop }),
-    [active, elapsed, tBusy, stop],
+    () => ({
+      active,
+      timers,
+      elapsed,
+      elapsedFor,
+      busy: busyIds.size > 0,
+      busyIds,
+      stop,
+      stopAll,
+    }),
+    [active, timers, elapsed, elapsedFor, busyIds, stop, stopAll],
   );
 
   return (

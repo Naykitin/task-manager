@@ -118,6 +118,8 @@ export interface ReportRow {
   client_id?: string | null;
   is_personal?: boolean;
   seconds: number;
+  /** Seconds removed by deduplicating parallel tasks within the same client/board (omitted when 0). */
+  overlap_seconds?: number;
   /** Left out, like the amounts, for callers who may not see money. */
   billable_seconds?: number;
   amounts?: MoneyAmount[];
@@ -126,7 +128,7 @@ export interface ReportRow {
 export interface ReportResponse {
   start: string;
   end: string;
-  totals: { seconds: number; billable_seconds?: number; amounts?: MoneyAmount[] };
+  totals: { seconds: number; overlap_seconds?: number; billable_seconds?: number; amounts?: MoneyAmount[] };
   clients: ReportRow[];
   boards: ReportRow[];
   /** Per login of the account; [] for viewers and when the account has one login. */
@@ -214,10 +216,24 @@ export interface TimesheetTaskRow {
   duration_seconds: number;
 }
 
+/** A cluster of 2+ overlapping tasks tracked by the same person for the same client on a day. */
+export interface TimesheetParallelGroup {
+  client_id: string | null;
+  client_name: string;
+  /** Omitted for viewers (seesActivity = false) so exact work-session timestamps are not revealed. */
+  started_at?: string;
+  ended_at?: string;
+  /** Deduplicated union duration in seconds (what counts toward client total & billing). */
+  duration_seconds: number;
+  tasks: TimesheetTaskRow[];
+}
+
 export interface TimesheetDay {
   date: string; // YYYY-MM-DD (local timezone of report)
   total_seconds: number;
   tasks: TimesheetTaskRow[];
+  /** Present when 2+ tasks for the same client overlapped on this day. */
+  parallel_groups?: TimesheetParallelGroup[];
 }
 
 export interface TimesheetBoardTotal {
@@ -269,6 +285,7 @@ export interface TimesheetClientTotal {
   client_name: string;
   color: string | null;
   duration_seconds: number;
+  overlap_seconds?: number;
   amounts?: MoneyAmount[];
 }
 

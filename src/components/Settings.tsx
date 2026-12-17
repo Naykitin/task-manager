@@ -1056,6 +1056,7 @@ function AiSection() {
 function TimeSection() {
   const { settings, setSettings, error } = useSettings();
   const [hours, setHours] = useState<string>("");
+  const [busyParallel, setBusyParallel] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -1076,9 +1077,37 @@ function TimeSection() {
     }
   }
 
+  async function toggleParallel(checked: boolean) {
+    setBusyParallel(true);
+    setMsg(null);
+    try {
+      setSettings(await api.updateSettings({ parallel_timers: checked }));
+      setMsg({ ok: true, text: "Saved." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : "Failed" });
+    } finally {
+      setBusyParallel(false);
+    }
+  }
+
   return (
     <div className="settings-card">
       <h3>Time tracking</h3>
+      <div className="settings-form">
+        <h4>Parallel task timers</h4>
+        <label className="switch-row">
+          <input
+            type="checkbox"
+            checked={settings.parallel_timers}
+            disabled={busyParallel}
+            onChange={(e) => void toggleParallel(e.target.checked)}
+          />
+          <span>
+            Allow running timers on multiple tasks at once (on the same board or across boards).
+            Overlapping time for the same client is counted once; different clients are counted separately.
+          </span>
+        </label>
+      </div>
       <form onSubmit={save} className="settings-form">
         <h4>Auto-stop forgotten timers</h4>
         <p className="muted">

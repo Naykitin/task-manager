@@ -32,17 +32,21 @@ export function cappedEnd(startedAt: string, endedAt: string, hours: number): st
 export async function autoStopExpired(env: Env, userId: string, knownHours?: number): Promise<void> {
   const hours = knownHours ?? (await getAutoStopHours(env, userId));
   if (hours <= 0) return;
-  const running = await env.DB.prepare(
-    "SELECT id, started_at FROM time_entries WHERE user_id = ? AND ended_at IS NULL LIMIT 1",
+  const { results } = await env.DB.prepare(
+    "SELECT id, started_at FROM time_entries WHERE user_id = ? AND ended_at IS NULL",
   )
     .bind(userId)
-    .first<{ id: string; started_at: string }>();
-  if (!running) return;
-  const limitMs = new Date(running.started_at).getTime() + hours * 3_600_000;
-  if (Date.now() <= limitMs) return;
-  await env.DB.prepare(
-    "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
-  )
-    .bind(new Date(limitMs).toISOString(), hours * 3600, running.id)
-    .run();
+    .all<{ id: string; started_at: string }>();
+  const now = Date.now();
+  const stmts: D1PreparedStatement[] = [];
+  for (const running of results) {
+    const limitMs = new Date(running.started_at).getTime() + hours * 3_600_000;
+    if (now <= limitMs) continue;
+    stmts.push(
+      env.DB.prepare(
+        "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
+      ).bind(new Date(limitMs).toISOString(), hours * 3600, running.id),
+    );
+  }
+  if (stmts.length > 0) await env.DB.batch(stmts);
 }

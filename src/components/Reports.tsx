@@ -97,6 +97,11 @@ export function Reports() {
             <div className="report-tile">
               <span className="report-tile-label">Tracked</span>
               <strong>{hrs(total)}</strong>
+              {(data.totals.overlap_seconds ?? 0) > 0 && (
+                <span className="muted small">
+                  {hrs(data.totals.overlap_seconds!)} parallel overlap merged
+                </span>
+              )}
             </div>
             {canSeeMoney && (
               <div className="report-tile">

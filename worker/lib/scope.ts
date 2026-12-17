@@ -1,6 +1,6 @@
 import type { Env } from "../env.ts";
 import { nowIso } from "../util.ts";
-import { stopRunningForUser } from "../routes/timer.ts";
+import { cappedEnd, getAutoStopHours } from "./autostop.ts";
 
 // What a member or viewer may NOT see, in SQL, for code that has only ids at
 // hand (the request path uses visibleBoards in permissions.ts). The rules are
@@ -80,7 +80,7 @@ export async function stopTimersOutsideScope(
 ): Promise<void> {
   const binds = onlyUserId ? [accountId, onlyUserId] : [accountId];
   const { results } = await env.DB.prepare(
-    `SELECT DISTINCT u.id AS user_id
+    `SELECT te.id AS entry_id, te.started_at AS started_at, u.id AS user_id
        FROM time_entries te
        JOIN users u ON u.id = te.user_id
        JOIN tasks t ON t.id = te.task_id
@@ -92,14 +92,31 @@ export async function stopTimersOutsideScope(
         AND (u.role IS NOT 'member' OR ${HIDDEN})`,
   )
     .bind(...binds)
-    .all<{ user_id: string }>();
+    .all<{ entry_id: string; started_at: string; user_id: string }>();
   const now = nowIso();
+  const hoursCache = new Map<string, number>();
+  const affectedUsers = new Set<string>();
+  const stmts: D1PreparedStatement[] = [];
   for (const r of results) {
-    for (let i = 0; i < 5; i++) {
-      if (!(await stopRunningForUser(env, r.user_id, now))) break;
+    let hours = hoursCache.get(r.user_id);
+    if (hours === undefined) {
+      hours = await getAutoStopHours(env, r.user_id);
+      hoursCache.set(r.user_id, hours);
     }
-    await env.DB.prepare("DELETE FROM pomodoro_sessions WHERE user_id = ?").bind(r.user_id).run();
+    let end = cappedEnd(r.started_at, now, hours);
+    if (end < r.started_at) end = r.started_at;
+    const duration = Math.max(0, Math.round((Date.parse(end) - Date.parse(r.started_at)) / 1000));
+    stmts.push(
+      env.DB.prepare(
+        "UPDATE time_entries SET ended_at = ?, duration_seconds = ? WHERE id = ? AND ended_at IS NULL",
+      ).bind(end, duration, r.entry_id),
+    );
+    affectedUsers.add(r.user_id);
   }
+  for (const uid of affectedUsers) {
+    stmts.push(env.DB.prepare("DELETE FROM pomodoro_sessions WHERE user_id = ?").bind(uid));
+  }
+  if (stmts.length > 0) await env.DB.batch(stmts);
   // A Pomodoro session in a break or paused has no open entry but still points at the task.
   await env.DB.prepare(
     `DELETE FROM pomodoro_sessions

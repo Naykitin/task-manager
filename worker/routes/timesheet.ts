@@ -4,6 +4,7 @@ import type {
   MoneyAmount,
   TimesheetClientTotal,
   TimesheetDay,
+  TimesheetParallelGroup,
   TimesheetPerson,
   TimesheetResponse,
   TimesheetTaskRow,
@@ -11,6 +12,7 @@ import type {
 import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { csvCell } from "../lib/csv.ts";
+import { clusterIntervals, deduplicatedRunningSeconds, deduplicateEntries } from "../lib/timeOverlap.ts";
 import type { Identity } from "../auth.ts";
 import { ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 
@@ -18,6 +20,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 interface CompletedRow {
   started_at: string;
+  ended_at: string;
   duration_seconds: number;
   task_id: string;
   task_title: string;
@@ -130,6 +133,7 @@ async function computeTimesheet(
   const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
     `SELECT te.started_at        AS started_at,
+            te.ended_at          AS ended_at,
             te.duration_seconds  AS duration_seconds,
             t.id                 AS task_id,
             t.title              AS task_title,
@@ -159,62 +163,56 @@ async function computeTimesheet(
     .bind(...binds, ...(byLogin ? [who.accountId, who.accountId] : []))
     .all<CompletedRow>();
 
-  // day -> task_id -> row
-  const dayMap = new Map<string, Map<string, TimesheetTaskRow>>();
-  const boardTotals = new Map<string, { name: string; secs: number }>();
+  // Timesheet money counts any entry with a rate (matching previous behavior, regardless of is_personal).
+  const hasRate = (r: CompletedRow) => r.rate_minor != null && r.currency != null;
+  const amountsOf = (m: Map<string, number>): MoneyAmount[] =>
+    [...m.entries()]
+      .map(([currency, rs]) => ({ currency, amount_minor: Math.round(rs / 3600) }))
+      .sort((a, b) => a.currency.localeCompare(b.currency));
+
+  const totalDedup = deduplicateEntries(results, (r) => `${r.user_id}\0${r.client_id ?? ""}`, hasRate);
+
+  // day -> rows on that day (plus per-task map)
+  const dayRowsMap = new Map<string, CompletedRow[]>();
+  const boardRowsMap = new Map<string, { name: string; rows: CompletedRow[] }>();
   const taskTotals = new Map<
     string,
     { title: string; board_id: string; board_name: string; secs: number }
   >();
-  const clientTotals = new Map<
+  const clientRowsMap = new Map<
     string,
-    { id: string | null; name: string; color: string | null; secs: number; money: Money }
+    { id: string | null; name: string; color: string | null; rows: CompletedRow[] }
   >();
-  const totalMoney = new Money();
-  let total = 0;
 
   for (const r of results) {
     const secs = r.duration_seconds ?? 0;
-    total += secs;
-    totalMoney.add(secs, r.rate_minor, r.currency);
     const ck = r.client_id ?? "";
-    let ct = clientTotals.get(ck);
-    if (!ct) {
-      ct = {
+    let cg = clientRowsMap.get(ck);
+    if (!cg) {
+      cg = {
         id: r.client_id,
         name: r.client_name ?? "No client",
         color: r.client_color,
-        secs: 0,
-        money: new Money(),
+        rows: [],
       };
-      clientTotals.set(ck, ct);
+      clientRowsMap.set(ck, cg);
     }
-    ct.secs += secs;
-    ct.money.add(secs, r.rate_minor, r.currency);
+    cg.rows.push(r);
+
     const day = localDate(r.started_at, tzOffsetMin);
-
-    let tasks = dayMap.get(day);
-    if (!tasks) {
-      tasks = new Map();
-      dayMap.set(day, tasks);
+    let dr = dayRowsMap.get(day);
+    if (!dr) {
+      dr = [];
+      dayRowsMap.set(day, dr);
     }
-    const existing = tasks.get(r.task_id);
-    if (existing) {
-      existing.duration_seconds += secs;
-    } else {
-      tasks.set(r.task_id, {
-        task_id: r.task_id,
-        task_title: r.task_title,
-        board_id: r.board_id,
-        board_name: r.board_name,
-        client_name: r.client_name,
-        duration_seconds: secs,
-      });
-    }
+    dr.push(r);
 
-    const bt = boardTotals.get(r.board_id);
-    if (bt) bt.secs += secs;
-    else boardTotals.set(r.board_id, { name: r.board_name, secs });
+    let bg = boardRowsMap.get(r.board_id);
+    if (!bg) {
+      bg = { name: r.board_name, rows: [] };
+      boardRowsMap.set(r.board_id, bg);
+    }
+    bg.rows.push(r);
 
     const tt = taskTotals.get(r.task_id);
     if (tt) tt.secs += secs;
@@ -227,16 +225,101 @@ async function computeTimesheet(
       });
   }
 
-  const days: TimesheetDay[] = [...dayMap.entries()]
-    .sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([date, tasks]) => {
-      const taskRows = [...tasks.values()].sort(
+  // Cluster across the whole period per (user_id, client_id) so midnight-crossing overlaps
+  // stay merged and sum(day.total_seconds) === totalDedup.seconds always holds.
+  const periodByUserClient = new Map<string, CompletedRow[]>();
+  for (const r of results) {
+    const k = `${r.user_id}\0${r.client_id ?? ""}`;
+    let list = periodByUserClient.get(k);
+    if (!list) {
+      list = [];
+      periodByUserClient.set(k, list);
+    }
+    list.push(r);
+  }
+
+  const dayTotalsMap = new Map<string, number>();
+  const dayParallelMap = new Map<string, TimesheetParallelGroup[]>();
+  const showSessionTimes = who.role !== "viewer";
+
+  for (const list of periodByUserClient.values()) {
+    for (const cluster of clusterIntervals(list)) {
+      const clusterDay = localDate(new Date(cluster.startMs).toISOString(), tzOffsetMin);
+      dayTotalsMap.set(clusterDay, (dayTotalsMap.get(clusterDay) ?? 0) + cluster.seconds);
+      if (cluster.entries.length >= 2) {
+        const groupTasks = new Map<string, TimesheetTaskRow>();
+        for (const e of cluster.entries) {
+          const ex = groupTasks.get(e.task_id);
+          if (ex) ex.duration_seconds += e.duration_seconds ?? 0;
+          else {
+            groupTasks.set(e.task_id, {
+              task_id: e.task_id,
+              task_title: e.task_title,
+              board_id: e.board_id,
+              board_name: e.board_name,
+              client_name: e.client_name,
+              duration_seconds: e.duration_seconds ?? 0,
+            });
+          }
+        }
+        if (groupTasks.size >= 2) {
+          const first = cluster.entries[0];
+          const group: TimesheetParallelGroup = {
+            client_id: first.client_id,
+            client_name: first.client_name ?? "No client",
+            ...(showSessionTimes
+              ? {
+                  started_at: new Date(cluster.startMs).toISOString(),
+                  ended_at: new Date(cluster.endMs).toISOString(),
+                }
+              : {}),
+            duration_seconds: cluster.seconds,
+            tasks: [...groupTasks.values()].sort((a, b) => b.duration_seconds - a.duration_seconds),
+          };
+          let groups = dayParallelMap.get(clusterDay);
+          if (!groups) {
+            groups = [];
+            dayParallelMap.set(clusterDay, groups);
+          }
+          groups.push(group);
+        }
+      }
+    }
+  }
+
+  const allDayKeys = new Set([...dayRowsMap.keys(), ...dayTotalsMap.keys()]);
+  const days: TimesheetDay[] = [...allDayKeys]
+    .sort((a, b) => a.localeCompare(b))
+    .map((date) => {
+      const rows = dayRowsMap.get(date) ?? [];
+      const taskMap = new Map<string, TimesheetTaskRow>();
+      for (const r of rows) {
+        const secs = r.duration_seconds ?? 0;
+        const existing = taskMap.get(r.task_id);
+        if (existing) existing.duration_seconds += secs;
+        else {
+          taskMap.set(r.task_id, {
+            task_id: r.task_id,
+            task_title: r.task_title,
+            board_id: r.board_id,
+            board_name: r.board_name,
+            client_name: r.client_name,
+            duration_seconds: secs,
+          });
+        }
+      }
+      const taskRows = [...taskMap.values()].sort(
         (a, b) => b.duration_seconds - a.duration_seconds,
       );
+      const parallelGroups = (dayParallelMap.get(date) ?? []).sort((a, b) =>
+        (a.started_at ?? "").localeCompare(b.started_at ?? ""),
+      );
+
       return {
         date,
-        total_seconds: taskRows.reduce((s, t) => s + t.duration_seconds, 0),
+        total_seconds: dayTotalsMap.get(date) ?? 0,
         tasks: taskRows,
+        ...(parallelGroups.length > 0 ? { parallel_groups: parallelGroups } : {}),
       };
     });
 
@@ -253,42 +336,53 @@ async function computeTimesheet(
     .all<{ id: string; email: string; display_name: string | null }>();
   let people: TimesheetPerson[] = [];
   if (who.seesActivity && accountUsers.results.length > 1) {
-    // Without a person filter the rows above already hold every person's time.
-    const perPerson = !personFilter
-      ? {
-          results: [...results.reduce((m, r) => m.set(r.user_id, (m.get(r.user_id) ?? 0) + r.duration_seconds), new Map<string, number>())].map(
-            ([user_id, secs]) => ({ user_id, secs }),
-          ),
-        }
-      : await env.DB.prepare(
-      `SELECT te.user_id AS user_id, COALESCE(SUM(te.duration_seconds), 0) AS secs
-         FROM time_entries te
-         JOIN tasks t   ON t.id = te.task_id
-         JOIN columns c ON c.id = t.column_id
-         JOIN boards b  ON b.id = c.board_id
-        WHERE ${vis.sql}
-          AND te.ended_at IS NOT NULL
-          AND te.started_at >= ?
-          AND te.started_at <  ?
-          ${clientSql}
-        GROUP BY te.user_id`,
-    )
-      .bind(...baseBinds)
-      .all<{ user_id: string; secs: number }>();
-    const secsBy = new Map(perPerson.results.map((row) => [row.user_id, row.secs]));
-    people = accountUsers.results.map((u) => ({
-      user_id: u.id,
-      email: u.email,
-      name: u.display_name,
-      duration_seconds: secsBy.get(u.id) ?? 0,
-    }));
+    const personEntries = !personFilter
+      ? results
+      : (
+          await env.DB.prepare(
+            `SELECT te.user_id AS user_id, b.client_id AS client_id,
+                    te.started_at AS started_at, te.ended_at AS ended_at,
+                    te.duration_seconds AS duration_seconds
+               ${byLogin ? BY_LOGIN : "FROM time_entries te"}
+               JOIN tasks t   ON t.id = te.task_id
+               JOIN columns c ON c.id = t.column_id
+               JOIN boards b  ON b.id = c.board_id
+              WHERE ${vis.sql}
+                AND te.ended_at IS NOT NULL
+                AND te.started_at >= ?
+                AND te.started_at <  ?
+                ${clientSql}
+                ${byLogin ? BY_LOGIN_WHERE : ""}`,
+          )
+            .bind(...baseBinds, ...(byLogin ? [who.accountId, who.accountId] : []))
+            .all<{ user_id: string; client_id: string | null; started_at: string; ended_at: string; duration_seconds: number }>()
+        ).results;
+    const byUser = new Map<string, typeof personEntries>();
+    for (const r of personEntries) {
+      let list = byUser.get(r.user_id);
+      if (!list) {
+        list = [];
+        byUser.set(r.user_id, list);
+      }
+      list.push(r);
+    }
+    people = accountUsers.results.map((u) => {
+      const list = byUser.get(u.id);
+      const secs = list ? deduplicateEntries(list, (r) => r.client_id ?? "").seconds : 0;
+      return {
+        user_id: u.id,
+        email: u.email,
+        name: u.display_name,
+        duration_seconds: secs,
+      };
+    });
   }
 
   // Running timers (excluded from total, reported separately): everyone's for the owner,
   // only the caller's own for anyone else.
   // (logins first: a handful of open entries, not every entry of the account)
   const running = await env.DB.prepare(
-    `SELECT te.started_at ${BY_LOGIN} AND te.ended_at IS NULL
+    `SELECT te.user_id, b.client_id, te.started_at ${BY_LOGIN} AND te.ended_at IS NULL
        JOIN tasks t ON t.id = te.task_id
        JOIN columns c ON c.id = t.column_id
        JOIN boards b ON b.id = c.board_id
@@ -297,38 +391,36 @@ async function computeTimesheet(
     // Colleagues' running timers count for the owner only, while their activity is switched
     // on (lib/flags.ts): with one colleague tracking, the figure would be their elapsed time.
     .bind(...vis.binds, who.role === "owner" && teamActivityEnabled(env) ? 1 : 0, who.actorId, who.accountId, who.accountId)
-    .all<{ started_at: string }>();
-  const inProgress = running.results.reduce(
-    (sum, r) =>
-      sum + Math.max(0, Math.round((Date.now() - new Date(r.started_at).getTime()) / 1000)),
-    0,
-  );
+    .all<{ user_id: string; client_id: string | null; started_at: string }>();
+  const inProgress = deduplicatedRunningSeconds(running.results);
 
   const response: TimesheetResponse = {
     start,
     end,
-    total_seconds: total,
+    total_seconds: totalDedup.seconds,
     in_progress_seconds: inProgress,
     people,
     days,
-    by_board: [...boardTotals.entries()]
+    by_board: [...boardRowsMap.entries()]
       .map(([board_id, v]) => ({
         board_id,
         board_name: v.name,
-        duration_seconds: v.secs,
+        duration_seconds: deduplicateEntries(v.rows, (r) => r.user_id).seconds,
       }))
       .sort((a, b) => b.duration_seconds - a.duration_seconds),
-    amounts: totalMoney.amounts(),
-    by_client: [...clientTotals.values()]
-      .map(
-        (c): TimesheetClientTotal => ({
+    amounts: amountsOf(totalDedup.rateSecondsByCurrency),
+    by_client: [...clientRowsMap.values()]
+      .map((c): TimesheetClientTotal => {
+        const d = deduplicateEntries(c.rows, (r) => r.user_id, hasRate);
+        return {
           client_id: c.id,
           client_name: c.name,
           color: c.color,
-          duration_seconds: c.secs,
-          amounts: c.money.amounts(),
-        }),
-      )
+          duration_seconds: d.seconds,
+          ...(d.overlapSeconds > 0 ? { overlap_seconds: d.overlapSeconds } : {}),
+          amounts: amountsOf(d.rateSecondsByCurrency),
+        };
+      })
       .sort((a, b) => b.duration_seconds - a.duration_seconds),
     by_task: [...taskTotals.entries()]
       .map(([task_id, v]) => ({
@@ -368,8 +460,10 @@ export async function exportTimesheetCsv(
   const lines: string[] = [
     "date,client,board,task,duration_hms,duration_hours,duration_seconds",
   ];
+  let rawTotal = 0;
   for (const day of data.days) {
     for (const t of day.tasks) {
+      rawTotal += t.duration_seconds;
       lines.push(
         [
           day.date,
@@ -384,6 +478,12 @@ export async function exportTimesheetCsv(
     }
   }
   lines.push("");
+  if (rawTotal > data.total_seconds) {
+    const overlap = rawTotal - data.total_seconds;
+    lines.push(
+      `PARALLEL OVERLAP DEDUCTED,,,,-${hms(overlap)},-${(overlap / 3600).toFixed(2)},-${overlap}`,
+    );
+  }
   lines.push(
     `TOTAL,,,,${hms(data.total_seconds)},${(data.total_seconds / 3600).toFixed(2)},${data.total_seconds}`,
   );

@@ -41,6 +41,7 @@ export interface AppSettings {
   members_see_money?: boolean;
   members_see_activity?: boolean;
   auto_stop_hours: number;
+  parallel_timers: boolean;
   pomodoro: PomodoroSettings;
   anthropic: { configured: boolean; source: "user" | null; last4: string | null };
   encryption_available: boolean;
@@ -73,6 +74,8 @@ export interface ActiveTimer {
   task_title: string;
   board_id: string;
   board_name: string;
+  client_id?: string | null;
+  client_name?: string | null;
   elapsed_seconds: number;
 }
 
@@ -349,7 +352,7 @@ export const api = {
   revokeClientLink: (id: string) => request<{ ok: true }>(`/api/clients/${id}/link`, { method: "DELETE" }),
 
   // ---- Active timer (any board) ----
-  activeTimer: () => request<{ active: ActiveTimer | null }>("/api/timer/active"),
+  activeTimer: () => request<{ active: ActiveTimer | null; timers?: ActiveTimer[] }>("/api/timer/active"),
   teamTimers: () => request<{ running: TeamTimer[] }>("/api/timer/team"),
 
   // ---- Pomodoro ----
@@ -468,6 +471,7 @@ export const api = {
     members_see_money?: boolean;
     members_see_activity?: boolean;
     auto_stop_hours?: number;
+    parallel_timers?: boolean;
     pomodoro?: Partial<PomodoroSettings>;
   }) =>
     request<AppSettings>("/api/settings", { method: "PATCH", body: JSON.stringify(patch) }),

@@ -38,7 +38,7 @@ async function rows(env: Env, sql: string, ...binds: unknown[]): Promise<Record<
 }
 
 const SETTINGS_COLUMNS = `user_id, voice_enabled, auto_stop_hours, anthropic_key_last4, updated_at,
-  pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money, members_see_activity`;
+  pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start, members_see_money, members_see_activity, parallel_timers`;
 const API_KEY_COLUMNS = "id, user_id, name, key_prefix, scopes, created_at, last_used_at, revoked_at";
 const EMAIL_PREFS_COLUMNS = "security_alerts, timer_running, timer_hours, onboarding_tips, budget_alerts, updated_at";
 /**

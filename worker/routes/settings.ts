@@ -16,6 +16,7 @@ interface SettingsRow {
   members_see_money: number;
   members_see_activity: number;
   auto_stop_hours: number;
+  parallel_timers: number;
   anthropic_key_enc: string | null;
   anthropic_key_last4: string | null;
   pomo_focus_min: number;
@@ -43,7 +44,7 @@ const POMO_RANGES: Record<string, [number, number]> = {
 
 async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
   const row = await env.DB.prepare(
-    `SELECT voice_enabled, members_see_money, members_see_activity, auto_stop_hours, anthropic_key_enc, anthropic_key_last4,
+    `SELECT voice_enabled, members_see_money, members_see_activity, auto_stop_hours, parallel_timers, anthropic_key_enc, anthropic_key_last4,
             pomo_focus_min, pomo_short_min, pomo_long_min, pomo_long_every, pomo_auto_start
        FROM user_settings WHERE user_id = ?`,
   )
@@ -55,6 +56,7 @@ async function loadRow(env: Env, userId: string): Promise<SettingsRow> {
       members_see_money: 0,
       members_see_activity: 1,
       auto_stop_hours: 0,
+      parallel_timers: 0,
       anthropic_key_enc: null,
       anthropic_key_last4: null,
       ...POMO_DEFAULTS,
@@ -78,6 +80,13 @@ export async function getPomodoroSettings(env: Env, userId: string): Promise<Pom
 
 export async function isVoiceEnabled(env: Env, userId: string): Promise<boolean> {
   return (await loadRow(env, userId)).voice_enabled === 1;
+}
+
+export async function isParallelTimersEnabled(env: Env, userId: string): Promise<boolean> {
+  const row = await env.DB.prepare("SELECT parallel_timers FROM user_settings WHERE user_id = ?")
+    .bind(userId)
+    .first<{ parallel_timers: number }>();
+  return row?.parallel_timers === 1;
 }
 
 /**
@@ -135,6 +144,7 @@ async function view(env: Env, who: Identity) {
       ? { members_see_money: shared.members_see_money === 1, members_see_activity: shared.members_see_activity === 1 }
       : {}),
     auto_stop_hours: mine.auto_stop_hours,
+    parallel_timers: mine.parallel_timers === 1,
     pomodoro: pomodoroView(mine),
     anthropic: {
       configured: resolved !== null,
@@ -158,6 +168,7 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
     members_see_money?: unknown;
     members_see_activity?: unknown;
     auto_stop_hours?: unknown;
+    parallel_timers?: unknown;
     pomodoro?: Record<string, unknown>;
   }>(req);
   const shared: Record<string, unknown> = {}; // account-wide, owner only
@@ -192,6 +203,12 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
       throw new HttpError(400, "auto_stop_hours must be a whole number from 0 to 72");
     }
     patch.auto_stop_hours = h;
+  }
+  if (body.parallel_timers !== undefined) {
+    if (typeof body.parallel_timers !== "boolean") {
+      throw new HttpError(400, "parallel_timers must be true or false");
+    }
+    patch.parallel_timers = body.parallel_timers ? 1 : 0;
   }
   if (body.pomodoro !== undefined) {
     const p = body.pomodoro;
