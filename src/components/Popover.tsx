@@ -41,7 +41,11 @@ export function Popover({
   label,
 }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<{
+    top: number;
+    left: number;
+    origin: "side-left" | "top-start" | "top-end" | "bottom-start" | "bottom-end";
+  } | null>(null);
 
   useLayoutEffect(() => {
     const anchor = anchorRef.current;
@@ -54,13 +58,24 @@ export function Popover({
     let left = side ? a.right + 6 : align === "end" ? a.right - w : a.left;
     left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
     let top = side ? a.top : a.bottom + 6;
+    let openedUp = false;
     // Not enough room below: open upward when that fits better.
     if (side) {
       top = Math.max(margin, Math.min(top, window.innerHeight - h - margin));
     } else if (top + h > window.innerHeight - margin && a.top - 6 - h >= margin) {
       top = a.top - 6 - h;
+      openedUp = true;
     }
-    setPos({ top, left });
+    const origin = side
+      ? "side-left"
+      : openedUp
+        ? align === "end"
+          ? "bottom-end"
+          : "bottom-start"
+        : align === "end"
+          ? "top-end"
+          : "top-start";
+    setPos({ top, left, origin });
   }, [anchorRef, align, side]);
 
   useEffect(() => {
@@ -136,6 +151,7 @@ export function Popover({
       aria-label={label}
       tabIndex={-1}
       className={`popover ${className ?? ""}`}
+      data-origin={pos?.origin}
       style={{
         top: pos?.top ?? 0,
         left: pos?.left ?? 0,

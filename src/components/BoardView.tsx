@@ -44,7 +44,7 @@ import { SwingOverlay } from "./SwingOverlay.tsx";
 import { useColumnScroll } from "../useColumnScroll.ts";
 import { BoardSwitcher } from "./BoardSwitcher.tsx";
 import { KebabMenu } from "./Popover.tsx";
-import { IconLock } from "./Icons.tsx";
+import { IconClose, IconLock, IconSearch } from "./Icons.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { Modal } from "./Modal.tsx";
 import { AiNudge } from "./AiNudge.tsx";
@@ -118,6 +118,55 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   const [budgetConflict, setBudgetConflict] = useState<string | null>(null);
   // Voice Inbox is opt-in per user (Settings > AI & Voice); hidden unless available.
   const [voiceAvailable, setVoiceAvailable] = useState(false);
+
+  // In-board task search (Search expand in the board header).
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSearchQuery("");
+    setSearchOpen(false);
+  }, [currentBoardId]);
+
+  // Press "/" outside inputs to expand and focus board task search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (modal || historyTask || voiceOpen || clientPicker || budgetDraft || document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      setSearchOpen(true);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modal, historyTask, voiceOpen, clientPicker, budgetDraft]);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const isFiltering = trimmedQuery.length > 0;
+  const displayColumns = useMemo(() => {
+    if (!isFiltering) return columns;
+    return columns.map((col) => ({
+      ...col,
+      tasks: col.tasks.filter((t) => {
+        if (t.title.toLowerCase().includes(trimmedQuery)) return true;
+        if (t.description && t.description.toLowerCase().includes(trimmedQuery)) return true;
+        if (t.checklist?.some((item) => item.text.toLowerCase().includes(trimmedQuery))) return true;
+        return false;
+      }),
+    }));
+  }, [columns, isFiltering, trimmedQuery]);
+
+  const totalTaskCount = useMemo(
+    () => columns.reduce((s, c) => s + c.tasks.length, 0),
+    [columns],
+  );
+  const matchedTaskCount = useMemo(
+    () => displayColumns.reduce((s, c) => s + c.tasks.length, 0),
+    [displayColumns],
+  );
   useEffect(() => {
     if (!canVoice) {
       setVoiceAvailable(false);
@@ -614,6 +663,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   }
 
   function onDragStart(event: DragStartEvent) {
+    if (isFiltering) return;
     draggingRef.current = true;
     const id = String(event.active.id);
     if (isColumnId(id)) return;
@@ -627,6 +677,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   }
 
   function onDragOver(event: DragOverEvent) {
+    if (isFiltering) return;
     const { active, over } = event;
     if (!over || isColumnId(String(active.id))) return;
     const activeId = String(active.id);
@@ -687,6 +738,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
   function onDragEnd(event: DragEndEvent) {
     setActiveTask(null);
     queueMicrotask(finishDrag);
+    if (isFiltering) return;
     const { active, over } = event;
     if (!over) return;
     if (isColumnId(String(active.id))) {
@@ -774,7 +826,7 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     0,
   );
   // A board without a single task: the mascot shows up in the first column.
-  const boardEmpty = columns.every((c) => c.tasks.length === 0);
+  const boardEmpty = !isFiltering && columns.every((c) => c.tasks.length === 0);
 
   return (
     <PeopleProvider value={peopleValue}>
@@ -818,6 +870,64 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
                 My tasks
               </button>
             )}
+            <div className={`board-search${searchOpen || isFiltering ? " open" : ""}`}>
+              <button
+                type="button"
+                className="board-search-btn"
+                aria-label={searchOpen || isFiltering ? "Focus task search" : "Search tasks in this board (/)"}
+                title="Search tasks (/)"
+                onClick={() => {
+                  if (searchOpen && !isFiltering) {
+                    setSearchOpen(false);
+                  } else {
+                    setSearchOpen(true);
+                    requestAnimationFrame(() => searchInputRef.current?.focus());
+                  }
+                }}
+              >
+                <IconSearch size={15} />
+              </button>
+              <input
+                ref={searchInputRef}
+                type="text"
+                className="board-search-input"
+                placeholder="Search tasks…"
+                aria-label="Search tasks in this board"
+                tabIndex={searchOpen || isFiltering ? 0 : -1}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onBlur={() => {
+                  if (!searchQuery.trim()) setSearchOpen(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    setSearchQuery("");
+                    setSearchOpen(false);
+                    searchInputRef.current?.blur();
+                  }
+                }}
+              />
+              {isFiltering && (
+                <>
+                  <span className="board-search-count" aria-live="polite">
+                    {matchedTaskCount}/{totalTaskCount}
+                  </span>
+                  <button
+                    type="button"
+                    className="board-search-clear"
+                    aria-label="Clear search"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setSearchQuery("");
+                      searchInputRef.current?.focus();
+                    }}
+                  >
+                    <IconClose size={13} />
+                  </button>
+                </>
+              )}
+            </div>
             <span className="board-head-total" title="Total tracked on this board">
               {formatDuration(boardTotal)}
             </span>
@@ -915,11 +1025,11 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
           }}
         >
           <SortableContext
-            items={columns.map((c) => columnSortId(c.id))}
+            items={displayColumns.map((c) => columnSortId(c.id))}
             strategy={horizontalListSortingStrategy}
           >
           <div className="columns" ref={columnsScrollRef}>
-            {columns.map((column, i) => (
+            {displayColumns.map((column, i) => (
               <ColumnView
                 key={column.id}
                 column={column}

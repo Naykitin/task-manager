@@ -275,6 +275,9 @@ a { color: inherit; }
 .chrome .menu-backdrop { position: fixed; height: 100vh; }
 .chrome:not(.is-menu-open) .menu-backdrop { pointer-events: none; }
 
+:where(.cta) {
+  position: relative;
+}
 .cta {
   display: inline-flex;
   align-items: center;
@@ -288,19 +291,81 @@ a { color: inherit; }
   font-size: 15px;
   text-decoration: none;
   white-space: nowrap;
+  overflow: hidden;
+  isolation: isolate;
+  translate: var(--mag-x, 0px) var(--mag-y, 0px);
+  transition:
+    translate 0.45s cubic-bezier(0.22, 1.4, 0.36, 1),
+    color 0.32s var(--ease-out),
+    box-shadow 0.3s var(--ease-out);
+  will-change: translate;
+}
+/* Expanding orange fill originating from the <i> circle on the right. */
+.cta::before {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--scarf);
+  z-index: -1;
+  pointer-events: none;
+  transform: translateY(-50%) scale(1);
+  transition: transform 0.55s var(--ease-io);
+}
+.cta:hover,
+.cta:focus-visible {
+  color: var(--ink);
+}
+.cta:hover::before,
+.cta:focus-visible::before {
+  transform: translateY(-50%) scale(16);
+}
+.cta.is-magnetic {
+  transition:
+    translate 0.12s ease-out,
+    color 0.32s var(--ease-out),
+    box-shadow 0.3s var(--ease-out);
 }
 .cta i {
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
   width: 32px;
   height: 32px;
   border-radius: 50%;
   background: var(--scarf);
   color: var(--ink);
   font-style: normal;
-  transition: transform 0.45s var(--ease-out);
+  line-height: 1;
+  translate: calc(var(--mag-x, 0px) * 0.35) calc(var(--mag-y, 0px) * 0.35);
+  transition:
+    transform 0.45s var(--ease-out),
+    translate 0.45s cubic-bezier(0.22, 1.4, 0.36, 1),
+    background-color 0.32s var(--ease-out),
+    color 0.32s var(--ease-out);
 }
-.cta:hover i { transform: rotate(-45deg); }
+.cta i svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+.cta.is-magnetic i {
+  transition:
+    transform 0.45s var(--ease-out),
+    translate 0.12s ease-out,
+    background-color 0.32s var(--ease-out),
+    color 0.32s var(--ease-out);
+}
+.cta:hover i,
+.cta:focus-visible i {
+  transform: rotate(-45deg);
+  background: var(--ink);
+  color: var(--scarf);
+}
 
 /* Nav */
 .nav {
@@ -1193,5 +1258,6 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .nav, .intro__cta, .scroll-hint, .copy .line > span { animation: none; opacity: 1; transform: none; }
+  .cta, .cta::before, .cta i { transition: none; }
   .wordmark { animation: none; }
 }

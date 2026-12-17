@@ -124,6 +124,20 @@ export const IconPause = ({ size = 14 }: { size?: number }) => (
   </svg>
 );
 
+export const IconSearch = ({ size = 15 }: { size?: number }) => (
+  <Svg size={size}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Svg>
+);
+
+export const IconClose = ({ size = 14 }: { size?: number }) => (
+  <Svg size={size}>
+    <path d="M18 6 6 18" />
+    <path d="m6 6 12 12" />
+  </Svg>
+);
+
 /** Line icon for a task link, per relation (TaskCard / TaskModal link rows). */
 export const IconLink = ({ kind, size = 13 }: { kind: "related" | "blocks" | "blocked" | "duplicate"; size?: number }) => (
   <Svg size={size}>
