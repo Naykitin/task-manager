@@ -182,3 +182,13 @@ Conventional commit prefixes (`feat`, `fix(security)`, `chore`).
   change to `worker/`, auth, permissions, SQL or headers.
 - `test-runner` (Haiku): runs typecheck/build/tests and reports only failures.
 - Built-in `Explore` for wide code searches.
+
+## Agent tooling
+
+- `.claude/hooks/guard-bash.mjs` (`PreToolUse` on `Bash` via `.claude/settings.json`):
+  blocks owner-only deploy, remote D1, secret, `git push`, remote `admin`, and
+  `gh release create` commands so agents cannot touch remote infra or publish.
+- `/review` (`.claude/commands/review.md`): runs `security-reviewer` when
+  sensitive areas changed, then `test-runner`, and returns one short summary.
+- `/new-route` (`.claude/commands/new-route.md`): enforces the full REST/MCP,
+  permissions, isolation tests, plan, migration, and account-deletion checklist.
