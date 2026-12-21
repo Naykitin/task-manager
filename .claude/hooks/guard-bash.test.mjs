@@ -19,6 +19,7 @@ const allowed = [
   "git push origin develop",
   "git push -u origin develop",
   "git push origin develop:develop",
+  "git push origin develop 2>&1 | tail -3",
   "git status && git log",
   "npm run deploy:staging",
   "npm run db:staging:migrate",
