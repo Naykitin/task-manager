@@ -185,9 +185,13 @@ Conventional commit prefixes (`feat`, `fix(security)`, `chore`).
 
 ## Agent tooling
 
-- `.claude/hooks/guard-bash.mjs` (`PreToolUse` on `Bash` via `.claude/settings.json`):
-  blocks owner-only deploy, remote D1, secret, `git push`, remote `admin`, and
-  `gh release create` commands so agents cannot touch remote infra or publish.
+- `.claude/hooks/guard-bash.mjs` (`PreToolUse` on `Bash` and `PowerShell` via
+  `.claude/settings.json`): blocks production deploy, remote prod D1, `wrangler
+  secret`, any `git push` except `git push origin develop`, `admin --prod/--staging`,
+  and `gh release create`, so agents cannot touch prod or publish. Staging deploy
+  and staging migration are allowed only from the `develop` branch. It affects
+  only the agent's tool calls, not the owner's own terminal. Tests:
+  `node --test .claude/hooks/guard-bash.test.mjs`.
 - `/review` (`.claude/commands/review.md`): runs `security-reviewer` when
   sensitive areas changed, then `test-runner`, and returns one short summary.
 - `/new-route` (`.claude/commands/new-route.md`): enforces the full REST/MCP,
