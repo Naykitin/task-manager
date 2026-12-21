@@ -485,7 +485,8 @@ function checkGit(args) {
 
   const sub = (args[i] || "").toLowerCase();
   if (sub === "push") {
-    const rest = args.slice(i + 1);
+    // Ignore shell redirections such as `2>&1` or `>out.txt`.
+    const rest = args.slice(i + 1).filter((a) => !/^\d*[<>]/.test(a));
     const flags = rest.filter((a) => a.startsWith("-"));
     const positional = rest.filter((a) => !a.startsWith("-"));
     const safeFlags = flags.every((f) => f === "-u" || f === "--set-upstream");
