@@ -2,14 +2,18 @@
 /**
  * Claude Code PreToolUse hook (matcher: Bash).
  *
- * Blocks remote, production, staging-deploy, secret, push, and release
- * commands that CLAUDE.md reserves for the repository owner.
+ * Blocks production, secret, release and non-develop push commands that
+ * CLAUDE.md reserves for the repository owner. Allowed by the owner's
+ * standing permission: `git push origin develop`, and the staging deploy and
+ * staging migration, but only from the `develop` branch.
  *
  * Reads Claude Code hook JSON from stdin (`tool_input.command`).
  * Exits 0 to allow, or 2 with an explanation on stderr to block.
  */
 
-const SHELL_WRAPPERS = new Set(["sh", "bash", "zsh", "dash"]);
+import { execFileSync } from "node:child_process";
+
+const SHELL_WRAPPERS =new Set(["sh", "bash", "zsh", "dash"]);
 const PS_WRAPPERS = new Set(["pwsh", "powershell"]);
 const ENV_ASSIGN_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
@@ -349,6 +353,27 @@ function unwrapCommand(rawTokens) {
   return tokens.slice(idx);
 }
 
+function hasEnv(args, name) {
+  return args.some(
+    (a, i) =>
+      ((a === "-e" || a === "--env") && args[i + 1] === name) ||
+      a === `--env=${name}`
+  );
+}
+
+/** Current git branch; GUARD_BRANCH overrides it (used by the tests). */
+function currentBranch() {
+  if (process.env.GUARD_BRANCH) return process.env.GUARD_BRANCH;
+  try {
+    return execFileSync("git", ["branch", "--show-current"], {
+      encoding: "utf8",
+      cwd: process.env.CLAUDE_PROJECT_DIR || process.cwd(),
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
 function checkWrangler(args) {
   const positional = [];
   for (let i = 0; i < args.length; i++) {
@@ -380,8 +405,11 @@ function checkWrangler(args) {
     const hasRemote = args.some(
       (a) => a === "--remote" || a.startsWith("--remote=")
     );
-    if (hasRemote) {
-      return "Blocked: `wrangler d1 ... --remote` is reserved for the user; use `--local` for local D1 (see CLAUDE.md).";
+    const touchesProd = args.includes("task-manager-db-eu");
+    const isStaging =
+      args.includes("task-manager-db-staging") && hasEnv(args, "staging");
+    if (hasRemote && (touchesProd || !isStaging)) {
+      return "Blocked: `wrangler d1 ... --remote` is reserved for the user except the staging DB (`task-manager-db-staging --env staging`); use `--local` for local D1 (see CLAUDE.md).";
     }
   }
 
@@ -413,12 +441,15 @@ function checkNpmLike(args) {
   const script = args[i] || "";
   const rest = args.slice(i + 1);
 
-  if (script === "deploy" || script === "deploy:staging") {
-    return `Blocked: \`npm run ${script}\` is reserved for the user (see CLAUDE.md).`;
+  if (script === "deploy" || script === "db:remote") {
+    return `Blocked: \`npm run ${script}\` is production and reserved for the user (see CLAUDE.md).`;
   }
 
-  if (script === "db:remote" || script === "db:staging:migrate") {
-    return `Blocked: \`npm run ${script}\` is reserved for the user (see CLAUDE.md).`;
+  if (script === "deploy:staging" || script === "db:staging:migrate") {
+    const branch = currentBranch();
+    if (branch !== "develop") {
+      return `Blocked: \`npm run ${script}\` may only run from \`develop\` (current branch: ${branch || "unknown"}), after tsc and tests pass (see CLAUDE.md).`;
+    }
   }
 
   if (script === "admin") {
@@ -454,7 +485,16 @@ function checkGit(args) {
 
   const sub = (args[i] || "").toLowerCase();
   if (sub === "push") {
-    return "Blocked: `git push` is reserved for the user (see CLAUDE.md).";
+    const rest = args.slice(i + 1);
+    const flags = rest.filter((a) => a.startsWith("-"));
+    const positional = rest.filter((a) => !a.startsWith("-"));
+    const safeFlags = flags.every((f) => f === "-u" || f === "--set-upstream");
+    // Only `git push [-u] origin develop` (or develop:develop) is allowed.
+    const [remote, ref, ...extra] = positional;
+    const okRef = ref === "develop" || ref === "develop:develop";
+    if (!(safeFlags && remote === "origin" && okRef && extra.length === 0)) {
+      return "Blocked: only `git push origin develop` is allowed; master, release branches, tags and force pushes are reserved for the user (see CLAUDE.md).";
+    }
   }
 
   return null;
