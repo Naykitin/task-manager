@@ -88,6 +88,15 @@ export default defineConfig(({ mode }) => ({
       },
     },
   },
+  // The dev server never hands out local-only files (the first line is Vite's own list).
+  server: {
+    fs: {
+      deny: [
+        ".env", ".env.*", "*.{crt,pem}", "**/.git/**",
+        ".dev.vars", ".dev.vars.*", "*.sql", "**/private/**", "**/.wrangler/**", "**/.claude/**",
+      ],
+    },
+  },
   define: {
     // App version for error reports (Sentry release), in the client and the Worker.
     __APP_VERSION__: JSON.stringify(version),
