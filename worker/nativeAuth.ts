@@ -1,4 +1,4 @@
-// Sign-in for our own native apps (Windows first): a Bearer access token of scope "app",
+// Sign-in for our own native apps (Windows, Android): a Bearer access token of scope "app",
 // issued by oauth.ts to built-in clients only (oauth_clients.first_party, migrations/0041).
 //
 //   /api  takes the session cookie or an "app" token; never an API key or an MCP token
@@ -61,7 +61,7 @@ async function resolveAppToken(token: string, env: Env, ctx?: ExecutionContext):
 const NATIVE_ACCOUNT_WRITES = new Set(["profile", "onboarding", "terms", "verify-email"]);
 
 /**
- * Credentials and access are managed in the browser only: a token taken from a computer
+ * Credentials and access are managed in the browser only: a token taken from a device
  * must not be able to change the password, create keys, add members or switch off the
  * security emails. A client's public link counts too, reading it included: whoever has the
  * URL keeps it after the device is signed out. The app opens the browser on this code.
