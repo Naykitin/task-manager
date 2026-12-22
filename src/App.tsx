@@ -3,6 +3,8 @@ import { startLive } from "./live.ts";
 import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
+import { NativeSignIn } from "./components/NativeSignIn.tsx";
+import { nativeHost } from "./host.ts";
 // Reads a "Continue with Google" result from the address before the paths below drop it.
 import "./googleResult.ts";
 import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
@@ -149,7 +151,8 @@ export function App() {
     );
   }
 
-  if (!user) return <AuthPage />;
+  const native = nativeHost();
+  if (!user) return native ? <NativeSignIn host={native} /> : <AuthPage />;
   if (user.terms_pending) return <TermsGate version={user.terms_pending} />;
 
   return (

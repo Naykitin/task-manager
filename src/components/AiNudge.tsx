@@ -1,3 +1,4 @@
+import { serverOrigin } from "../host.ts";
 import { useEffect, useState } from "react";
 import { api } from "../api.ts";
 import { useAuth } from "../auth.tsx";
@@ -75,7 +76,7 @@ export function AiNudge() {
             Copy this prompt and paste it to Claude Code, Codex, Gemini CLI, Cursor or another agent. It connects itself;
             you only sign in. Using claude.ai or ChatGPT? Settings → Integrations shows how.
           </p>
-          <SetupPrompt text={setupPrompt(`${window.location.origin}/mcp`)} onCopied={() => void start()} />
+          <SetupPrompt text={setupPrompt(`${serverOrigin()}/mcp`)} onCopied={() => void start()} />
           <WatchStatus watch={watch} onRetry={() => void start()} />
         </Modal>
       )}

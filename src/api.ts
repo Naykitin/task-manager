@@ -34,6 +34,7 @@ export interface ImportResult {
 }
 
 import { clientId } from "./live.ts";
+import { nativeHost } from "./host.ts";
 
 export interface AppSettings {
   voice_enabled: boolean;
@@ -191,11 +192,18 @@ async function request<T>(
     ...(options.body != null ? { "content-type": "application/json" } : {}),
     ...((options.headers as Record<string, string> | undefined) ?? {}),
   };
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    ...options,
-    headers,
-  });
+  const native = nativeHost();
+  const res = native
+    ? await native.request(path, {
+        method: options.method ?? "GET",
+        headers,
+        body: typeof options.body === "string" ? options.body : null,
+      })
+    : await fetch(path, {
+        credentials: "same-origin",
+        ...options,
+        headers,
+      });
   if (!res.ok) {
     // The server said "not allowed": our idea of the role may be stale.
     if (res.status === 403 && !path.startsWith("/api/auth/")) {

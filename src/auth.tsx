@@ -10,6 +10,7 @@ import {
 import type { User } from "../shared/types.ts";
 import { api, ApiError, PERMISSIONS_EVENT } from "./api.ts";
 import { subscribeLive } from "./live.ts";
+import { nativeHost } from "./host.ts";
 
 interface AuthState {
   user: User | null;
@@ -30,6 +31,8 @@ interface AuthState {
   /** Marks the welcome steps done (finished or skipped). */
   finishOnboarding: () => Promise<void>;
   logout: () => Promise<void>;
+  /** Native app only: sign in through the system browser. */
+  nativeSignIn: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -144,14 +147,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await api.logout();
+    await (nativeHost()?.signOut() ?? api.logout());
     setUser(null);
     setNotice(null);
   }, []);
 
+  const nativeSignIn = useCallback(async () => {
+    await nativeHost()?.signIn();
+    const { user } = await api.me();
+    setUser(user);
+  }, []);
+
   return (
     <AuthContext.Provider
-      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout }}
+      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout, nativeSignIn }}
     >
       {children}
     </AuthContext.Provider>
