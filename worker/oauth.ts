@@ -448,10 +448,11 @@ function consentPage(opts: {
   // device could start this, so the person is still asked every time.
   const intro = client.first_party
     ? `<h1>Sign in to ${esc(client.client_name)}</h1>
-<p>The app on this device will be signed in to your Naykit account, with everything your login can see and do.</p>
-<div class="box"><strong>Approve only if you just pressed "Sign in" in the app.</strong>${
+<p>An app on this device asks to be signed in to your Naykit account, with everything your login can see and do.</p>
+<div class="box"><strong>Approve only if you just pressed "Sign in" or "Continue" in Naykit itself.</strong> We cannot check which app is asking.${
         appScheme
-          ? ""
+          ? `<br>
+<span class="muted">If Naykit does not open afterwards, close this page and never send its address to anyone.</span>`
           : `<br>
 <span class="muted">Never send anyone the address of the page that opens next: it would let them into your account.</span>`
       }</div>`

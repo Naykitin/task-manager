@@ -210,7 +210,7 @@ CREATE TABLE IF NOT EXISTS oauth_clients (
 );
 INSERT OR IGNORE INTO oauth_clients (client_id, client_name, redirect_uris, first_party)
 VALUES ('naykit-windows', 'Naykit for Windows', '["http://127.0.0.1/callback"]', 1),
-       ('naykit-android', 'Naykit for Android', '["com.naykit.app:/oauth/callback","com.naykit.app.staging:/oauth/callback"]', 1);
+       ('naykit-android', 'Naykit for Android', '["com.naykit.app:/oauth/callback"]', 1);
 
 CREATE TABLE IF NOT EXISTS oauth_codes (
   code_hash      TEXT PRIMARY KEY,
