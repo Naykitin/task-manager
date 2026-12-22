@@ -148,7 +148,7 @@ export interface DeviceSession {
   current: boolean;
 }
 
-/** A computer signed in with a native app (Naykit for Windows). */
+/** A computer or phone signed in with a native app (Naykit for Windows, for Android). */
 export interface DeviceApp {
   id: string;
   app_name: string;

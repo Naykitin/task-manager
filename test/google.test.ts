@@ -746,13 +746,16 @@ describe("from the OAuth consent page", () => {
     })}`;
   const googleLink = (html: string) => /href="(\/api\/auth\/google\/start[^"]+)"/.exec(html)?.[1].replace(/&amp;/g, "&");
 
-  it("signs in with Google, comes back and still asks for consent", async () => {
+  it.each([
+    ["Windows", "naykit-windows", "http://127.0.0.1:50123/callback"],
+    ["Android", "naykit-android", "com.naykit.app:/oauth/callback"],
+  ])("signs in with Google, comes back and still asks for consent (%s)", async (name, client_id, redirect_uri) => {
     // A login with no password, its Terms accepted.
     const first = await callback(await start());
     const as = { id: "", email: googleUser.email, cookie: first.session! } as Session;
     await ok("/api/account/terms", { method: "POST", as, body: { version: TERMS } });
 
-    const link = googleLink(await (await raw(authorize())).text())!;
+    const link = googleLink(await (await raw(authorize({ client_id, redirect_uri }))).text())!;
     const s = await start({ query: link.slice("/api/auth/google/start".length) });
     const r = await callback(s);
     expect(r.location.origin + r.location.pathname).toBe(`${BASE}/oauth/authorize`);
@@ -760,7 +763,7 @@ describe("from the OAuth consent page", () => {
 
     const page = await (await raw(r.location.pathname + r.location.search, [r.session!])).text();
     expect(page).toContain(googleUser.email);
-    expect(page).toContain("Sign in to Naykit for Windows");
+    expect(page).toContain(`Sign in to Naykit for ${name}`);
     expect(googleLink(page)).toBeUndefined();
     const req = /name="req" value="([^"]+)"/.exec(page)![1];
     const done = await exports.default.fetch(
@@ -771,8 +774,8 @@ describe("from the OAuth consent page", () => {
         redirect: "manual",
       }),
     );
+    expect(done.headers.get("location")!.split("?")[0]).toBe(redirect_uri);
     const to = new URL(done.headers.get("location")!);
-    expect(to.origin).toBe("http://127.0.0.1:50123");
     expect(to.searchParams.get("state")).toBe("app-state");
     expect(to.searchParams.get("code")).toBeTruthy();
   });

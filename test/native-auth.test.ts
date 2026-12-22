@@ -14,7 +14,8 @@ const b64u = (buf: ArrayBuffer | Uint8Array) =>
 
 async function form(path: string, body: Record<string, string>, cookie?: string): Promise<Response> {
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": nextIp() };
-  if (cookie) Object.assign(headers, { cookie, Origin: BASE });
+  if (cookie !== undefined) headers.Origin = BASE; // the consent form ("" = signed out)
+  if (cookie) headers.cookie = cookie;
   return exports.default.fetch(new Request(`${BASE}${path}`, { method: "POST", headers, body: new URLSearchParams(body), redirect: "manual" }));
 }
 
@@ -128,6 +129,148 @@ describe("signing in", () => {
       expect((await connect(me, { clientId: reg.body.client_id, redirect, formScope: "read" })).tokens).not.toBeNull();
     }
     expect((await signIn(me)).scope).toBe("app"); // and a full list does not block the app
+  });
+});
+
+describe("Naykit for Android", () => {
+  const ANDROID = "naykit-android";
+  const RELEASE = "com.naykit.app:/oauth/callback";
+  const STAGING = "com.naykit.app.staging:/oauth/callback";
+  const authorize = (redirect: string | null, as?: Session, clientId = ANDROID) =>
+    api(
+      `/oauth/authorize?${new URLSearchParams({
+        client_id: clientId,
+        ...(redirect === null ? {} : { redirect_uri: redirect }),
+        response_type: "code",
+        code_challenge: "A".repeat(43),
+        code_challenge_method: "S256",
+        state: "app-state_1",
+      })}`,
+      { as },
+    );
+  const requestOf = (html: string) => /name="req" value="([^"]+)"/.exec(html)![1];
+  const submit = (body: Record<string, string>, cookie = "") => form("/oauth/authorize", body, cookie);
+
+  it.each([RELEASE, STAGING])("signs in, refreshes and signs out with %s", async (redirect) => {
+    const me = await register(`android-${redirect === RELEASE ? "release" : "staging"}@example.test`);
+    const { page, tokens } = await connect(me, { clientId: ANDROID, redirect, device: "Pixel 8" });
+    expect(page).toContain("Sign in to Naykit for Android");
+    expect(page).not.toMatch(/computer|page that opens next/);
+    expect(tokens!.scope).toBe("app");
+    expect((await call(tokens!.access_token, "/api/auth/me")).body.user.id).toBe(me.id);
+    const { apps } = await ok("/api/account/sessions", { as: me });
+    expect(apps.map((x: { app_name: string; device_name: string }) => [x.app_name, x.device_name])).toEqual([["Naykit for Android", "Pixel 8"]]);
+    const mail = await waitForEmail((m) => m.to === me.email && m.subject.includes("from an app"));
+    expect(mail.text).toContain("Naykit for Android was signed in");
+    expect(mail.text).toContain('on a device named "Pixel 8"');
+
+    const again = (token: string, client_id: string) => form("/oauth/token", { grant_type: "refresh_token", refresh_token: token, client_id });
+    expect((await again(tokens!.refresh_token, CLIENT)).status).toBe(400); // another app's id
+    const res = await again(tokens!.refresh_token, ANDROID);
+    expect(res.status).toBe(200);
+    const next = (await res.json()) as Tokens;
+    expect((await call(tokens!.access_token, "/api/boards")).status).toBe(401);
+    expect((await call(next.access_token, "/api/boards")).status).toBe(200);
+
+    await form("/oauth/revoke", { token: next.refresh_token, client_id: CLIENT }); // not this client's: no effect
+    expect((await call(next.access_token, "/api/boards")).status).toBe(200);
+    expect((await form("/oauth/revoke", { token: next.refresh_token, client_id: ANDROID })).status).toBe(200);
+    expect((await call(next.access_token, "/api/boards")).status).toBe(401);
+    expect((await again(next.refresh_token, ANDROID)).status).toBe(400);
+  });
+
+  it("signs in with email and password on the consent page", async () => {
+    const me = await register("android-password@example.test");
+    const req = requestOf((await authorize(RELEASE)).text);
+    const wrong = await submit({ req, decision: "approve", email: me.email, password: "not the password" });
+    expect(wrong.status).toBe(200);
+    expect(wrong.headers.get("content-security-policy")).toContain("form-action 'self' com.naykit.app:;");
+    const done = await submit({ req, decision: "approve", email: me.email, password: PASSWORD });
+    expect(done.status).toBe(303);
+    expect(done.headers.get("location")).toMatch(/^com\.naykit\.app:\/oauth\/callback\?code=tmc_[^&]+&state=app-state_1&iss=/);
+  });
+
+  it("Deny goes back to the app with the error and the state", async () => {
+    for (const redirect of [RELEASE, STAGING]) {
+      const r = await submit({ req: requestOf((await authorize(redirect)).text), decision: "deny" });
+      expect(r.status).toBe(303);
+      const location = r.headers.get("location")!;
+      expect(location.split("?")[0]).toBe(redirect);
+      expect(Object.fromEntries(new URL(location).searchParams)).toEqual({ error: "access_denied", state: "app-state_1", iss: BASE });
+    }
+  });
+
+  it("only the two exact redirects are accepted, each app its own", async () => {
+    const refused = [
+      "com.naykit.app:/oauth/callback2",
+      "com.naykit.app:/oauth/callback/",
+      "com.naykit.app:/oauth/callback ",
+      "com.naykit.app:/oauth/callback?x=1",
+      "com.naykit.app:/oauth/callback?",
+      "com.naykit.app:/oauth/callback#x",
+      "com.naykit.app:/oauth/other",
+      "com.naykit.app:/",
+      "com.naykit.app:oauth/callback",
+      "com.naykit.app://oauth/callback",
+      "com.naykit.app:///oauth/callback",
+      "com.naykit.app:/oauth/../oauth/callback",
+      "COM.NAYKIT.APP:/oauth/callback",
+      "com.naykit.app.evil:/oauth/callback",
+      "com.naykit.ap:/oauth/callback",
+      "https://com.naykit.app/oauth/callback",
+      REDIRECT,
+      "http://127.0.0.1/callback",
+    ];
+    for (const redirect of refused) {
+      const r = await authorize(redirect);
+      expect(r.status, redirect).toBe(400);
+      expect(r.text, redirect).toContain("does not match");
+    }
+    expect((await authorize(null)).text).toContain("redirect_uri is required"); // two are registered
+    for (const redirect of [RELEASE, STAGING]) {
+      expect((await authorize(redirect, undefined, CLIENT)).status).toBe(400);
+    }
+  });
+
+  it("a code for one build is not exchanged with the other build's redirect", async () => {
+    const me = await register("android-swap@example.test");
+    const verifier = "v".repeat(43);
+    const challenge = b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    for (const sent of [{ redirect_uri: STAGING }, {}] as Record<string, string>[]) {
+      const page = await api(
+        `/oauth/authorize?${new URLSearchParams({ client_id: ANDROID, redirect_uri: RELEASE, response_type: "code", code_challenge: challenge, code_challenge_method: "S256" })}`,
+        { as: me },
+      );
+      const done = await submit({ req: requestOf(page.text), decision: "approve" }, me.cookie);
+      const code = new URL(done.headers.get("location")!).searchParams.get("code")!;
+      const r = await form("/oauth/token", { grant_type: "authorization_code", code, client_id: ANDROID, code_verifier: verifier, ...sent });
+      expect(r.status).toBe(400);
+      expect(((await r.json()) as { error: string }).error).toBe("invalid_grant");
+    }
+  });
+
+  it("the consent page may send its form to this app's scheme and nowhere else", async () => {
+    const formAction = async (redirect: string, clientId?: string) =>
+      /form-action [^;]*/.exec((await authorize(redirect, undefined, clientId)).headers.get("content-security-policy")!)?.[0];
+    expect(await formAction(RELEASE)).toBe("form-action 'self' com.naykit.app:");
+    expect(await formAction(STAGING)).toBe("form-action 'self' com.naykit.app.staging:");
+    expect(await formAction(REDIRECT, CLIENT)).toBeUndefined(); // as before
+  });
+
+  it("a registered client gains nothing from the app's name, id or redirect", async () => {
+    const me = await register("android-fake@example.test");
+    const reg = await api("/oauth/register", {
+      method: "POST",
+      body: { client_id: ANDROID, client_name: "Naykit for Android", redirect_uris: [RELEASE], first_party: 1, scope: "app" },
+    });
+    const clientId = reg.body.client_id as string;
+    expect(clientId).not.toBe(ANDROID);
+    const { page, tokens } = await connect(me, { clientId, redirect: RELEASE, scope: "app", formScope: "app" });
+    expect(tokens).toBeNull();
+    expect(page).toContain("not verified");
+    expect((await connect(me, { clientId, redirect: RELEASE, scope: "app read", formScope: "read" })).tokens!.scope).toBe("read");
+    const row = await env.DB.prepare("SELECT client_name, redirect_uris, first_party FROM oauth_clients WHERE client_id = ?").bind(ANDROID).first();
+    expect(row).toEqual({ client_name: "Naykit for Android", redirect_uris: JSON.stringify([RELEASE, STAGING]), first_party: 1 });
   });
 });
 

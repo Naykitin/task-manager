@@ -52,7 +52,7 @@ const CODE_TTL_MS = 10 * 60_000;
 const NATIVE_CODE_TTL_MS = 60_000;
 /** How long after a refresh its lost answer may be asked for again (see lostSuccessor). */
 const LOST_ANSWER_MS = 10 * 60_000;
-/** Computers one login may have signed in at once; the longest unused makes room for a new one. */
+/** Devices one login may have signed in at once; the longest unused makes room for a new one. */
 const MAX_DEVICES = 20;
 const ACCESS_TTL_S = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 3600_000;
@@ -441,18 +441,33 @@ function consentPage(opts: {
           ? `<p>or <a href="/api/auth/google/start?return=oauth&amp;req=${esc(encodeURIComponent(requestToken))}">Continue with Google</a></p>`
           : ""
       }`;
+  // A phone app's redirect is its own scheme (Android), not a page: the browser tab closes.
+  const scheme = new URL(redirectUri).protocol;
+  const appScheme = client.first_party && scheme !== "http:" && scheme !== "https:" ? scheme : null;
   // A built-in client's name is ours, but its id is public: another program on the
-  // computer could start this, so the person is still asked every time.
+  // device could start this, so the person is still asked every time.
   const intro = client.first_party
     ? `<h1>Sign in to ${esc(client.client_name)}</h1>
-<p>The app on this computer will be signed in to your Naykit account, with everything your login can see and do.</p>
-<div class="box"><strong>Approve only if you just pressed "Sign in" in the app.</strong><br>
-<span class="muted">Never send anyone the address of the page that opens next: it would let them into your account.</span></div>`
+<p>The app on this device will be signed in to your Naykit account, with everything your login can see and do.</p>
+<div class="box"><strong>Approve only if you just pressed "Sign in" in the app.</strong>${
+        appScheme
+          ? ""
+          : `<br>
+<span class="muted">Never send anyone the address of the page that opens next: it would let them into your account.</span>`
+      }</div>`
     : `<h1>Connect an app to Naykit</h1>
 <p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
 <span class="muted">(The name is chosen by the app and not verified.)</span></p>
 <div class="box"><strong>It will be sent to: <code>${esc(host)}</code></strong><br>
 <span class="muted">Approve only if you started this connection and this is the address of the app you use.</span></div>`;
+  const csp = [
+    `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'`,
+    turnstile ? `script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}` : null,
+    // Browsers apply form-action to the redirect after the form too, so the app's scheme is
+    // named. Other clients get no form-action: their redirect may hop on to any address.
+    appScheme ? `form-action 'self' ${appScheme}` : null,
+    "frame-ancestors 'none'",
+  ];
   return html(
     200,
     "Authorize access",
@@ -468,11 +483,7 @@ ${client.first_party ? "" : `<div class="box"><strong>Permissions</strong>${scop
 <button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>${
       turnstile ? `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>` : ""
     }`,
-    turnstile
-      ? {
-          "content-security-policy": `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'; script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}; frame-ancestors 'none'`,
-        }
-      : {},
+    { "content-security-policy": csp.filter(Boolean).join("; ") },
   );
 }
 
@@ -841,7 +852,7 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     if (!native && (await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
       return refuse(`Too many connected apps (max ${cap}); disconnect one first`);
     }
-    // The computer's name as the app reports it, only to tell devices apart.
+    // The device's name as the app reports it, only to tell devices apart.
     const deviceName = native ? cleanLine(params.get("device_name") ?? "").slice(0, 60) || null : null;
     // An app newly connected (not a re-authorization of one still connected) is a
     // security alert to the login (EMAIL_FLOWS; switchable), after the answer.
@@ -903,7 +914,7 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     }
     if (row.revoked_at && spentId === row.id) {
       if (device) {
-        // Theft or a broken copy on one computer: that device signs in again, others stay.
+        // Theft or a broken copy on one device: that device signs in again, others stay.
         await revokeDevice(env, device.grantId, row.user_id);
         return oauthError("invalid_grant", "Refresh token was already used");
       }
