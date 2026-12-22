@@ -44,6 +44,14 @@ describe("GET /api/time-entries", () => {
     expect((await entries(member, "start=2026-11-05&end=2026-11-05&tzOffset=60")).map((e) => e.id)).toEqual([own]);
   });
 
+  it("leaves out time on a client taken from the member's list", async () => {
+    const access = (body: object) => ok(`/api/account/members/${member.id}`, { method: "PATCH", as: A.owner, body });
+    await access({ viewer_scope: "selected", client_ids: [] });
+    expect(await entries(member, "start=2026-11-01&end=2026-11-30")).toEqual([]);
+    await access({ viewer_scope: "all" });
+    expect(await entries(member, "start=2026-11-01&end=2026-11-30")).toHaveLength(1);
+  });
+
   it("leaves a running timer out", async () => {
     await ok(`/api/tasks/${A.taskId}/timer/start`, { method: "POST", as: member });
     const today = new Date().toISOString().slice(0, 10);

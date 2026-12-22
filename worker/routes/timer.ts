@@ -443,7 +443,8 @@ export async function listOwnEntries(url: URL, who: Identity, env: Env): Promise
        LEFT JOIN clients cl ON cl.id = b.client_id
       WHERE te.user_id = ? AND te.ended_at IS NOT NULL
         AND te.started_at >= ? AND te.started_at < ? AND ${vis.sql}
-      ORDER BY te.started_at ASC`,
+      ORDER BY te.started_at ASC
+      LIMIT 5000`,
   )
     .bind(who.actorId, startBoundary, endBoundary, ...vis.binds)
     .all();
