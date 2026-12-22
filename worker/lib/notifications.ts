@@ -872,7 +872,7 @@ export async function notifyNativeSignIn(env: Env, userId: string, appName: stri
     "New sign-in to your Naykit account from an app",
     (email, origin) => [
       `${appName} was signed in to your Naykit login ${email}${device ? ` on a computer named "${device}"` : ""} at ${utcTime(Date.now())}.`,
-      "You can disconnect it in Settings > Integrations.",
+      "You can sign it out in Settings > Account.",
       ...IF_NOT_YOU(origin),
     ],
     req,

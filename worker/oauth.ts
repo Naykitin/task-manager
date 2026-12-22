@@ -31,6 +31,9 @@ import { PLAN_SQL, parsePlan } from "./plan.ts";
 import { inBackground, notifyNativeSignIn, notifyOAuthGrant, recordSignIn } from "./lib/notifications.ts";
 import { APP_SCOPE } from "./nativeAuth.ts";
 import { closeLoginSockets } from "./routes/account.ts";
+import { GOOGLE_ERRORS } from "../shared/googleErrors.ts";
+import { googleEnabled } from "./lib/flags.ts";
+import { hosts } from "./hosts.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -356,7 +359,7 @@ async function signRequest(env: Env, r: AuthzRequest): Promise<string> {
     .sign(jwtKey(env));
 }
 
-async function verifyRequest(env: Env, token: string): Promise<AuthzRequest | null> {
+export async function verifyRequest(env: Env, token: string): Promise<AuthzRequest | null> {
   try {
     const { payload } = await jwtVerify(token, jwtKey(env), { audience: REQUEST_AUD, algorithms: ["HS256"] });
     return payload as unknown as AuthzRequest;
@@ -407,9 +410,11 @@ function consentPage(opts: {
   user: { email: string } | null;
   /** Turnstile site key: shows the bot check with the password form. */
   turnstileKey: string | null;
+  /** Offer "Continue with Google" next to the password form. */
+  google: boolean;
   error?: string;
 }): Response {
-  const { client, redirectUri, requestToken, requested, user, turnstileKey, error } = opts;
+  const { client, redirectUri, requestToken, requested, user, turnstileKey, google, error } = opts;
   // The widget only goes with the password form (a signed-in user skips it).
   const turnstile = !user && turnstileKey;
   let host = redirectUri;
@@ -430,6 +435,10 @@ function consentPage(opts: {
 <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>${
         turnstile
           ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login"></div>`
+          : ""
+      }${
+        google && requestToken.length <= MAX_CONSENT_TOKEN
+          ? `<p>or <a href="/api/auth/google/start?return=oauth&amp;req=${esc(encodeURIComponent(requestToken))}">Continue with Google</a></p>`
           : ""
       }`;
   // A built-in client's name is ours, but its id is public: another program on the
@@ -467,6 +476,44 @@ ${client.first_party ? "" : `<div class="box"><strong>Permissions</strong>${scop
   );
 }
 
+/** Longer requests (a client's huge `state`) would not fit the Google state cookie (4 KB). */
+export const MAX_CONSENT_TOKEN = 2400;
+
+/** Google comes back to the app's own host: offered only there, so issuer and cookie stay the same. */
+function offerGoogle(req: Request, env: Env): boolean {
+  const { app } = hosts(env);
+  return googleEnabled(env) && (!app || new URL(req.url).hostname.toLowerCase() === app);
+}
+
+/** GET /oauth/authorize?req=<token>: back from "Continue with Google" (routes/google.ts). */
+async function resumeAuthorize(req: Request, env: Env, token: string, googleError: string | null): Promise<Response> {
+  const authz = await verifyRequest(env, token);
+  if (!authz) return errorPage("This authorization request expired. Please start again from your app.");
+  const client = await loadClient(env, authz.cid);
+  if (!client || !matchRedirectUri(client.redirect_uris, authz.ru)) return errorPage("Client is no longer valid.");
+  const user = await sessionUser(req, env);
+  let requested = requestedScopes(authz.sc);
+  if (user?.readOnly) requested = requested.filter((sc) => sc === "read");
+  return consentPage({
+    client,
+    redirectUri: authz.ru,
+    // Signed again for whoever is signed in now, as authorizeGet does.
+    requestToken: await signRequest(env, {
+      cid: authz.cid,
+      ru: authz.ru,
+      cc: authz.cc,
+      sc: client.first_party ? APP_SCOPE : requested.join(" "),
+      st: authz.st,
+      uid: user?.id,
+    }),
+    requested,
+    user,
+    turnstileKey: turnstileSiteKey(env),
+    google: offerGoogle(req, env),
+    error: googleError ? (Object.hasOwn(GOOGLE_ERRORS, googleError) ? GOOGLE_ERRORS[googleError] : GOOGLE_ERRORS.failed) : undefined,
+  });
+}
+
 function requestedScopes(raw: string | null): Scope[] {
   const parsed = raw ? [...parseScopes(raw)] : [];
   return parsed.length ? parsed : ["read", "write"];
@@ -474,6 +521,8 @@ function requestedScopes(raw: string | null): Scope[] {
 
 async function authorizeGet(req: Request, env: Env): Promise<Response> {
   const p = new URL(req.url).searchParams;
+  const resumed = p.get("req");
+  if (resumed !== null) return resumeAuthorize(req, env, resumed, p.get("google_error"));
   const client = await loadClient(env, p.get("client_id"));
   if (!client) return errorPage("Unknown client_id. The client must register first.");
 
@@ -509,7 +558,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     st: state,
     uid: user?.id,
   });
-  return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env) });
+  return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env) });
 }
 
 async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -540,7 +589,7 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
 
   let requested = requestedScopes(authz.sc);
   const rerender = async (error: string) =>
-    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), turnstileKey: turnstileSiteKey(env), error });
+    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env), error });
 
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
@@ -587,7 +636,7 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
 
   // No new MCP access before the login has accepted the current Terms.
   if (await pendingTerms(env, userId)) {
-    return rerender("Open the app and accept the Terms of Service first, then try again.");
+    return rerender("Open Naykit in the browser and accept the Terms of Service first, then try again.");
   }
 
   // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already

@@ -329,6 +329,28 @@ describe("one grant per device", () => {
     expect((await refresh(t.refresh_token)).status).toBe(400);
   });
 
+  it("is listed under devices, not AI apps, and signed out there by its own login only", async () => {
+    const me = await register("native-list@example.test");
+    const other = await register("native-list-other@example.test");
+    const a = await signIn(me, "Laptop");
+    const b = await signIn(me, "Desktop");
+    expect((await ok("/api/oauth/grants", { as: me })).grants).toEqual([]);
+    const { apps } = await ok("/api/account/sessions", { as: me });
+    expect(apps.map((x: { device_name: string }) => x.device_name).sort()).toEqual(["Desktop", "Laptop"]);
+    expect(JSON.stringify(apps)).not.toMatch(/hash|tm[or]_/);
+    const own = (await call(a.access_token, "/api/account/sessions")).body.apps;
+    expect(own.find((x: { current: boolean }) => x.current).device_name).toBe("Laptop");
+    expect((await ok("/api/account/sessions", { as: other })).apps).toEqual([]);
+
+    const laptop = apps.find((x: { device_name: string }) => x.device_name === "Laptop").id;
+    expect((await api(`/api/account/sessions/${laptop}`, { method: "DELETE", as: other })).status).toBe(404);
+    expect((await call(a.access_token, "/api/boards")).status).toBe(200);
+    await ok(`/api/account/sessions/${laptop}`, { method: "DELETE", as: me });
+    expect((await call(a.access_token, "/api/boards")).status).toBe(401);
+    expect((await refresh(a.refresh_token)).status).toBe(400);
+    expect((await call(b.access_token, "/api/boards")).status).toBe(200);
+  });
+
   it("sign out everywhere and disconnecting in Settings end every device", async () => {
     const me = await register("native-everywhere@example.test");
     const a = await signIn(me);

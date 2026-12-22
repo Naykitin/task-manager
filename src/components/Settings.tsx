@@ -4,6 +4,7 @@ import {
   api,
   type AppSettings,
   type DeletionSummary,
+  type DeviceApp,
   type DeviceSession,
   type EmailPrefs,
   type MemberInput,
@@ -1657,12 +1658,12 @@ function deviceLabel(ua: string | null): string {
   return browser && os ? `${browser} on ${os}` : browser ?? os ?? ua.slice(0, 40);
 }
 
-/** Signed-in devices of this login (browser sessions), each can be signed out. */
+/** Signed-in devices of this login (browsers and native apps), each can be signed out. */
 function DeviceList() {
-  const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
+  const [devices, setDevices] = useState<{ sessions: DeviceSession[]; apps?: DeviceApp[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
-    api.listSessions().then((r) => setSessions(r.sessions)).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
+    api.listSessions().then(setDevices).catch((e) => setError(e instanceof Error ? e.message : "Failed"));
   }, []);
   useEffect(load, [load]);
 
@@ -1676,7 +1677,11 @@ function DeviceList() {
     }
   }
 
-  if (!sessions) return error ? <div className="auth-error">{error}</div> : null;
+  if (!devices) return error ? <div className="auth-error">{error}</div> : null;
+  const rows = [
+    ...(devices.apps ?? []).map((a) => ({ ...a, label: a.device_name ? `${a.app_name} · ${a.device_name}` : a.app_name, title: undefined })),
+    ...devices.sessions.map((s) => ({ ...s, label: deviceLabel(s.user_agent), title: s.user_agent ?? undefined })),
+  ];
   return (
     <>
       {error && <div className="auth-error">{error}</div>}
@@ -1691,10 +1696,10 @@ function DeviceList() {
             </tr>
           </thead>
           <tbody>
-            {sessions.map((s) => (
+            {rows.map((s) => (
               <tr key={s.id}>
-                <td title={s.user_agent ?? undefined}>
-                  {deviceLabel(s.user_agent)}
+                <td title={s.title}>
+                  {s.label}
                   {s.current && <span className="muted"> · this device</span>}
                 </td>
                 <td>{formatDateTime(s.created_at)}</td>

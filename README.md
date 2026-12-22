@@ -383,7 +383,7 @@ the same server as the built-in client `naykit-windows` (loopback redirect
 `http://127.0.0.1:<port>/callback`, PKCE; `device_name` may be sent to `/oauth/token`).
 Their access token has the scope `app` and works on `/api/*` as the login itself, not on
 `/mcp`; other clients can never get that scope. Each computer is a separate grant, ended by
-`POST /oauth/revoke` (`token`, `client_id`). Passwords, keys, members, client links and
+`POST /oauth/revoke` (`token`, `client_id`) or in Settings > Account > devices. Passwords, keys, members, client links and
 other access settings answer 403 `browser_required`: the app opens the browser for them.
 
 ---

@@ -146,7 +146,7 @@ export async function signOutEverywhere(req: Request, userId: string, env: Env, 
   return (await invalidateOtherSessions(req, env, userId, persistent, revokeKeysOf(body ?? {}))).res;
 }
 
-/** GET /api/account/sessions - this login's signed-in devices (browser sessions). */
+/** GET /api/account/sessions - this login's signed-in devices: browser sessions and native apps. */
 export async function listSessions(who: Identity, env: Env): Promise<Response> {
   const since = new Date(Date.now() - SESSION_TTL_SECONDS * 1000).toISOString();
   const { results } = await env.DB.prepare(
@@ -156,17 +156,30 @@ export async function listSessions(who: Identity, env: Env): Promise<Response> {
   )
     .bind(who.actorId, since)
     .all<{ id: string; created_at: string; last_seen_at: string | null; user_agent: string | null }>();
-  return json({ sessions: results.map((s) => ({ ...s, current: s.id === who.sessionId })) });
+  // One live token per device; a refresh writes a new row, so its time counts as activity.
+  const { results: apps } = await env.DB.prepare(
+    `SELECT t.grant_id AS id, c.client_name AS app_name, t.device_name, COALESCE(t.granted_at, t.created_at) AS created_at,
+            COALESCE(t.last_used_at, t.created_at) AS last_seen_at
+       FROM oauth_tokens t JOIN oauth_clients c ON c.client_id = t.client_id
+      WHERE t.user_id = ? AND t.grant_id IS NOT NULL AND t.revoked_at IS NULL AND t.refresh_expires_at > ?
+      ORDER BY last_seen_at DESC LIMIT 50`,
+  )
+    .bind(who.actorId, new Date().toISOString())
+    .all<{ id: string; app_name: string; device_name: string | null; created_at: string; last_seen_at: string }>();
+  return json({
+    sessions: results.map((s) => ({ ...s, current: s.id === who.sessionId })),
+    apps: apps.map((a) => ({ ...a, current: a.id === who.nativeGrantId })),
+  });
 }
 
-/** DELETE /api/account/sessions/:id - signs that device out (only this login's own). */
+/** DELETE /api/account/sessions/:id - signs that browser or native app out (only this login's own). */
 export async function revokeSession(sessionId: string, who: Identity, env: Env): Promise<Response> {
-  const res = await env.DB.prepare(
-    "UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
-  )
-    .bind(new Date().toISOString(), sessionId, who.actorId)
-    .run();
-  if (!res.meta.changes) throw new HttpError(404, "Session not found");
+  const now = new Date().toISOString();
+  const [session, app] = await env.DB.batch([
+    env.DB.prepare("UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL").bind(now, sessionId, who.actorId),
+    env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND user_id = ? AND revoked_at IS NULL").bind(now, sessionId, who.actorId),
+  ]);
+  if (!session.meta.changes && !app.meta.changes) throw new HttpError(404, "Session not found");
   // That device's live socket closes; this login's other tabs reconnect with valid cookies.
   await closeActorSockets(env, who.accountId, who.actorId);
   return json({ ok: true });

@@ -732,3 +732,84 @@ describe("keep me signed in", () => {
     expect(cookie).not.toMatch(/Max-Age/i);
   });
 });
+
+describe("from the OAuth consent page", () => {
+  const authorize = (extra: Record<string, string> = {}) =>
+    `/oauth/authorize?${new URLSearchParams({
+      client_id: "naykit-windows",
+      redirect_uri: "http://127.0.0.1:50123/callback",
+      response_type: "code",
+      code_challenge: "A".repeat(43),
+      code_challenge_method: "S256",
+      state: "app-state",
+      ...extra,
+    })}`;
+  const googleLink = (html: string) => /href="(\/api\/auth\/google\/start[^"]+)"/.exec(html)?.[1].replace(/&amp;/g, "&");
+
+  it("signs in with Google, comes back and still asks for consent", async () => {
+    // A login with no password, its Terms accepted.
+    const first = await callback(await start());
+    const as = { id: "", email: googleUser.email, cookie: first.session! } as Session;
+    await ok("/api/account/terms", { method: "POST", as, body: { version: TERMS } });
+
+    const link = googleLink(await (await raw(authorize())).text())!;
+    const s = await start({ query: link.slice("/api/auth/google/start".length) });
+    const r = await callback(s);
+    expect(r.location.origin + r.location.pathname).toBe(`${BASE}/oauth/authorize`);
+    expect(r.error).toBeNull();
+
+    const page = await (await raw(r.location.pathname + r.location.search, [r.session!])).text();
+    expect(page).toContain(googleUser.email);
+    expect(page).toContain("Sign in to Naykit for Windows");
+    expect(googleLink(page)).toBeUndefined();
+    const req = /name="req" value="([^"]+)"/.exec(page)![1];
+    const done = await exports.default.fetch(
+      new Request(`${BASE}/oauth/authorize`, {
+        method: "POST",
+        headers: { Origin: BASE, cookie: r.session!, "content-type": "application/x-www-form-urlencoded", "cf-connecting-ip": "10.78.0.1" },
+        body: new URLSearchParams({ req, decision: "approve" }),
+        redirect: "manual",
+      }),
+    );
+    const to = new URL(done.headers.get("location")!);
+    expect(to.origin).toBe("http://127.0.0.1:50123");
+    expect(to.searchParams.get("state")).toBe("app-state");
+    expect(to.searchParams.get("code")).toBeTruthy();
+  });
+
+  it("a refusal at Google comes back to the consent page with the reason", async () => {
+    const link = googleLink(await (await raw(authorize())).text())!;
+    const s = await start({ query: link.slice("/api/auth/google/start".length) });
+    const r = await callback(s, { params: `error=access_denied&state=${s.state}` });
+    expect(r.location.pathname).toBe("/oauth/authorize");
+    const page = await (await raw(r.location.pathname + r.location.search)).text();
+    expect(page).toContain("Google sign-in was cancelled.");
+    expect(googleLink(page)).toBeTruthy();
+  });
+
+  it("comes back only for a request this server signed", async () => {
+    for (const req of ["", "https://evil.example/", "a.b.c"]) {
+      const res = await raw(`/api/auth/google/start?return=oauth&req=${encodeURIComponent(req)}`);
+      const to = new URL(res.headers.get("location")!);
+      expect(to.origin + to.pathname).toBe(`${BASE}/`);
+      expect(to.searchParams.get("google_error")).toBe("expired");
+      expect((await raw(`/oauth/authorize?req=${encodeURIComponent(req)}`)).status).toBe(400);
+    }
+    const odd = await raw(`/oauth/authorize?req=x&google_error=<script>`);
+    expect(await odd.text()).not.toContain("<script>");
+  });
+
+  it("the longest request offered fits in a cookie; a longer one gets no Google link", async () => {
+    let offered = 0;
+    for (const n of [100, 800, 1200, 1500, 3000]) {
+      const link = googleLink(await (await raw(authorize({ state: "s".repeat(n) }))).text());
+      if (!link) continue;
+      offered = n;
+      const s = await start({ query: link.slice("/api/auth/google/start".length) });
+      expect(s.cookie.length).toBeLessThan(4000);
+      expect((await callback(s)).location.pathname).toBe("/oauth/authorize");
+    }
+    expect(offered).toBeGreaterThanOrEqual(800);
+    expect(offered).toBeLessThan(3000);
+  });
+});
