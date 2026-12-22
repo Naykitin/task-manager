@@ -15,6 +15,16 @@ export type LiveSocket = Pick<
   "readyState" | "send" | "close" | "onopen" | "onmessage" | "onclose" | "onerror"
 >;
 
+/** Settings of the app itself, kept on the computer. */
+export interface NativePrefs {
+  autostart: boolean;
+  close_to_tray: boolean;
+  /** System-wide keyboard shortcuts. */
+  shortcuts: boolean;
+  /** Set when a shortcut is taken by another program. */
+  shortcut_problem: string | null;
+}
+
 export interface NativeHost {
   /** Shown to the person, e.g. "Naykit for Windows". */
   name: string;
@@ -26,6 +36,12 @@ export interface NativeHost {
   /** Signs in through the system browser; resolves once signed in. */
   signIn(): Promise<void>;
   signOut(): Promise<void>;
+  /** Opens a path of the server in the system browser. */
+  openBrowser(path: string): void;
+  /** A system notification; the host decides whether the window is already in view. */
+  notify(title: string, body: string): void;
+  getPrefs(): Promise<NativePrefs>;
+  setPrefs(patch: Partial<NativePrefs>): Promise<NativePrefs>;
 }
 
 let host: NativeHost | null = null;

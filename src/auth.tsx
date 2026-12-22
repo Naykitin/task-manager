@@ -15,6 +15,10 @@ import { nativeHost } from "./host.ts";
 interface AuthState {
   user: User | null;
   loading: boolean;
+  /** Native app: the server did not answer at start, so it is not known who is signed in. */
+  unreachable: boolean;
+  /** Asks again who is signed in. */
+  retry: () => void;
   /** Short message shown after the role or visibility changed under the user. */
   notice: string | null;
   dismissNotice: () => void;
@@ -52,15 +56,21 @@ function permissionKey(u: User): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [unreachable, setUnreachable] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const userRef = useRef<User | null>(null);
   userRef.current = user;
 
-  useEffect(() => {
+  const check = useCallback(() => {
     api
       .me()
-      .then(({ user }) => setUser(user))
+      .then(({ user }) => {
+        setUser(user);
+        setUnreachable(false);
+      })
       .catch((e) => {
+        // A native app is still signed in while it is offline: no sign-in screen then.
+        if (nativeHost()) setUnreachable(!(e instanceof ApiError && e.status === 401));
         if (!(e instanceof ApiError && e.status === 401)) {
           console.error("Session check failed:", e);
         }
@@ -68,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => setLoading(false));
   }, []);
+  useEffect(check, [check]);
 
   // Re-read the role after a 403 or a live change: the owner may have changed
   // it (or the viewer's client list, or the money switch) while this tab was open.
@@ -160,7 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout, nativeSignIn }}
+      value={{ user, loading, unreachable, retry: check, notice, dismissNotice: () => setNotice(null), login, register, acceptTerms, finishOnboarding, logout, nativeSignIn }}
     >
       {children}
     </AuthContext.Provider>

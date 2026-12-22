@@ -109,7 +109,7 @@ const openAtAccount = (() => {
 })();
 
 export function App() {
-  const { user, loading, logout, notice, dismissNotice } = useAuth();
+  const { user, loading, unreachable, retry, logout, notice, dismissNotice } = useAuth();
   const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : openAtReport ? "timesheet" : "board");
   // Which Settings section is open; the account menu opens Settings at one of them.
   const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
@@ -137,6 +137,16 @@ export function App() {
   const signedIn = Boolean(user);
   useEffect(() => (signedIn ? startLive() : undefined), [signedIn]);
 
+  useEffect(() => {
+    if (!unreachable) return;
+    const id = setInterval(retry, 15_000);
+    window.addEventListener("online", retry);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("online", retry);
+    };
+  }, [unreachable, retry]);
+
   // /reset#token and /verify#token from an email: their own page, signed in or not.
   const linkKind = emailLinkKind();
   if (linkKind) return <EmailLinkPage kind={linkKind} />;
@@ -147,6 +157,20 @@ export function App() {
     return (
       <div className="center-screen">
         <div className="spinner" />
+      </div>
+    );
+  }
+
+  if (unreachable) {
+    return (
+      <div className="center-screen">
+        <div className="auth-card" role="status">
+          <h1 className="auth-title">No connection to Naykit</h1>
+          <p className="auth-sub">You are still signed in. Naykit tries again by itself.</p>
+          <button type="button" className="btn primary block" onClick={retry}>
+            Try now
+          </button>
+        </div>
       </div>
     );
   }

@@ -3,6 +3,8 @@ import type { Client, ClientLink } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { Modal } from "./Modal.tsx";
 import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
+import { BrowserOnly } from "./BrowserOnly.tsx";
+import { nativeHost } from "../host.ts";
 
 type Options = Pick<ClientLink, "show_money" | "show_people" | "show_descriptions">;
 
@@ -20,7 +22,18 @@ const inDays = (days: number | null) => (days === null ? null : new Date(Date.no
  * copy it, change what it shows, replace it or revoke it. The page itself is
  * share.html; the server keeps money, names and descriptions off unless ticked here.
  */
-export function ClientLinkModal({ client, hasPro, onClose }: { client: Client; hasPro: boolean; onClose: () => void }) {
+export function ClientLinkModal(props: { client: Client; hasPro: boolean; onClose: () => void }) {
+  if (!nativeHost()) return <LinkModal {...props} />;
+  return (
+    <Modal title={`Client link: ${props.client.name}`} onClose={props.onClose}>
+      <BrowserOnly title="Client link" text="A client's public link is created and changed in the browser: Settings, then Clients.">
+        {null}
+      </BrowserOnly>
+    </Modal>
+  );
+}
+
+function LinkModal({ client, hasPro, onClose }: { client: Client; hasPro: boolean; onClose: () => void }) {
   const [link, setLink] = useState<ClientLink | null | undefined>(undefined);
   const [draft, setDraft] = useState<Options>({ show_money: false, show_people: false, show_descriptions: false });
   const [expiryDays, setExpiryDays] = useState<number | null>(null);
