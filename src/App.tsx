@@ -4,14 +4,14 @@ import { useAuth } from "./auth.tsx";
 import { useShell } from "./useMedia.ts";
 import { AuthPage } from "./components/AuthPage.tsx";
 import { NativeSignIn } from "./components/NativeSignIn.tsx";
-import { nativeHost } from "./host.ts";
+import { nativeHost, onHostCommand } from "./host.ts";
 // Reads a "Continue with Google" result from the address before the paths below drop it.
 import "./googleResult.ts";
 import { EmailLinkPage, emailLinkKind } from "./components/EmailLinkPage.tsx";
 import { UnsubscribePage, isUnsubscribePage } from "./components/UnsubscribePage.tsx";
 import { needsVerifyBanner, VerifyEmailBanner } from "./components/VerifyEmailBanner.tsx";
 import { TermsGate } from "./components/TermsGate.tsx";
-import { BoardView, LAST_BOARD_KEY, type OpenBoardRequest } from "./components/BoardView.tsx";
+import { BoardView, LAST_BOARD_KEY, type BoardCommand, type OpenBoardRequest } from "./components/BoardView.tsx";
 import { Segmented } from "./components/Segmented.tsx";
 import { PomodoroChip } from "./components/PomodoroChip.tsx";
 import { StatusProvider } from "./status.tsx";
@@ -133,8 +133,19 @@ export function App() {
     setView("board");
   };
 
-  // Keep this tab in sync with changes made on other devices.
   const signedIn = Boolean(user);
+  // A native app's shortcuts. Search and a new task belong to the board, which may have to
+  // load first: it takes the command when it is ready.
+  const [boardCommand, setBoardCommand] = useState<BoardCommand | null>(null);
+  useEffect(() => {
+    if (!signedIn) return;
+    return onHostCommand((c) => {
+      setBoardCommand(c === "search" || c === "new-task" ? c : null);
+      setView(c === "time" ? "timesheet" : c === "settings" ? "settings" : "board");
+    });
+  }, [signedIn]);
+
+  // Keep this tab in sync with changes made on other devices.
   useEffect(() => (signedIn ? startLive() : undefined), [signedIn]);
 
   useEffect(() => {
@@ -243,7 +254,7 @@ export function App() {
       {needsVerifyBanner(user) && <VerifyEmailBanner user={user} />}
 
       <main className="main">
-        {view === "board" && <BoardView openBoard={boardRequest} />}
+        {view === "board" && <BoardView openBoard={boardRequest} command={boardCommand} onCommandTaken={() => setBoardCommand(null)} />}
         <PartBoundary key={view}>
           <Suspense fallback={pageLoading}>
             {view === "timesheet" && <TimeView report={openAtReport} />}

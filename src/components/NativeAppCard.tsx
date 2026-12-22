@@ -39,9 +39,24 @@ export function NativeAppCard({ host }: { host: NativeHost }) {
       <h3>{host.name}</h3>
       {row("close_to_tray", "Keep running in the tray", "Closing the window leaves Naykit next to the clock, with your timer in reach.")}
       {row("autostart", "Start with the computer", "Naykit starts in the tray when you sign in to Windows.")}
-      {row("shortcuts", "Keyboard shortcuts everywhere", "Ctrl+Alt+N opens the small timer window, Ctrl+Alt+P pauses or resumes the timer.")}
+      {row("shortcuts", "Keyboard shortcuts everywhere", "Ctrl+Alt+M shows or hides Naykit, Ctrl+Alt+N opens the small timer window, Ctrl+Alt+P pauses or resumes the timer.")}
       {prefs?.shortcut_problem && <p className="muted small">{prefs.shortcut_problem}</p>}
       {error && <div className="auth-error">{error}</div>}
+      {host.shortcuts && (
+        <details className="app-shortcuts">
+          <summary>Shortcuts in the Naykit window</summary>
+          <dl>
+            {host.shortcuts.map((s) => (
+              <div key={s.keys}>
+                <dt>
+                  <kbd>{s.keys}</kbd>
+                </dt>
+                <dd>{s.does}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
     </div>
   );
 }
