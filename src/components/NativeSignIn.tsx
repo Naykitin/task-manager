@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth } from "../auth.tsx";
 import type { NativeHost } from "../host.ts";
 
@@ -8,15 +8,19 @@ export function NativeSignIn({ host }: { host: NativeHost }) {
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Pressing again replaces the attempt under way; the old one's outcome is not shown.
+  const attempt = useRef(0);
+
   async function start() {
+    const mine = ++attempt.current;
     setError(null);
     setWaiting(true);
     try {
       await nativeSignIn();
     } catch (e) {
-      setError(e instanceof Error ? e.message : typeof e === "string" ? e : "Sign-in did not work. Please try again.");
+      if (mine === attempt.current) setError(e instanceof Error ? e.message : typeof e === "string" ? e : "Sign-in did not work. Please try again.");
     } finally {
-      setWaiting(false);
+      if (mine === attempt.current) setWaiting(false);
     }
   }
 
