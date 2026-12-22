@@ -25,6 +25,9 @@ export interface NativePrefs {
   shortcut_problem: string | null;
 }
 
+/** What a host may ask the client to show, e.g. for its keyboard shortcuts. */
+export type HostCommand = "board" | "time" | "settings" | "search" | "new-task";
+
 export interface NativeHost {
   /** Shown to the person, e.g. "Naykit for Windows". */
   name: string;
@@ -42,6 +45,8 @@ export interface NativeHost {
   notify(title: string, body: string): void;
   getPrefs(): Promise<NativePrefs>;
   setPrefs(patch: Partial<NativePrefs>): Promise<NativePrefs>;
+  /** Keyboard shortcuts of the app, listed in its settings. */
+  shortcuts?: { keys: string; does: string }[];
 }
 
 let host: NativeHost | null = null;
@@ -53,6 +58,19 @@ export function setNativeHost(h: NativeHost): void {
 
 export function nativeHost(): NativeHost | null {
   return host;
+}
+
+const commands = new Set<(c: HostCommand) => void>();
+
+/** Called by the host; ignored while nobody is signed in or a dialog is open. */
+export function sendHostCommand(command: HostCommand): void {
+  if (document.querySelector('[role="dialog"]')) return;
+  for (const fn of commands) fn(command);
+}
+
+export function onHostCommand(fn: (c: HostCommand) => void): () => void {
+  commands.add(fn);
+  return () => void commands.delete(fn);
 }
 
 /** The server's origin: the page's own on the site. */

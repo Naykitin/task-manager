@@ -77,9 +77,20 @@ export interface OpenBoardRequest {
   seq: number;
 }
 
+/** From a native app's shortcuts (host.ts). */
+export type BoardCommand = "search" | "new-task";
+
 const noop = () => {};
 
-export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }) {
+export function BoardView({
+  openBoard,
+  command,
+  onCommandTaken,
+}: {
+  openBoard?: OpenBoardRequest | null;
+  command?: BoardCommand | null;
+  onCommandTaken?: () => void;
+}) {
   const [boards, setBoards] = useState<Board[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [currentBoardId, setCurrentBoardId] = useState<string | null>(null);
@@ -143,6 +154,17 @@ export function BoardView({ openBoard }: { openBoard?: OpenBoardRequest | null }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [modal, historyTask, voiceOpen, clientPicker, budgetDraft]);
+
+  useEffect(() => {
+    if (!command || loading) return;
+    onCommandTaken?.();
+    if (command === "search") {
+      setSearchOpen(true);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    } else if (canEdit && columns.length > 0) {
+      setModal({ mode: "create", columnId: columns[0].id });
+    }
+  }, [command, loading, onCommandTaken, canEdit, columns]);
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const isFiltering = trimmedQuery.length > 0;

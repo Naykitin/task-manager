@@ -2432,6 +2432,34 @@ a.menu-item {
   display: block;
   color: var(--text-dim);
 }
+.app-shortcuts summary {
+  cursor: pointer;
+}
+.app-shortcuts dl {
+  margin: 10px 0 0;
+  display: grid;
+  gap: 6px;
+}
+.app-shortcuts dl > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.app-shortcuts dt {
+  width: 76px;
+}
+.app-shortcuts dd {
+  margin: 0;
+  color: var(--text-dim);
+}
+.app-shortcuts kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev-2);
+  font: inherit;
+  font-size: 0.85em;
+}
 .key-row {
   display: flex;
   gap: 8px;
