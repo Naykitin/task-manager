@@ -12,6 +12,7 @@ import type { PomodoroPhase } from "../shared/types.ts";
 import { api, type ActiveTimer, type PomodoroState } from "./api.ts";
 import { notifyLocal, useLive } from "./live.ts";
 import { getPrefs, systemNotification } from "./notify.ts";
+import { nativeHost } from "./host.ts";
 
 /**
  * Running timer and Pomodoro session, kept above the app shell. The views
@@ -36,7 +37,7 @@ export const TimerSync = {
 export function requestPomodoroNotifications(): void {
   try {
     // Ask only if the person wants Pomodoro notifications (Settings → Notifications).
-    if (!getPrefs().pomodoroSystem) return;
+    if (!getPrefs().pomodoroSystem || nativeHost()) return;
     if ("Notification" in window && Notification.permission === "default") {
       void Notification.requestPermission();
     }

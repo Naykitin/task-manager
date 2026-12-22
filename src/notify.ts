@@ -4,6 +4,7 @@
 // Checks run only while the app is open: push to a closed app and email come later.
 
 import type { RaccoonPose } from "./components/Raccoon.tsx";
+import { nativeHost } from "./host.ts";
 
 export interface NotifyPrefs {
   /** A budget reached `budgetAt` (e.g. 0.8) or was used up. */
@@ -89,11 +90,13 @@ let nextId = 1;
 /** Shows a notice in the app, and a system notification when allowed and the app is in the background. */
 export function notify(title: string, body: string, tag?: string, pose?: RaccoonPose): void {
   window.dispatchEvent(new CustomEvent<Toast>(TOAST_EVENT, { detail: { id: nextId++, title, body, pose } }));
-  if (document.visibilityState !== "visible") systemNotification(title, body, tag);
+  if (nativeHost() || document.visibilityState !== "visible") systemNotification(title, body, tag);
 }
 
 /** A system notification, if the browser allows them (through the service worker where needed). */
 export function systemNotification(title: string, body: string, tag?: string): void {
+  const native = nativeHost();
+  if (native) return native.notify(title, body);
   try {
     if (!("Notification" in window) || Notification.permission !== "granted") return;
     const opts = { body, tag, icon: "/icons/icon-192.png" };

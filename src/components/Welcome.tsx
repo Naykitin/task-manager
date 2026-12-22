@@ -1,3 +1,4 @@
+import { serverOrigin } from "../host.ts";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useAuth } from "../auth.tsx";
 import { api, ApiError } from "../api.ts";
@@ -33,7 +34,7 @@ export function Welcome() {
   const [error, setError] = useState<string | null>(null);
   const { watch, start } = useConnectionWatch(() => undefined);
   const input = useRef<HTMLInputElement>(null);
-  const url = `${window.location.origin}/mcp`;
+  const url = `${serverOrigin()}/mcp`;
 
   useEffect(() => {
     if (step === "task") input.current?.focus();

@@ -27,6 +27,9 @@ import { promptInstall, useInstall } from "../install.ts";
 import { useSiteLinks } from "../siteLinks.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { CsvImport } from "./CsvImport.tsx";
+import { BrowserOnly } from "./BrowserOnly.tsx";
+import { NativeAppCard } from "./NativeAppCard.tsx";
+import { nativeHost } from "../host.ts";
 import { Clients } from "./Clients.tsx";
 import { Integrations } from "./Integrations.tsx";
 import { PomodoroSettings } from "./PomodoroSettings.tsx";
@@ -350,6 +353,7 @@ function AccountSection() {
 
       <ProfileForm />
 
+      {!nativeHost() && <>
       <SignInMethods methods={methods} onChange={loadMethods} />
 
       {methods && methods !== "off" && !methods.has_password ? (
@@ -394,6 +398,7 @@ function AccountSection() {
           Sign out everywhere else
         </button>
       </div>
+      </>}
 
       {msg && <div className={msg.ok ? "settings-ok" : "auth-error"}>{msg.text}</div>}
       {confirmOut && (
@@ -476,6 +481,7 @@ function YourDataSection() {
         </a>
       </div>
 
+      {!nativeHost() && (
       <div className="settings-form">
         <h4>{isOwner ? "Delete account" : "Delete my login"}</h4>
         <p className="muted">
@@ -531,6 +537,7 @@ function YourDataSection() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }
@@ -1141,7 +1148,8 @@ function TimeSection() {
 function NotificationsSection() {
   const { canTrack } = usePerms();
   const [prefs, setLocal] = useState<NotifyPrefs>(getPrefs);
-  const supported = "Notification" in window;
+  const native = nativeHost() !== null;
+  const supported = !native && "Notification" in window;
   const [permission, setPermission] = useState(supported ? Notification.permission : "denied");
   const update = (patch: Partial<NotifyPrefs>) => {
     const next = { ...prefs, ...patch };
@@ -1156,6 +1164,7 @@ function NotificationsSection() {
         Reminders and alerts while the app is open: a notice in the app, and a system notification
         when the app is in the background and you allow it. Remembered on this device.
       </p>
+      {!native && (
       <div className="notify-permission">
         <span>
           System notifications:{" "}
@@ -1179,6 +1188,7 @@ function NotificationsSection() {
           </button>
         )}
       </div>
+      )}
 
       <label className="notify-row">
         <input type="checkbox" checked={prefs.budgets} onChange={(e) => update({ budgets: e.target.checked })} />
@@ -1269,7 +1279,9 @@ function NotificationsSection() {
         Push to a closed app and email summaries are not here yet.
       </p>
     </div>
-    <EmailPrefsCard />
+    <BrowserOnly title="Email" text="Which emails Naykit sends you is chosen in the browser.">
+      <EmailPrefsCard />
+    </BrowserOnly>
     </>
   );
 }
@@ -1485,6 +1497,7 @@ function AppearanceSection() {
 /** Install as an app: the browser's dialog where it offers one, the Safari steps on iPhone/iPad. */
 function InstallApp() {
   const { canPrompt, iosHint, installed } = useInstall();
+  if (nativeHost()) return null; // NativeAppCard
   return (
     <div className="settings-form">
       <h4>App</h4>
@@ -1563,6 +1576,7 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
   const perms = usePerms();
   const features = useFeatures();
   const setSection = onSection;
+  const native = nativeHost();
   const sections = visibleSections(user, features);
   // The role may change while Settings is open: fall back to a section that still exists.
   const current: Section = sections.some((s) => s.id === section) ? section : "account";
@@ -1585,12 +1599,20 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
         {current === "account" && (
           <>
             <AccountSection />
+            <BrowserOnly
+              title="Password and devices"
+              text="Your password, sign-in methods, signed-in devices and deleting the account are managed in the browser."
+            >
+              {null}
+            </BrowserOnly>
             <YourDataSection />
           </>
         )}
         {current === "members" && user?.role === "owner" &&
           (perms.hasPro ? (
-            <MembersSection />
+            <BrowserOnly title="Members" text="People and what they may see are managed in the browser.">
+              <MembersSection />
+            </BrowserOnly>
           ) : (
             <ProGate feature="Members" raccoon={false}>
               <p className="muted">Invite people to your boards as members or read-only viewers, limited to the clients you choose.</p>
@@ -1600,16 +1622,21 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
         {current === "pomodoro" && <PomodoroSettings />}
         {current === "notifications" && <NotificationsSection />}
         {current === "clients" && <Clients />}
-        {current === "appearance" && <AppearanceSection />}
-        {current === "data" && <DataSection />}
-        {current === "integrations" && (
+        {current === "appearance" && (
           <>
-            <Integrations />
-            {user?.role !== "viewer" && <AiSection />}
+            <AppearanceSection />
+            {native && <NativeAppCard host={native} />}
           </>
         )}
+        {current === "data" && <DataSection />}
+        {current === "integrations" && (
+          <BrowserOnly title="Integrations" text="AI assistants, API keys and the Anthropic key are connected in the browser.">
+            <Integrations />
+            {user?.role !== "viewer" && <AiSection />}
+          </BrowserOnly>
+        )}
         <p className="settings-foot muted">
-          Naykit is open source under the AGPL-3.0.{" "}
+          {native ? "The Naykit service and web app are" : "Naykit is"} open source under the AGPL-3.0.{" "}
           <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
             Source code
           </a>

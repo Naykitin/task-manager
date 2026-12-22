@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { nativeHost, type LiveSocket } from "./host.ts";
 
 // Live sync: one WebSocket per tab to /api/live. The server only says what kind of
 // thing changed ("changed:board,time", never ids or data; worker/lib/liveKinds.ts);
@@ -65,7 +66,7 @@ export function useLive(fn: Listener, kinds: readonly LiveKind[] = ALL) {
 
 /** Opens and maintains the connection. Returns a stop function. */
 export function startLive(): () => void {
-  let ws: WebSocket | null = null;
+  let ws: LiveSocket | null = null;
   let stopped = false;
   let retry = 0;
   let everConnected = false;
@@ -91,8 +92,9 @@ export function startLive(): () => void {
   function connect() {
     if (stopped || (ws && ws.readyState <= WebSocket.OPEN)) return;
     clearTimeout(reconnectTimer);
+    const path = `/api/live?cid=${clientId}`;
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${location.host}/api/live?cid=${clientId}`);
+    const socket: LiveSocket = nativeHost()?.openLive(path) ?? new WebSocket(`${scheme}://${location.host}${path}`);
     ws = socket;
 
     // Timers of this socket only (an old socket closing late must not clear the new one's).

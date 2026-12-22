@@ -1,3 +1,4 @@
+import { serverOrigin } from "../host.ts";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   api,
@@ -144,7 +145,7 @@ export function Integrations() {
     }
   }
 
-  const origin = window.location.origin;
+  const origin = serverOrigin();
 
   if (loading) {
     return (
