@@ -45,6 +45,13 @@ beforeAll(async () => {
   ];
   memberKey = await createApiKey(memberAll);
   columnId = A.columnId;
+  // The member's own time on it, from before.
+  await ok(`/api/tasks/${A.taskId}/time-entries`, {
+    method: "POST",
+    as: memberAll,
+    body: { started_at: "2026-11-07T09:00:00.000Z", ended_at: "2026-11-07T10:00:00.000Z" },
+  });
+  expect((await ok("/api/time-entries?start=2026-11-07&end=2026-11-07", { as: memberAll })).entries).toHaveLength(1);
   // A.boardId (client A, with a task, a checklist item and time) becomes private.
   await ok(`/api/boards/${A.boardId}`, { method: "PATCH", as: A.owner, body: { private: true } });
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
@@ -88,6 +95,7 @@ describe.each([
 
   it.each([
     ["the board", () => `/api/boards/${A.boardId}`],
+    ["its task", () => `/api/tasks/${A.taskId}`],
     ["time entries of its task", () => `/api/tasks/${A.taskId}/time-entries`],
   ])("%s → 404", async (_l, path) => {
     expect((await api(path(), { as: who() })).status).toBe(404);
@@ -101,6 +109,7 @@ describe.each([
       "/api/timesheet?start=2026-01-01&end=2026-12-31",
       "/api/timesheet/export?start=2026-01-01&end=2026-12-31",
       "/api/time-entries/export",
+      "/api/time-entries?start=2026-11-01&end=2026-11-30",
     ]) {
       const r = await api(path, { as: who() });
       expect(r.status, `${path}: ${r.text}`).toBe(200);

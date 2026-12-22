@@ -401,6 +401,7 @@ async function authedRoute(
     return tasks.createTask(req, who, env, actorId);
   }
   if (a === "tasks" && b && !c) {
+    if (method === "GET") return tasks.getTask(b, who, env, actorId);
     if (method === "PATCH") return tasks.updateTask(req, b, who, env, actorId);
     if (method === "DELETE") return tasks.deleteTask(b, who, env);
   }
@@ -547,7 +548,10 @@ async function authedRoute(
     return backup.importTimeEntriesCsv(req, who, env, actorId);
   }
 
-  // ---- Time entries (direct edit/delete by id) ----
+  // ---- Time entries (the caller's own in a period; direct edit/delete by id) ----
+  if (a === "time-entries" && !b && method === "GET") {
+    return timer.listOwnEntries(url, who, env);
+  }
   if (a === "time-entries" && b && !c) {
     if (method === "PATCH") return timer.updateTimeEntry(req, b, who, env);
     if (method === "DELETE") return timer.deleteTimeEntry(b, who, env);

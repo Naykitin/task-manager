@@ -1,6 +1,7 @@
 import type { Env } from "../env.ts";
 import { isTaskLimitViolation, taskLimitError, taskQuota } from "../plan.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
+import { autoStopExpired } from "../lib/autostop.ts";
 import type { Scope } from "../apikeys.ts";
 import { assertBoardVisible, assertColumnVisible, assertTaskVisible } from "../db.ts";
 import type { Identity } from "../auth.ts";
@@ -346,6 +347,7 @@ export const TOOLS: Tool[] = [
     async handler(a, { who, env, actorId }) {
       const id = requireString(a.task_id, "task_id");
       await assertTaskVisible(env, who, id);
+      await autoStopExpired(env, who.actorId, who.autoStopHours);
       const task = await tasks.loadTask(env, id, actorId, who);
       const where = await env.DB.prepare(
         `SELECT c.name AS column_name, b.id AS board_id, b.name AS board_name

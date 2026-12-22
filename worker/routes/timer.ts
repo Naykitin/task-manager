@@ -10,6 +10,7 @@ import { taskInScope } from "../lib/scope.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import { isParallelTimersEnabled } from "./settings.ts";
+import { periodWindow } from "./timesheet.ts";
 
 function durationSeconds(startedAt: string, endedAt: string): number {
   const secs = Math.round(
@@ -413,6 +414,40 @@ export async function listTimeEntries(
   )
     .bind(taskId, who.seesActivity ? 1 : 0, who.actorId, teamActivityEnabled(env) && who.role === "owner" ? 1 : 0)
     .all<TimeEntry>();
+  return json({ entries: results });
+}
+
+/** Longest period of GET /api/time-entries, in days. */
+const MAX_OWN_ENTRIES_DAYS = 92;
+
+/**
+ * GET /api/time-entries?start=&end=&tzOffset= - the caller's OWN finished entries that
+ * started in the period, with their task, board and client (the phone app's day view).
+ * Colleagues' entries are never here, whatever the role; no money.
+ */
+export async function listOwnEntries(url: URL, who: Identity, env: Env): Promise<Response> {
+  await autoStopExpired(env, who.actorId, who.autoStopHours);
+  const { startBoundary, endBoundary } = periodWindow(url);
+  if (Date.parse(endBoundary) - Date.parse(startBoundary) > MAX_OWN_ENTRIES_DAYS * 86_400_000) {
+    throw new HttpError(400, `The period can be at most ${MAX_OWN_ENTRIES_DAYS} days`);
+  }
+  const vis = visibleBoards(who, "b");
+  const { results } = await env.DB.prepare(
+    `SELECT te.id, te.task_id, te.user_id, te.started_at, te.ended_at, te.duration_seconds,
+            t.title AS task_title, b.id AS board_id, b.name AS board_name,
+            cl.id AS client_id, cl.name AS client_name, cl.color AS client_color
+       FROM time_entries te
+       JOIN tasks t   ON t.id = te.task_id
+       JOIN columns c ON c.id = t.column_id
+       JOIN boards b  ON b.id = c.board_id
+       LEFT JOIN clients cl ON cl.id = b.client_id
+      WHERE te.user_id = ? AND te.ended_at IS NOT NULL
+        AND te.started_at >= ? AND te.started_at < ? AND ${vis.sql}
+      ORDER BY te.started_at ASC
+      LIMIT 5000`,
+  )
+    .bind(who.actorId, startBoundary, endBoundary, ...vis.binds)
+    .all();
   return json({ entries: results });
 }
 

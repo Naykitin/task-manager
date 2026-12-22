@@ -22,6 +22,7 @@ import {
 } from "../util.ts";
 import { listItems } from "./checklist.ts";
 import { baseOf, casUpdate, conflictBody, type FieldWrite } from "../lib/editConflict.ts";
+import { autoStopExpired } from "../lib/autostop.ts";
 import { assigneeColumn, boardOfColumn, boardOfTask, checkAssignee } from "../lib/assignee.ts";
 
 /**
@@ -161,6 +162,35 @@ function normTaskField(field: string, [v]: readonly unknown[]): unknown[] {
   if (field === "description") return [normDescription(v)];
   if (field === "title") return [typeof v === "string" ? cleanLine(v) : null];
   return [typeof v === "string" && v ? v : null];
+}
+
+/**
+ * GET /api/tasks/:id - one task with where it is and the columns it can move to, so a
+ * native app can open a task without loading its whole board.
+ */
+export async function getTask(taskId: string, who: Identity, env: Env, actorId: string): Promise<Response> {
+  await assertTaskVisible(env, who, taskId);
+  await autoStopExpired(env, who.actorId, who.autoStopHours);
+  const task = await loadTask(env, taskId, actorId, who);
+  const vis = visibleBoards(who, "b");
+  const { results } = await env.DB.prepare(
+    `SELECT c.id, c.name, b.id AS board_id, b.name AS board_name, b.client_id
+       FROM columns own
+       JOIN boards b ON b.id = own.board_id
+       JOIN columns c ON c.board_id = b.id
+      WHERE own.id = ? AND ${vis.sql}
+      ORDER BY c.position ASC, c.name ASC`,
+  )
+    .bind(task.column_id, ...vis.binds)
+    .all<{ id: string; name: string; board_id: string; board_name: string; client_id: string | null }>();
+  const at = results[0];
+  // Moved to a board they cannot see since the check above.
+  if (!at) throw new HttpError(404, "Task not found");
+  return json({
+    task,
+    board: { id: at.board_id, name: at.board_name, client_id: at.client_id },
+    columns: results.map(({ id, name }) => ({ id, name })),
+  });
 }
 
 /**

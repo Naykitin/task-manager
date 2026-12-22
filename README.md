@@ -101,6 +101,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | POST | `/api/columns` | `{ board_id, name }` |
 | PATCH / DELETE | `/api/columns/:id` | rename / delete |
 | POST | `/api/tasks` | `{ column_id, title, description? }` |
+| GET | `/api/tasks/:id` | one task with its board and the board's columns |
 | PATCH / DELETE | `/api/tasks/:id` | edit / delete |
 | PATCH | `/api/tasks/:id/move` | `{ column_id, position }` |
 | POST | `/api/tasks/:id/timer/start` | stops any running timer first |
@@ -108,6 +109,7 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET | `/api/timer/active` | the caller's running timer with its task and board, or `{"active": null}` |
 | GET  | `/api/tasks/:id/time-entries` | history for a task |
 | POST | `/api/tasks/:id/time-entries` | `{ started_at, ended_at }` — add a manual entry |
+| GET  | `/api/time-entries?start=&end=&tzOffset=` | your own finished entries in a period (at most 92 days) |
 | PATCH / DELETE | `/api/time-entries/:id` | edit / delete a time entry directly |
 | GET  | `/api/reports?start=&end=&tzOffset=&client_id=` | totals, billable time and money per client and board, plus every budget with how much is used (`ratio`, 0.8+ = warning) |
 | GET  | `/api/timesheet?start=&end=&tzOffset=` | grouped by day/task/board + total |

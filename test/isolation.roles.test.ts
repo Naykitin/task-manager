@@ -174,6 +174,8 @@ describe("viewer with selected clients", () => {
 
   it.each([
     ["task search", (): string => `/api/tasks/search?q=${encodeURIComponent("Other task")}`, 200],
+    ["a hidden task", (): string => `/api/tasks/${A.otherTaskId}`, 404],
+    ["own time entries", (): string => "/api/time-entries?start=2026-10-01&end=2026-12-31", 200],
     ["time entries of a hidden task", (): string => `/api/tasks/${A.otherTaskId}/time-entries`, 404],
     ["timesheet", (): string => "/api/timesheet?start=2026-01-01&end=2026-12-31", 200],
     ["timesheet CSV", (): string => "/api/timesheet/export?start=2026-01-01&end=2026-12-31", 200],
@@ -229,6 +231,8 @@ const moneyReads: [string, () => string][] = [
   ["board", () => `/api/boards/${A.boardId}`],
   ["boards", () => "/api/boards"],
   ["time entries of a task", () => `/api/tasks/${A.taskId}/time-entries`],
+  ["task", () => `/api/tasks/${A.taskId}`],
+  ["own time entries", () => "/api/time-entries?start=2026-10-01&end=2026-12-31"],
   ["active timer", () => "/api/timer/active"],
   ["timesheet", () => "/api/timesheet?start=2026-01-01&end=2026-12-31"],
   ["report", () => "/api/reports?start=2026-01-01&end=2026-12-31"],

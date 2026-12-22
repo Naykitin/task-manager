@@ -72,6 +72,7 @@ describe("member limited to one client: reads", () => {
   it.each([
     ["board of another client", () => `/api/boards/${A.otherBoardId}`],
     ["board without a client", () => `/api/boards/${A.defaultBoardId}`],
+    ["a hidden task", () => `/api/tasks/${A.otherTaskId}`],
     ["time entries of a hidden task", () => `/api/tasks/${A.otherTaskId}/time-entries`],
   ])("%s → 404", async (_l, path) => {
     expect((await api(path(), { as: mem })).status).toBe(404);
