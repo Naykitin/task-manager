@@ -351,6 +351,31 @@ describe("one grant per device", () => {
     expect((await call(b.access_token, "/api/boards")).status).toBe(200);
   });
 
+  it("signing a device out closes its live socket", async () => {
+    const me = await register("native-socket@example.test");
+    for (const how of ["settings", "app"] as const) {
+      const t = await signIn(me);
+      const res = await exports.default.fetch(
+        new Request(`${BASE}/api/live?cid=c`, {
+          headers: { Upgrade: "websocket", authorization: `Bearer ${t.access_token}`, "cf-connecting-ip": nextIp() },
+        }),
+      );
+      expect(res.status).toBe(101);
+      const ws = res.webSocket!;
+      const closed = new Promise<number>((resolve, reject) => {
+        ws.addEventListener("close", (e) => resolve(e.code));
+        setTimeout(() => reject(new Error(`${how}: socket still open`)), 3000);
+      });
+      ws.accept();
+      if (how === "app") await form("/oauth/revoke", { token: t.refresh_token, client_id: CLIENT });
+      else {
+        const { apps } = await ok("/api/account/sessions", { as: me });
+        await ok(`/api/account/sessions/${apps[0].id}`, { method: "DELETE", as: me });
+      }
+      expect(await closed, how).toBe(4001);
+    }
+  });
+
   it("sign out everywhere and disconnecting in Settings end every device", async () => {
     const me = await register("native-everywhere@example.test");
     const a = await signIn(me);
