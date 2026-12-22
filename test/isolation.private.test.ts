@@ -88,6 +88,7 @@ describe.each([
 
   it.each([
     ["the board", () => `/api/boards/${A.boardId}`],
+    ["its task", () => `/api/tasks/${A.taskId}`],
     ["time entries of its task", () => `/api/tasks/${A.taskId}/time-entries`],
   ])("%s → 404", async (_l, path) => {
     expect((await api(path(), { as: who() })).status).toBe(404);
