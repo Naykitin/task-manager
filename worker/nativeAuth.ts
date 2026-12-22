@@ -63,14 +63,23 @@ const NATIVE_ACCOUNT_WRITES = new Set(["profile", "onboarding", "terms", "verify
 /**
  * Credentials and access are managed in the browser only: a token taken from a computer
  * must not be able to change the password, create keys, add members or switch off the
- * security emails. The app opens the browser on this code.
+ * security emails. A client's public link counts too, reading it included: whoever has the
+ * URL keeps it after the device is signed out. The app opens the browser on this code.
+ * (Who sees money and activity is checked by field, in routes/settings.ts.)
  */
-export function requireBrowserFor(who: Identity, method: string, [a, b]: (string | undefined)[]): void {
-  if (!who.nativeGrantId || method === "GET" || method === "HEAD") return;
+export function requireBrowserFor(who: Identity, method: string, [a, b, c]: (string | undefined)[]): void {
+  if (!who.nativeGrantId) return;
+  const clientLink = a === "clients" && c === "link";
+  if (!clientLink && (method === "GET" || method === "HEAD")) return;
   const blocked =
+    clientLink ||
     (a === "account" && !NATIVE_ACCOUNT_WRITES.has(b ?? "")) ||
     a === "api-keys" ||
     a === "oauth" ||
     (a === "settings" && b === "anthropic-key");
-  if (blocked) throw new HttpError(403, "Open Naykit in the browser to do this", "browser_required");
+  if (blocked) throw browserRequired();
+}
+
+export function browserRequired(): HttpError {
+  return new HttpError(403, "Open Naykit in the browser to do this", "browser_required");
 }

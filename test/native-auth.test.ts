@@ -225,12 +225,22 @@ describe("the same access rules as the browser", () => {
       ["DELETE", "/api/oauth/grants/x"],
       ["PUT", "/api/settings/anthropic-key"],
       ["DELETE", "/api/settings/anthropic-key"],
+      ["GET", "/api/clients/x/link"],
+      ["PUT", "/api/clients/x/link"],
+      ["DELETE", "/api/clients/x/link"],
+      ["POST", "/api/clients/x/link/rotate"],
     ];
     for (const [method, path] of blocked) {
-      const r = await call(access_token, path, method, {});
+      const r = await call(access_token, path, method, method === "GET" ? undefined : {});
       expect(r.status, `${method} ${path}`).toBe(403);
       expect(r.body.code, `${method} ${path}`).toBe("browser_required");
     }
+    for (const field of ["members_see_money", "members_see_activity"]) {
+      const r = await call(access_token, "/api/settings", "PATCH", { [field]: true, auto_stop_hours: 5 });
+      expect([r.status, r.body.code], field).toEqual([403, "browser_required"]);
+    }
+    expect((await ok("/api/settings", { as: me })).auto_stop_hours).not.toBe(5);
+    expect((await call(access_token, "/api/settings", "PATCH", { auto_stop_hours: 5 })).status).toBe(200);
     expect((await call(access_token, "/api/account/profile", "PATCH", { display_name: "Me" })).status).toBe(200);
   });
 });
@@ -274,6 +284,43 @@ describe("one grant per device", () => {
     // Whoever holds the "lost" one now shows up as reuse: the device is signed out.
     expect((await refresh(lost.refresh_token)).status).toBe(400);
     expect((await call(got.access_token, "/api/boards")).status).toBe(401);
+  });
+
+  it("an old copy of a spent token is reuse, not a lost answer", async () => {
+    const me = await register("native-oldcopy@example.test");
+    const first = await signIn(me);
+    const second = (await (await refresh(first.refresh_token)).json()) as Tokens; // not used yet
+    await env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NOT NULL")
+      .bind(new Date(Date.now() - 11 * 60_000).toISOString(), me.id)
+      .run();
+    expect((await refresh(first.refresh_token)).status).toBe(400);
+    expect((await call(second.access_token, "/api/boards")).status).toBe(401);
+  });
+
+  it("two refreshes at once leave one live token", async () => {
+    const me = await register("native-race@example.test");
+    const t = await signIn(me);
+    await Promise.all([refresh(t.refresh_token), refresh(t.refresh_token)]);
+    const live = await env.DB.prepare("SELECT COUNT(*) n FROM oauth_tokens WHERE user_id = ? AND revoked_at IS NULL").bind(me.id).first<{ n: number }>();
+    expect(live!.n).toBeLessThanOrEqual(1);
+  });
+
+  it("the 21st computer signs out the longest unused one", async () => {
+    const me = await register("native-many@example.test");
+    const oldest = await signIn(me);
+    const next = await signIn(me);
+    // 18 more, then the 21st through a real sign-in.
+    await env.DB.prepare(
+      `WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM k WHERE i < 18)
+       INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, grant_id)
+       SELECT 'm' || i, 'ma' || i, 'mr' || i, ?, ?, 'app', '2099-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z', 'mg' || i FROM k`,
+    )
+      .bind(CLIENT, me.id)
+      .run();
+    const newest = await signIn(me);
+    expect((await call(oldest.access_token, "/api/boards")).status).toBe(401);
+    expect((await call(next.access_token, "/api/boards")).status).toBe(200);
+    expect((await call(newest.access_token, "/api/boards")).status).toBe(200);
   });
 
   it("a signed-out device cannot come back through the lost-answer path", async () => {

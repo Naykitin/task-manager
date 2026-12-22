@@ -1,3 +1,4 @@
+import { browserRequired } from "../nativeAuth.ts";
 import type { Env } from "../env.ts";
 import { encryptSecret, encryptionAvailable, openSecret } from "../lib/secretbox.ts";
 import type { PomodoroSettings } from "../../shared/types.ts";
@@ -171,6 +172,10 @@ export async function updateSettings(req: Request, who: Identity, env: Env): Pro
     parallel_timers?: unknown;
     pomodoro?: Record<string, unknown>;
   }>(req);
+  // What members may see is access: a native app's token must not widen it.
+  if (who.nativeGrantId && (body.members_see_money !== undefined || body.members_see_activity !== undefined)) {
+    throw browserRequired();
+  }
   const shared: Record<string, unknown> = {}; // account-wide, owner only
   const patch: Record<string, unknown> = {}; // personal
   if (body.voice_enabled !== undefined) {

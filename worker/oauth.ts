@@ -45,6 +45,12 @@ import { closeLoginSockets } from "./routes/account.ts";
 // ---------------------------------------------------------------------------
 
 const CODE_TTL_MS = 10 * 60_000;
+/** Our own app exchanges at once; a short life leaves little time to talk someone out of the code. */
+const NATIVE_CODE_TTL_MS = 60_000;
+/** How long after a refresh its lost answer may be asked for again (see lostSuccessor). */
+const LOST_ANSWER_MS = 10 * 60_000;
+/** Computers one login may have signed in at once; the longest unused makes room for a new one. */
+const MAX_DEVICES = 20;
 const ACCESS_TTL_S = 60 * 60;
 const REFRESH_TTL_MS = 30 * 24 * 3600_000;
 // Dynamic registration is open (MCP clients register themselves), so the table is capped.
@@ -432,7 +438,7 @@ function consentPage(opts: {
     ? `<h1>Sign in to ${esc(client.client_name)}</h1>
 <p>The app on this computer will be signed in to your Naykit account, with everything your login can see and do.</p>
 <div class="box"><strong>Approve only if you just pressed "Sign in" in the app.</strong><br>
-<span class="muted">Passwords, keys and members are still managed in the browser.</span></div>`
+<span class="muted">Never send anyone the address of the page that opens next: it would let them into your account.</span></div>`
     : `<h1>Connect an app to Naykit</h1>
 <p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
 <span class="muted">(The name is chosen by the app and not verified.)</span></p>
@@ -613,7 +619,7 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
       authz.ru,
       authz.cc,
       granted.join(" "),
-      new Date(Date.now() + CODE_TTL_MS).toISOString(),
+      new Date(Date.now() + (client.first_party ? NATIVE_CODE_TTL_MS : CODE_TTL_MS)).toISOString(),
       verifiedHash,
       userId,
       verifiedHash,
@@ -806,6 +812,7 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
       native ? { grantId: newId(), name: deviceName } : null,
     );
     if (!issued) return oauthError("invalid_grant", "Invalid or expired code");
+    if (native) await trimDevices(env, row.user_id);
     // Every native sign-in is a new device: always an alert.
     if (native || !stillConnected) {
       await inBackground(ctx, async () => {
@@ -841,7 +848,8 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     const device = row.grant_id ? { grantId: row.grant_id, name: row.device_name } : null;
     // The token this request spends: the one presented, or its unused successor (below).
     let spentId = row.id;
-    if (row.revoked_at && device && params.get("client_id") === row.client_id) {
+    const recent = row.revoked_at !== null && Date.now() - Date.parse(row.revoked_at) <= LOST_ANSWER_MS;
+    if (row.revoked_at && recent && device && params.get("client_id") === row.client_id) {
       spentId = (await lostSuccessor(env, device.grantId, row.revoked_at)) ?? spentId;
     }
     if (row.revoked_at && spentId === row.id) {
@@ -901,11 +909,25 @@ async function revokeDevice(env: Env, grantId: string, userId: string): Promise<
   await closeLoginSockets(env, userId);
 }
 
+/** Signs out the devices beyond MAX_DEVICES (an app in use refreshes hourly, so it stays). */
+async function trimDevices(env: Env, userId: string): Promise<void> {
+  const cut = await env.DB.prepare(
+    `UPDATE oauth_tokens SET revoked_at = ?1
+      WHERE user_id = ?2 AND grant_id IS NOT NULL AND revoked_at IS NULL
+        AND id NOT IN (SELECT id FROM oauth_tokens
+                        WHERE user_id = ?2 AND grant_id IS NOT NULL AND revoked_at IS NULL
+                        ORDER BY created_at DESC, rowid DESC LIMIT ?3)`,
+  )
+    .bind(new Date().toISOString(), userId, MAX_DEVICES)
+    .run();
+  if (cut.meta.changes) await closeLoginSockets(env, userId);
+}
+
 /**
  * A refresh whose answer never arrived (the laptop slept, Wi-Fi dropped) leaves the app
  * with the token it just spent. That is not theft while the new token was never used: its
  * id is returned, to be replaced by another pair. Only for the token spent last in the
- * grant; the replaced one counts as spent too, so whoever does hold it is caught as reuse.
+ * grant and within LOST_ANSWER_MS (an old copy of a token is reuse); the replaced one counts as spent too, so whoever does hold it is caught as reuse.
  */
 async function lostSuccessor(env: Env, grantId: string, spentAt: string): Promise<string | null> {
   const row = await env.DB.prepare(

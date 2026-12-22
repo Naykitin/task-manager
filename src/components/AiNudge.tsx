@@ -30,7 +30,7 @@ export function AiNudge() {
   useEffect(() => {
     if (!user || user.onboarding_pending || user.role === "viewer" || dismissed()) return;
     let live = true;
-    Promise.all([api.listApiKeys(), api.listGrants()])
+    Promise.all([api.listApiKeys(), api.listAiGrants()])
       .then(([{ keys }, { grants }]) => {
         if (live && !keys.some((k) => !k.revoked_at) && grants.length === 0) setShow(true);
       })

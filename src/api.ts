@@ -599,6 +599,8 @@ export const api = {
   revokeApiKey: (id: string) =>
     request<{ ok: true }>(`/api/api-keys/${id}`, { method: "DELETE" }),
   listGrants: () => request<{ grants: OAuthGrant[] }>("/api/oauth/grants"),
+  /** Connected AI apps only, without our own native apps (scope "app"). */
+  listAiGrants: async () => ({ grants: (await api.listGrants()).grants.filter((g) => g.scopes !== "app") }),
   revokeGrant: (clientId: string) =>
     request<{ ok: true }>(`/api/oauth/grants/${clientId}`, { method: "DELETE" }),
   mcpActivity: (limit = 100) =>

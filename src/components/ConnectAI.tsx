@@ -146,7 +146,7 @@ export function useConnectionWatch(onConnected: () => void) {
   async function start() {
     if (watch.state === "waiting") return;
     try {
-      baseline.current = seen((await api.listGrants()).grants);
+      baseline.current = seen((await api.listAiGrants()).grants);
     } catch {
       // Without a baseline every existing app would look new: take it on the next tick.
       baseline.current = null;
@@ -165,7 +165,7 @@ export function useConnectionWatch(onConnected: () => void) {
         return;
       }
       try {
-        const { grants } = await api.listGrants();
+        const { grants } = await api.listAiGrants();
         if (!baseline.current) {
           baseline.current = seen(grants);
           return;
