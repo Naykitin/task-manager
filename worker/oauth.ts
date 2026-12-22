@@ -28,7 +28,9 @@ import { pendingTerms } from "./lib/terms.ts";
 import { requireTurnstile, TURNSTILE_ORIGIN, turnstileSiteKey } from "./lib/turnstile.ts";
 import { allow, allowLoginAttempt, clientIp } from "./ratelimit.ts";
 import { PLAN_SQL, parsePlan } from "./plan.ts";
-import { inBackground, notifyOAuthGrant, recordSignIn } from "./lib/notifications.ts";
+import { inBackground, notifyNativeSignIn, notifyOAuthGrant, recordSignIn } from "./lib/notifications.ts";
+import { APP_SCOPE } from "./nativeAuth.ts";
+import { closeLoginSockets } from "./routes/account.ts";
 
 // ---------------------------------------------------------------------------
 // OAuth 2.1 authorization server for remote MCP clients (Claude.ai, ChatGPT,
@@ -36,6 +38,10 @@ import { inBackground, notifyOAuthGrant, recordSignIn } from "./lib/notification
 // (RFC 7591), authorization code + PKCE (S256 only), refresh-token rotation.
 // Public clients only (token_endpoint_auth_method = none). The login/consent
 // page is rendered by the Worker itself and reuses email+password accounts.
+//
+// Our own native apps use the same server as built-in clients (first_party): their one
+// scope is "app" (nativeAuth.ts), and every signed-in device is its own grant (grant_id),
+// revoked alone. MCP apps are revoked per app.
 // ---------------------------------------------------------------------------
 
 const CODE_TTL_MS = 10 * 60_000;
@@ -60,15 +66,15 @@ async function maxGrants(env: Env, userId: string): Promise<number> {
 /**
  * Other apps this login has connected (a live token) or just approved (a code not yet
  * exchanged). Codes count too: otherwise many approvals made before any exchange would
- * all pass the cap.
+ * all pass the cap. Our own native apps (scope "app") are not connected apps.
  */
 async function connectedApps(env: Env, userId: string, exceptClientId: string, withCodes = true): Promise<number> {
   const now = new Date().toISOString();
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS n FROM (
        SELECT client_id FROM oauth_tokens
-        WHERE user_id = ?1 AND client_id <> ?2 AND revoked_at IS NULL AND refresh_expires_at > ?3
-       ${withCodes ? "UNION SELECT client_id FROM oauth_codes WHERE user_id = ?1 AND client_id <> ?2 AND expires_at > ?3" : ""})`,
+        WHERE user_id = ?1 AND client_id <> ?2 AND scopes <> 'app' AND revoked_at IS NULL AND refresh_expires_at > ?3
+       ${withCodes ? "UNION SELECT client_id FROM oauth_codes WHERE user_id = ?1 AND client_id <> ?2 AND scopes <> 'app' AND expires_at > ?3" : ""})`,
   )
     .bind(userId, exceptClientId, now)
     .first<{ n: number }>();
@@ -211,7 +217,8 @@ async function register(req: Request, env: Env): Promise<Response> {
     const now = new Date().toISOString();
     const unused = await env.DB.prepare(
       `SELECT c.client_id FROM oauth_clients c
-        WHERE NOT EXISTS (SELECT 1 FROM oauth_tokens t
+        WHERE c.first_party = 0
+          AND NOT EXISTS (SELECT 1 FROM oauth_tokens t
                            WHERE t.client_id = c.client_id AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1)
           AND NOT EXISTS (SELECT 1 FROM oauth_codes k WHERE k.client_id = c.client_id AND k.expires_at > ?1)
         ORDER BY c.created_at ASC LIMIT 1`,
@@ -256,17 +263,19 @@ interface Client {
   client_id: string;
   client_name: string;
   redirect_uris: string[];
+  /** Our own native app (built in, never registered). */
+  first_party: boolean;
 }
 
 async function loadClient(env: Env, clientId: string | null | undefined): Promise<Client | null> {
   if (!clientId) return null;
   const row = await env.DB.prepare(
-    "SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = ?",
+    "SELECT client_id, client_name, redirect_uris, first_party FROM oauth_clients WHERE client_id = ?",
   )
     .bind(clientId)
-    .first<{ client_id: string; client_name: string; redirect_uris: string }>();
+    .first<{ client_id: string; client_name: string; redirect_uris: string; first_party: number }>();
   if (!row) return null;
-  return { ...row, redirect_uris: JSON.parse(row.redirect_uris) as string[] };
+  return { ...row, redirect_uris: JSON.parse(row.redirect_uris) as string[], first_party: row.first_party === 1 };
 }
 
 const esc = (s: string) =>
@@ -417,21 +426,29 @@ function consentPage(opts: {
           ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login"></div>`
           : ""
       }`;
+  // A built-in client's name is ours, but its id is public: another program on the
+  // computer could start this, so the person is still asked every time.
+  const intro = client.first_party
+    ? `<h1>Sign in to ${esc(client.client_name)}</h1>
+<p>The app on this computer will be signed in to your Naykit account, with everything your login can see and do.</p>
+<div class="box"><strong>Approve only if you just pressed "Sign in" in the app.</strong><br>
+<span class="muted">Passwords, keys and members are still managed in the browser.</span></div>`
+    : `<h1>Connect an app to Naykit</h1>
+<p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
+<span class="muted">(The name is chosen by the app and not verified.)</span></p>
+<div class="box"><strong>It will be sent to: <code>${esc(host)}</code></strong><br>
+<span class="muted">Approve only if you started this connection and this is the address of the app you use.</span></div>`;
   return html(
     200,
     "Authorize access",
     // The name comes from the app's own (open) registration: say so, and make the
     // destination host the thing to check, so a fake "Claude" is easy to spot.
-    `<h1>Connect an app to Naykit</h1>
-<p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
-<span class="muted">(The name is chosen by the app and not verified.)</span></p>
-<div class="box"><strong>It will be sent to: <code>${esc(host)}</code></strong><br>
-<span class="muted">Approve only if you started this connection and this is the address of the app you use.</span></div>
+    `${intro}
 ${error ? `<p class="err">${esc(error)}</p>` : ""}
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="req" value="${esc(requestToken)}">
 <div class="box">${login}</div>
-<div class="box"><strong>Permissions</strong>${scopes}</div>
+${client.first_party ? "" : `<div class="box"><strong>Permissions</strong>${scopes}</div>`}
 <div class="row"><button class="primary" type="submit" name="decision" value="approve">Approve</button>
 <button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>${
       turnstile ? `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>` : ""
@@ -482,7 +499,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     cid: client.client_id,
     ru: redirectUri,
     cc: challenge,
-    sc: requested.join(" "),
+    sc: client.first_party ? APP_SCOPE : requested.join(" "),
     st: state,
     uid: user?.id,
   });
@@ -570,12 +587,15 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
   // A cap on connected apps per login (see MAX_GRANTS_PER_USER); reconnecting one already
   // connected is always fine.
   const cap = await maxGrants(env, userId);
-  if ((await connectedApps(env, userId, client.client_id)) >= cap) {
+  if (!client.first_party && (await connectedApps(env, userId, client.client_id)) >= cap) {
     return rerender(`You have ${cap} apps connected. Disconnect one in Settings > Integrations, then try again.`);
   }
 
   if (await isReadOnlyUser(env, userId)) requested = requested.filter((sc) => sc === "read");
-  const granted = form.getAll("scope").map(String).filter((s): s is Scope => requested.includes(s as Scope));
+  // "app" comes only from the client's own row, never from the request or the form.
+  const granted: string[] = client.first_party
+    ? [APP_SCOPE]
+    : form.getAll("scope").map(String).filter((s) => requested.includes(s as Scope));
   if (granted.length === 0) return rerender("Select at least one permission, or press Deny.");
 
   const code = randomToken("tmc_");
@@ -647,6 +667,8 @@ async function issueTokens(
   grantedAt: string,
   source: { exists: string; binds: unknown[] },
   consume: D1PreparedStatement,
+  /** Native apps: the device this grant belongs to, kept across refreshes. */
+  device: { grantId: string; name: string | null } | null = null,
 ): Promise<Response | null> {
   const access = randomToken("tmo_");
   const refresh = randomToken("tmr_");
@@ -654,8 +676,8 @@ async function issueTokens(
   const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
   const results = await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (${source.exists})`,
+      `INSERT INTO oauth_tokens (id, access_hash, refresh_hash, client_id, user_id, scopes, access_expires_at, refresh_expires_at, granted_at, grant_id, device_name)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (${source.exists})`,
     ).bind(
       newId(),
       await sha256Hex(access),
@@ -666,6 +688,8 @@ async function issueTokens(
       new Date(Date.now() + ACCESS_TTL_S * 1000).toISOString(),
       new Date(Date.now() + REFRESH_TTL_MS).toISOString(),
       grantedAt,
+      device?.grantId ?? null,
+      device?.name ?? null,
       ...source.binds,
     ),
     consume,
@@ -757,10 +781,13 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     // Again at the exchange (live tokens only: the other pending codes of a burst of
     // approvals would otherwise refuse each other): approvals made at the same moment
     // all passed the consent check.
+    const native = row.scopes === APP_SCOPE;
     const cap = await maxGrants(env, row.user_id);
-    if ((await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
+    if (!native && (await connectedApps(env, row.user_id, row.client_id, false)) >= cap) {
       return refuse(`Too many connected apps (max ${cap}); disconnect one first`);
     }
+    // The computer's name as the app reports it, only to tell devices apart.
+    const deviceName = native ? cleanLine(params.get("device_name") ?? "").slice(0, 60) || null : null;
     // An app newly connected (not a re-authorization of one still connected) is a
     // security alert to the login (EMAIL_FLOWS; switchable), after the answer.
     const stillConnected = await env.DB.prepare(
@@ -776,11 +803,14 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
       new Date().toISOString(),
       { exists: "SELECT 1 FROM oauth_codes WHERE code_hash = ?", binds: [codeHash] },
       spend,
+      native ? { grantId: newId(), name: deviceName } : null,
     );
     if (!issued) return oauthError("invalid_grant", "Invalid or expired code");
-    if (!stillConnected) {
+    // Every native sign-in is a new device: always an alert.
+    if (native || !stillConnected) {
       await inBackground(ctx, async () => {
         const client = await loadClient(env, row.client_id);
+        if (native) return notifyNativeSignIn(env, row.user_id, client?.client_name ?? "A Naykit app", deviceName, req);
         await notifyOAuthGrant(env, row.user_id, client?.client_name ?? null, row.scopes, req);
       });
     }
@@ -791,7 +821,8 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     const refresh = params.get("refresh_token") ?? "";
     if (!refresh.startsWith("tmr_")) return oauthError("invalid_grant", "Invalid refresh token");
     const row = await env.DB.prepare(
-      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at, COALESCE(granted_at, created_at) AS granted_at
+      `SELECT id, client_id, user_id, scopes, refresh_expires_at, revoked_at, COALESCE(granted_at, created_at) AS granted_at,
+              grant_id, device_name
          FROM oauth_tokens WHERE refresh_hash = ?`,
     )
       .bind(await sha256Hex(refresh))
@@ -803,9 +834,22 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
         refresh_expires_at: string;
         revoked_at: string | null;
         granted_at: string;
+        grant_id: string | null;
+        device_name: string | null;
       }>();
     if (!row) return oauthError("invalid_grant", "Invalid refresh token");
-    if (row.revoked_at) {
+    const device = row.grant_id ? { grantId: row.grant_id, name: row.device_name } : null;
+    // The token this request spends: the one presented, or its unused successor (below).
+    let spentId = row.id;
+    if (row.revoked_at && device && params.get("client_id") === row.client_id) {
+      spentId = (await lostSuccessor(env, device.grantId, row.revoked_at)) ?? spentId;
+    }
+    if (row.revoked_at && spentId === row.id) {
+      if (device) {
+        // Theft or a broken copy on one computer: that device signs in again, others stay.
+        await revokeDevice(env, device.grantId, row.user_id);
+        return oauthError("invalid_grant", "Refresh token was already used");
+      }
       // Reuse of a rotated token: assume theft, kill the whole grant.
       await env.DB.prepare(
         "UPDATE oauth_tokens SET revoked_at = ? WHERE client_id = ? AND user_id = ? AND revoked_at IS NULL",
@@ -835,13 +879,65 @@ async function token(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
         row.client_id,
         row.scopes,
         row.granted_at,
-        { exists: "SELECT 1 FROM oauth_tokens WHERE id = ? AND revoked_at IS NULL", binds: [row.id] },
-        env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now, row.id),
+        {
+          // A lost answer is replaced only while its token is still unused at this moment.
+          exists: `SELECT 1 FROM oauth_tokens WHERE id = ? AND revoked_at IS NULL${spentId === row.id ? "" : " AND last_used_at IS NULL"}`,
+          binds: [spentId],
+        },
+        env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL").bind(now, spentId),
+        device,
       )) ?? oauthError("invalid_grant", "Refresh token was already used")
     );
   }
 
   return oauthError("unsupported_grant_type", "Use authorization_code or refresh_token");
+}
+
+/** Signs one device out: its whole grant and the live socket it holds. */
+async function revokeDevice(env: Env, grantId: string, userId: string): Promise<void> {
+  await env.DB.prepare("UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND user_id = ? AND revoked_at IS NULL")
+    .bind(new Date().toISOString(), grantId, userId)
+    .run();
+  await closeLoginSockets(env, userId);
+}
+
+/**
+ * A refresh whose answer never arrived (the laptop slept, Wi-Fi dropped) leaves the app
+ * with the token it just spent. That is not theft while the new token was never used: its
+ * id is returned, to be replaced by another pair. Only for the token spent last in the
+ * grant; the replaced one counts as spent too, so whoever does hold it is caught as reuse.
+ */
+async function lostSuccessor(env: Env, grantId: string, spentAt: string): Promise<string | null> {
+  const row = await env.DB.prepare(
+    `SELECT id FROM oauth_tokens
+      WHERE grant_id = ?1 AND revoked_at IS NULL AND last_used_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM oauth_tokens x WHERE x.grant_id = ?1 AND x.revoked_at > ?2)`,
+  )
+    .bind(grantId, spentAt)
+    .first<{ id: string }>();
+  return row?.id ?? null;
+}
+
+/**
+ * POST /oauth/revoke { token, client_id } - a native app signing out (RFC 7009). Takes the
+ * device's refresh or access token; always 200, so it tells nothing about a token.
+ */
+async function revoke(req: Request, env: Env): Promise<Response> {
+  let params: URLSearchParams;
+  try {
+    params = new URLSearchParams(await readBodyText(req, OAUTH_MAX_BODY_BYTES));
+  } catch {
+    return oauthError("invalid_request", "Body is too large", 413);
+  }
+  const hash = await sha256Hex(params.get("token") ?? "");
+  const row = await env.DB.prepare(
+    `SELECT grant_id, user_id FROM oauth_tokens
+      WHERE (refresh_hash = ?1 OR access_hash = ?1) AND client_id = ?2 AND grant_id IS NOT NULL`,
+  )
+    .bind(hash, params.get("client_id") ?? "")
+    .first<{ grant_id: string; user_id: string }>();
+  if (row) await revokeDevice(env, row.grant_id, row.user_id);
+  return oauthJson({});
 }
 
 // ---- Router ----------------------------------------------------------------
@@ -886,6 +982,7 @@ export async function handleOAuth(
     if (req.method === "POST") {
       if (path === "/oauth/register") return await register(req, env);
       if (path === "/oauth/token") return await token(req, env, ctx);
+      if (path === "/oauth/revoke") return await revoke(req, env);
       if (path === "/oauth/authorize") return await authorizePost(req, env, ctx);
     }
   } catch (e) {

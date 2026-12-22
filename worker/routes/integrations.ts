@@ -1,5 +1,6 @@
 import type { Env } from "../env.ts";
 import { HttpError, json } from "../util.ts";
+import { closeLoginSockets } from "./account.ts";
 
 // Management endpoints for the Settings > Integrations UI (session cookie auth):
 // connected OAuth apps and the MCP activity log.
@@ -42,6 +43,8 @@ export async function revokeGrant(
     env.DB.prepare("DELETE FROM oauth_codes WHERE client_id = ? AND user_id = ?").bind(clientId, userId),
   ]);
   if (!res.meta.changes && !codes.meta.changes) throw new HttpError(404, "Connected app not found");
+  // A native app holds a live socket opened with the token just revoked.
+  await closeLoginSockets(env, userId);
   return json({ ok: true });
 }
 

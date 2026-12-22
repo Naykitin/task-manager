@@ -93,6 +93,12 @@ npm run admin -- <find|stats|delete|log|grant|revoke|plans> --local   # operator
 
 - **Identity** (`auth.ts`): `actorId` = who is signed in; `accountId` = whose
   data it is (the owner). Roles: `owner`, `member`, `viewer`.
+- **Native apps** (`nativeAuth.ts`): built-in OAuth clients (`oauth_clients.first_party`)
+  call `/api` with a Bearer token of scope `app`; registration can never grant it. API keys
+  and MCP tokens stay refused on `/api`, `app` tokens on `/mcp`. Each device is one
+  `grant_id`. A route that changes credentials or access must be in `requireBrowserFor()`
+  (writes under `/api/account` are blocked unless listed) with a probe in
+  `test/native-auth.test.ts`.
 - **Shared data is keyed by the account**: `boards.user_id`, `clients.user_id`,
   `voice_notes.user_id` hold the **accountId**, despite the column name.
   Credentials, timers, Pomodoro, API keys and OAuth tokens belong to the

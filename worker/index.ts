@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
-import { requireAuth, type Identity } from "./auth.ts";
+import type { Identity } from "./auth.ts";
+import { authenticate, requireBrowserFor } from "./nativeAuth.ts";
 import { can, requireCan } from "./permissions.ts";
 import { error, HttpError, json, readJson } from "./util.ts";
 import * as authRoutes from "./routes/auth.ts";
@@ -243,14 +244,17 @@ async function route(
       return email.verifyEmail(req, env, ctx);
     }
     if (b === "me" && method === "GET") {
-      const { actorId } = await requireAuth(req, env);
+      const { actorId } = await authenticate(req, env, ctx);
       return authRoutes.me(actorId, env);
     }
   }
 
   // Everything below requires authentication.
   // actorId = who is signed in; accountId = whose data it is (the owner).
-  const who = await requireAuth(req, env);
+  const who = await authenticate(req, env, ctx);
+
+  // Passwords, keys, members and other ways in are not managed with a native app's token.
+  requireBrowserFor(who, method, seg);
 
   // Until this login accepts the current Terms, only accepting, leaving with
   // its data (export, deletion) and live sync are open. The app shows the

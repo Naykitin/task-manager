@@ -142,7 +142,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
     api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id = ?1`, a),
     oauth_grants: await rows(
       env,
-      `SELECT t.id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+      `SELECT t.id, c.client_name, t.device_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
          FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id
         WHERE t.user_id = ?1`,
       a,
@@ -198,7 +198,7 @@ async function exportOwnLogin(env: Env, who: Identity) {
     api_keys: await rows(env, `SELECT ${API_KEY_COLUMNS} FROM api_keys WHERE user_id = ?1`, me),
     oauth_grants: await rows(
       env,
-      `SELECT t.id, c.client_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
+      `SELECT t.id, c.client_name, t.device_name, t.scopes, t.created_at, t.last_used_at, t.revoked_at
          FROM oauth_tokens t LEFT JOIN oauth_clients c ON c.client_id = t.client_id WHERE t.user_id = ?1`,
       me,
     ),

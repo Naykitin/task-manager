@@ -204,8 +204,12 @@ CREATE TABLE IF NOT EXISTS oauth_clients (
   client_id     TEXT PRIMARY KEY,
   client_name   TEXT NOT NULL,
   redirect_uris TEXT NOT NULL, -- JSON array
-  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  -- 1: our own native app, the only kind that may get scope 'app' (migrations/0041).
+  first_party   INTEGER NOT NULL DEFAULT 0
 );
+INSERT OR IGNORE INTO oauth_clients (client_id, client_name, redirect_uris, first_party)
+VALUES ('naykit-windows', 'Naykit for Windows', '["http://127.0.0.1/callback"]', 1);
 
 CREATE TABLE IF NOT EXISTS oauth_codes (
   code_hash      TEXT PRIMARY KEY,
@@ -230,9 +234,13 @@ CREATE TABLE IF NOT EXISTS oauth_tokens (
   last_used_at       TEXT,
   revoked_at         TEXT,
   -- Sign-in time of the grant, kept across refreshes (migrations/0016).
-  granted_at         TEXT
+  granted_at         TEXT,
+  -- Native apps: one id per signed-in device, kept across refreshes (migrations/0041).
+  grant_id           TEXT,
+  device_name        TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_tokens_user ON oauth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_tokens_grant ON oauth_tokens(grant_id) WHERE grant_id IS NOT NULL;
 
 
 

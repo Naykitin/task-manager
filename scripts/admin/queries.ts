@@ -21,7 +21,7 @@ export function findSql(email: string): string {
   (SELECT COUNT(*) FROM clients WHERE user_id = ${ACCOUNT_OF("u")}) AS clients,
   (SELECT COUNT(*) FROM time_entries WHERE user_id = u.id) AS time_entries,
   (SELECT COUNT(*) FROM api_keys WHERE user_id = u.id AND revoked_at IS NULL) AS api_keys,
-  (SELECT COUNT(*) FROM oauth_tokens WHERE user_id = u.id AND revoked_at IS NULL) AS ai_connections,
+  (SELECT COUNT(*) FROM oauth_tokens WHERE user_id = u.id AND revoked_at IS NULL AND scopes <> 'app') AS ai_connections,
   (SELECT group_concat(version || ' ' || accepted_at, ', ') FROM terms_acceptances WHERE user_id = u.id) AS terms,
   ${PLAN_SQL} AS plan,
   (SELECT group_concat(g.plan || ' ' || g.reason || ' until ' || COALESCE(g.expires_at, 'forever'), ', ')
