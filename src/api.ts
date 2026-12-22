@@ -147,6 +147,17 @@ export interface DeviceSession {
   current: boolean;
 }
 
+/** A computer signed in with a native app (Naykit for Windows). */
+export interface DeviceApp {
+  id: string;
+  app_name: string;
+  device_name: string | null;
+  created_at: string;
+  last_seen_at: string;
+  /** The app making this request. */
+  current: boolean;
+}
+
 /** Switchable emails of the signed-in login (GET/PATCH /api/account/email-prefs). */
 export interface EmailPrefs {
   security_alerts: boolean;
@@ -488,7 +499,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ current_password, new_password, revoke_api_keys }),
     }),
-  listSessions: () => request<{ sessions: DeviceSession[] }>("/api/account/sessions"),
+  listSessions: () => request<{ sessions: DeviceSession[]; apps?: DeviceApp[] }>("/api/account/sessions"),
   /** The signed-in login's password and Google status (404 while Google sign-in is off). */
   signInMethods: () =>
     request<{ has_password: boolean; google: { email: string | null; created_at: string } | null }>(

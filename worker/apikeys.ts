@@ -67,7 +67,7 @@ async function authenticateOAuthToken(
        FROM oauth_tokens t
        JOIN oauth_clients c ON c.client_id = t.client_id
        JOIN users u ON u.id = t.user_id
-      WHERE t.access_hash = ? AND t.revoked_at IS NULL AND t.access_expires_at > ?`,
+      WHERE t.access_hash = ? AND c.first_party = 0 AND t.revoked_at IS NULL AND t.access_expires_at > ?`,
   )
     .bind(await sha256Hex(token), new Date().toISOString())
     .first<

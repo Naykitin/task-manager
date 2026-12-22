@@ -862,6 +862,23 @@ export async function notifyOAuthGrant(env: Env, userId: string, clientName: str
   );
 }
 
+/** After a native app got its first tokens on a device (scope "app": the whole login). */
+export async function notifyNativeSignIn(env: Env, userId: string, appName: string, deviceName: string | null, req?: Request): Promise<void> {
+  const device = safeAppName(deviceName);
+  await securityAlert(
+    env,
+    userId,
+    "oauth",
+    "New sign-in to your Naykit account from an app",
+    (email, origin) => [
+      `${appName} was signed in to your Naykit login ${email}${device ? ` on a computer named "${device}"` : ""} at ${utcTime(Date.now())}.`,
+      "You can sign it out in Settings > Account.",
+      ...IF_NOT_YOU(origin),
+    ],
+    req,
+  );
+}
+
 /** After the login created an API key (the key itself is never in the email). */
 export async function notifyApiKeyCreated(env: Env, userId: string, keyPrefix: string, scopes: string[], req?: Request): Promise<void> {
   await securityAlert(

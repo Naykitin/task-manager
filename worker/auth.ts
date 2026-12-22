@@ -218,6 +218,8 @@ export interface Identity {
   sessionId?: string;
   /** That session's "Keep me signed in" choice (sessions.persistent); absent without a session. */
   sessionPersistent?: boolean;
+  /** Set when a native app is calling: its device's grant (oauth_tokens.grant_id; nativeAuth.ts). */
+  nativeGrantId?: string;
   accountId: string;
   role: Role;
   clientScope: "all" | "selected" | null;

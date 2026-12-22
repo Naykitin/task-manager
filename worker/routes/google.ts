@@ -3,6 +3,7 @@
 // all set (lib/flags.ts googleEnabled); off, every route here answers 404.
 //
 //   GET    /api/auth/google/start[?return=account]  302 to Google: sign in or sign up
+//          ?return=oauth&req=<token>              the same, back to the OAuth consent page
 //   GET    /api/auth/google/callback               Google sends the browser back here
 //   GET    /api/account/sign-in-methods             the signed-in login's password/Google status
 //   POST   /api/account/sign-in-methods/google/link { password? }: re-authenticate, then
@@ -65,6 +66,7 @@ import { allow, allowEmailAttempt, clientIp, tooManyRequests } from "../ratelimi
 import { derivedKey, inBackground, notifyGoogleLinked, recordSignIn } from "../lib/notifications.ts";
 import { sendWelcomeIfDue } from "../lib/onboarding.ts";
 import { HttpError, isUniqueViolation, json, newId, readJson } from "../util.ts";
+import { MAX_CONSENT_TOKEN, verifyRequest } from "../oauth.ts";
 import { closeLoginSockets, cutAccessStatements, NO_PASSWORD_YET } from "./account.ts";
 import { defaultBoardStatements, EMAIL_RE } from "./auth.ts";
 
@@ -104,6 +106,8 @@ interface StateData {
   u?: string;
   /** After a sign-in, open Settings > Account (re-authentication for deleting the account). */
   r?: "account";
+  /** After a sign-in, back to the consent page: its signed request token (oauth.ts signRequest). */
+  q?: string;
   /** "Keep me signed in" was ticked (sign-in only): a 30-day session cookie. Absent = no. */
   k?: true;
   /** expires (ms) */
@@ -133,7 +137,7 @@ async function signState(env: Env, data: StateData): Promise<string> {
 
 /** The cookie's data when its signature holds and it has not expired, else null. */
 async function readState(env: Env, raw: string | null): Promise<StateData | null> {
-  if (!raw || raw.length > 2000) return null;
+  if (!raw || raw.length > 3800) return null;
   const [body, mac, extra] = raw.split(".");
   if (!body || !mac || extra !== undefined) return null;
   try {
@@ -143,6 +147,7 @@ async function readState(env: Env, raw: string | null): Promise<StateData | null
     if (typeof data.s !== "string" || typeof data.n !== "string" || typeof data.v !== "string") return null;
     if (data.m !== "in" && data.m !== "link") return null;
     if (data.k !== undefined && data.k !== true) return null;
+    if (data.q !== undefined && typeof data.q !== "string") return null;
     if (typeof data.x !== "number" || data.x < Date.now()) return null;
     return data;
   } catch {
@@ -181,7 +186,14 @@ function redirect(location: string, cookies: string[] = []): Response {
 }
 
 /** Where the browser goes back to in the app, with a result or an error code. */
-function back(origin: string, state: Pick<StateData, "m" | "r"> | null, result: { error?: GoogleError; linked?: boolean }): string {
+function back(origin: string, state: Pick<StateData, "m" | "r" | "q"> | null, result: { error?: GoogleError; linked?: boolean }): string {
+  if (state?.m === "in" && state.q) {
+    // Consent is asked there as always; the token is checked again (signature, 15 minutes).
+    const consent = new URL("/oauth/authorize", origin);
+    consent.searchParams.set("req", state.q);
+    if (result.error) consent.searchParams.set("google_error", result.error);
+    return consent.toString();
+  }
   const toAccount = state?.m === "link" || state?.r === "account";
   const target = new URL(toAccount ? "/settings/account" : "/", origin);
   if (result.error) target.searchParams.set("google_error", result.error);
@@ -196,7 +208,7 @@ async function sha256(s: string): Promise<Uint8Array> {
 const notFound = () => json({ error: "Not found" }, { status: 404 });
 
 /** The Google authorization URL for a new flow, and the state cookie that goes with it. */
-async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "u" | "r" | "k">): Promise<{ url: string; cookie: string }> {
+async function beginFlow(env: Env, origin: string, opts: Pick<StateData, "m" | "u" | "r" | "k" | "q">): Promise<{ url: string; cookie: string }> {
   const data: StateData = { s: randomToken(), n: randomToken(), v: randomToken(), x: Date.now() + STATE_TTL_MS, ...opts };
   const auth = new URL(GOOGLE_AUTH_URL);
   auth.searchParams.set("client_id", env.GOOGLE_CLIENT_ID!.trim());
@@ -225,11 +237,20 @@ export async function googleStart(_req: Request, env: Env, url: URL): Promise<Re
   }
   // Only a fixed place to come back to: never a URL from the query (no open redirect).
   const r = url.searchParams.get("return") === "account" ? "account" : undefined;
+  // The consent page's own signed request, nothing else: it names where to come back to.
+  let q: string | undefined;
+  if (url.searchParams.get("return") === "oauth") {
+    const token = url.searchParams.get("req") ?? "";
+    if (token.length > MAX_CONSENT_TOKEN || !(await verifyRequest(env, token))) {
+      return redirect(back(appOrigin(env, url), null, { error: "expired" }));
+    }
+    q = token;
+  }
   // Exactly "1"; anything else (or nothing) is a browser-session cookie. The Settings
   // re-authentication (return=account) has no box: it signs out first and is followed by
   // deleting the account, so a session cookie is right there.
   const k = url.searchParams.get("remember") === "1" ? (true as const) : undefined;
-  const flow = await beginFlow(env, appOrigin(env, url), { m: "in", r, k });
+  const flow = await beginFlow(env, appOrigin(env, url), { m: "in", r, k, q });
   return redirect(flow.url, [flow.cookie]);
 }
 

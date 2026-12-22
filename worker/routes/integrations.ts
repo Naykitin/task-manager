@@ -1,10 +1,12 @@
 import type { Env } from "../env.ts";
 import { HttpError, json } from "../util.ts";
+import { closeLoginSockets } from "./account.ts";
 
 // Management endpoints for the Settings > Integrations UI (session cookie auth):
 // connected OAuth apps and the MCP activity log.
 
-/** GET /api/oauth/grants - one row per connected app with live tokens. */
+/** GET /api/oauth/grants - one row per connected AI app with live tokens (our own
+ * native apps are devices: GET /api/account/sessions). */
 export async function listGrants(userId: string, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     `WITH active_tokens AS (
@@ -15,7 +17,7 @@ export async function listGrants(userId: string, env: Env): Promise<Response> {
               MAX(COALESCE(t.granted_at, t.created_at)) OVER (PARTITION BY t.client_id) AS signed_in_at,
               MAX(t.last_used_at) OVER (PARTITION BY t.client_id) AS max_last_used
          FROM oauth_tokens t
-        WHERE t.user_id = ?2 AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1
+        WHERE t.user_id = ?2 AND t.grant_id IS NULL AND t.revoked_at IS NULL AND t.refresh_expires_at > ?1
      )
      SELECT c.client_id, c.client_name, a.scopes, a.connected_at, a.signed_in_at, a.max_last_used AS last_used_at
        FROM active_tokens a
@@ -42,6 +44,8 @@ export async function revokeGrant(
     env.DB.prepare("DELETE FROM oauth_codes WHERE client_id = ? AND user_id = ?").bind(clientId, userId),
   ]);
   if (!res.meta.changes && !codes.meta.changes) throw new HttpError(404, "Connected app not found");
+  // A native app holds a live socket opened with the token just revoked.
+  await closeLoginSockets(env, userId);
   return json({ ok: true });
 }
 

@@ -209,7 +209,7 @@ export async function runOnboardingEmails(env: Env, now = Date.now()): Promise<{
                        WHERE b.user_id = u.id AND t.title <> ?3) AS tasked,
               EXISTS (SELECT 1 FROM time_entries e WHERE e.user_id = u.id) AS tracked,
               (EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = u.id)
-               OR EXISTS (SELECT 1 FROM oauth_tokens o WHERE o.user_id = u.id)) AS ai
+               OR EXISTS (SELECT 1 FROM oauth_tokens o WHERE o.user_id = u.id AND o.scopes <> 'app')) AS ai
          FROM users u LEFT JOIN email_prefs p ON p.user_id = u.id
         WHERE u.account_id IS NULL
           AND u.email_verified_at IS NOT NULL
