@@ -75,3 +75,14 @@ describe("hostile descriptions stay cheap and never throw", () => {
     }
   });
 });
+
+describe("line separators inside a line", () => {
+  it.each(["# a b", "- a b", "1. a b", "> # a b", "--- ", "# ", "text\n## a b\n## ok"])(
+    "%j ends and keeps its words",
+    (src) => {
+      const flat = JSON.stringify(parseMarkdown(src));
+      for (const w of src.match(/[a-z]+/g) ?? []) expect(flat).toContain(w);
+      stripMarkdown(src);
+    },
+  );
+});

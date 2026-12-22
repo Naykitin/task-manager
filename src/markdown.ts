@@ -90,7 +90,10 @@ export function parseMarkdown(src: string, depth = 0): Block[] {
       continue;
     }
     // Paragraph: consecutive plain lines, each kept as its own line.
-    const para: Inline[][] = [];
+    // The first line is always taken: a line that looks like a heading here but was not one
+    // above (U+2028 inside: `.` does not match it) would otherwise repeat for ever.
+    const para: Inline[][] = [parseInline(line)];
+    i++;
     while (
       i < lines.length &&
       lines[i].trim() &&
