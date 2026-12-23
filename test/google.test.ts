@@ -749,6 +749,7 @@ describe("from the OAuth consent page", () => {
   it.each([
     ["Windows", "naykit-windows", "http://127.0.0.1:50123/callback"],
     ["Android", "naykit-android", "com.naykit.app:/oauth/callback"],
+    ["iOS", "naykit-ios", "com.naykit.app:/oauth/callback"],
   ])("signs in with Google, comes back and still asks for consent (%s)", async (name, client_id, redirect_uri) => {
     // A login with no password, its Terms accepted.
     const first = await callback(await start());
