@@ -7,7 +7,7 @@ import { parseBudget, resetBudgetAlerts, withBudget } from "../lib/budget.ts";
 import { redactMoney, requireCan, visibleBoards, visibleClients } from "../permissions.ts";
 import { FREE_CLIENT_LIMIT, hasFeature, requireClientSlot, requirePlan } from "../plan.ts";
 import { cleanLine, HttpError, json, newId, readJson, requireString } from "../util.ts";
-import { baseOf, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
+import { baseOf, budgetUntouched, casUpdate, conflictBody, normBudget, type FieldWrite } from "../lib/editConflict.ts";
 
 interface ClientRow {
   id: string;
@@ -200,13 +200,15 @@ export async function updateClient(
   }
   if (body.budget !== undefined) {
     requireCan(who, "budget:manage");
-    if (body.budget !== null) requirePlan(who, "budgets");
     const values = parseBudget(body.budget);
+    const budgetBase = baseFor("budget", parseBudget);
+    // The form sends every field: one set on Pro earlier must not block saving the rest on Free.
+    if (body.budget !== null && !budgetUntouched(values, budgetBase)) requirePlan(who, "budgets");
     writes.push({
       field: "budget",
       cols: ["budget_kind", "budget_amount", "budget_period"],
       values,
-      base: baseFor("budget", parseBudget),
+      base: budgetBase,
       alsoSet: resetBudgetAlerts(values),
     });
   }

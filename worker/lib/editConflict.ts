@@ -127,6 +127,11 @@ export function normBudget(values: readonly unknown[]): readonly unknown[] {
   return [kind ?? null, kind === "hours" && typeof amount === "number" ? Math.round(amount / 36) : (amount ?? null), period ?? null];
 }
 
+/** A form sent its budget along unchanged: casUpdate will not write it, whatever is stored now. */
+export function budgetUntouched(values: readonly unknown[], base: readonly unknown[] | undefined): boolean {
+  return base !== undefined && same(normBudget(values), normBudget(base));
+}
+
 /** The `base` object of a request body, or null. */
 export function baseOf(body: { base?: unknown }): Record<string, unknown> | null {
   return body.base && typeof body.base === "object" && !Array.isArray(body.base)

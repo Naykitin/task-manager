@@ -2,7 +2,6 @@
 // links straight to some of them. Kept out of Settings.tsx so the menu does not pull
 // the lazily loaded Settings chunk into the first page.
 import type { User } from "../shared/types.ts";
-import type { Features } from "./features.ts";
 
 export type Section =
   | "account"
@@ -27,8 +26,14 @@ export const SECTIONS: { id: Section; label: string }[] = [
   { id: "integrations", label: "Integrations" },
 ];
 
+/** "/settings/members" -> "members"; null for any other address or an unknown section. */
+export function sectionOfPath(path: string): Section | null {
+  const m = /^\/settings\/([a-z]+)\/*$/.exec(path);
+  return SECTIONS.find((s) => s.id === m?.[1])?.id ?? null;
+}
+
 /** The sections this login sees, in order. */
-export function visibleSections(user: Pick<User, "role"> | null, features: Pick<Features, "membersTab">) {
+export function visibleSections(user: Pick<User, "role"> | null, features: { membersTab: boolean }) {
   return SECTIONS.filter((s) => {
     // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
     if (s.id === "members") return features.membersTab;
