@@ -8,7 +8,7 @@ import { googleConnectUrl, googleStartUrl, takeGoogleResult } from "../googleRes
 import { consentUrl, parseAuthStart } from "../connect.ts";
 
 // Read once per page load and dropped from the address bar.
-const authStart = parseAuthStart(location.hash);
+let authStart = parseAuthStart(location.hash);
 if (authStart.mode !== "login") history.replaceState(null, "", location.pathname + location.search);
 
 /**
@@ -47,7 +47,12 @@ export function GoogleButton({
 
 export function AuthPage() {
   const { login, register } = useAuth();
-  const [mode, setMode] = useState<"login" | "register" | "forgot">(authStart.mode);
+  // It is for this visit of the form: not for a sign-in after a later sign-out.
+  const [start] = useState(authStart);
+  useEffect(() => {
+    authStart = { mode: "login", request: null };
+  }, []);
+  const [mode, setMode] = useState<"login" | "register" | "forgot">(start.mode);
   // "Forgot password?" exists only while the server has email flows on.
   const [emailFlows, setEmailFlows] = useState(false);
   const [google, setGoogle] = useState(false);
@@ -108,7 +113,7 @@ export function AuthPage() {
         await register(email, password, termsVersion && accepted ? termsVersion : null, token, tips, remember);
       }
       // Signing in for an app: back to its request, which still asks for the approval.
-      if (mode !== "forgot" && authStart.request) location.assign(consentUrl(authStart.request));
+      if (mode !== "forgot" && start.request) location.assign(consentUrl(start.request));
     } catch (err) {
       setResetKey((k) => k + 1);
       setError(
@@ -138,7 +143,7 @@ export function AuthPage() {
 
         {google && mode !== "forgot" && (
           <>
-            <GoogleButton href={authStart.request ? googleConnectUrl(authStart.request) : googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
+            <GoogleButton href={start.request ? googleConnectUrl(start.request) : googleStartUrl(remember)} label={mode === "register" ? "Sign up with Google" : "Continue with Google"} />
             <div className="auth-or">or with email</div>
           </>
         )}

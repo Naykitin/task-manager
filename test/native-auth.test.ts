@@ -258,6 +258,16 @@ describe("Naykit for Android", () => {
     });
   });
 
+  it("a password typed for one login never signs in the one the browser has meanwhile", async () => {
+    const mine = await register("android-tab-a@example.test");
+    const other = await register("android-tab-b@example.test");
+    const req = requestOf((await authorize(RELEASE)).text);
+    const r = await submit({ req, decision: "approve", email: other.email, password: PASSWORD }, mine.cookie);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain("signed in to another account now");
+    expect((await submit({ req, decision: "approve", email: mine.email, password: PASSWORD }, mine.cookie)).status).toBe(303);
+  });
+
   it("somebody without an account can make one and come back to the same request", async () => {
     const page = (await authorize(RELEASE)).text;
     const token = decodeURIComponent(/href="\/#connect=([^"]+)"/.exec(page)![1]);
@@ -275,7 +285,7 @@ describe("Naykit for Android", () => {
     expect(parseAuthStart("#forgot")).toEqual({ mode: "forgot", request: null });
   });
 
-  it("the Terms are asked for by the app itself, which gets nothing before", async () => {
+  it("the Terms are asked for by the app itself, which gets no board before", async () => {
     const me = await register("android-terms@example.test");
     await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
     const { tokens } = await connect(me, { clientId: ANDROID, redirect: RELEASE });

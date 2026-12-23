@@ -446,11 +446,13 @@ function consentPage(opts: {
   turnstileKey: string | null;
   /** Offer "Continue with Google" next to the password form. */
   google: boolean;
+  /** Offer to make an account and come back to this request. */
+  signUp: boolean;
   /** The server can send a password reset. */
   emailFlows: boolean;
   error?: string;
 }): Response {
-  const { client, redirectUri, requestToken, requested, user, other, email, turnstileKey, google, emailFlows, error } = opts;
+  const { client, redirectUri, requestToken, requested, user, other, email, turnstileKey, google, signUp, emailFlows, error } = opts;
   // The widget only goes with the password form (a signed-in user skips it).
   const turnstile = !user && turnstileKey;
   let host = redirectUri;
@@ -485,7 +487,7 @@ function consentPage(opts: {
   const links =
     user || other
       ? ""
-      : `<div class="links"><a href="/#connect=${reqParam}">Create an account</a>${emailFlows ? '<a href="/#forgot">Forgot password?</a>' : ""}</div>`;
+      : `<div class="links">${signUp ? `<a href="/#connect=${reqParam}">Create an account</a>` : ""}${emailFlows ? '<a href="/#forgot">Forgot password?</a>' : ""}</div>`;
   // A phone app's redirect is its own scheme (Android), not a page: the browser tab closes.
   const scheme = new URL(redirectUri).protocol;
   const appScheme = client.first_party && scheme !== "http:" && scheme !== "https:" ? scheme : null;
@@ -537,8 +539,13 @@ export const MAX_CONSENT_TOKEN = 2400;
 
 /** Google comes back to the app's own host: offered only there, so issuer and cookie stay the same. */
 function offerGoogle(req: Request, env: Env): boolean {
+  return googleEnabled(env) && onAppHost(req, env);
+}
+
+/** Pages live on the app's host only: a request begun on another one would come back with another issuer. */
+function onAppHost(req: Request, env: Env): boolean {
   const { app } = hosts(env);
-  return googleEnabled(env) && (!app || new URL(req.url).hostname.toLowerCase() === app);
+  return !app || new URL(req.url).hostname.toLowerCase() === app;
 }
 
 /**
@@ -572,7 +579,7 @@ async function resumeAuthorize(req: Request, env: Env, token: string, googleErro
     requested,
     user,
     other,
-    emailFlows: emailFlowsEnabled(env),
+    signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env),
     turnstileKey: turnstileSiteKey(env),
     google: offerGoogle(req, env),
     error: googleError ? (Object.hasOwn(GOOGLE_ERRORS, googleError) ? GOOGLE_ERRORS[googleError] : GOOGLE_ERRORS.failed) : undefined,
@@ -627,7 +634,7 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     uid: user?.id,
     sw: other || undefined,
   });
-  return consentPage({ client, redirectUri, requestToken, requested, user, other, turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env), emailFlows: emailFlowsEnabled(env) });
+  return consentPage({ client, redirectUri, requestToken, requested, user, other, turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env), signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env) });
 }
 
 async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -668,7 +675,7 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
       email: String(form.get("email") ?? "").slice(0, 254),
       turnstileKey: turnstileSiteKey(env),
       google: offerGoogle(req, env),
-      emailFlows: emailFlowsEnabled(env),
+      signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env),
       error,
     });
 
@@ -684,6 +691,11 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
   if (existing) {
     if (authz.uid && authz.uid !== existing.id) {
       return rerender("Account mismatch with initial request. Please re-authorize.");
+    }
+    // Signed in from another tab since this form was shown: what was typed is not dropped in silence.
+    const typed = String(form.get("email") ?? "").trim().toLowerCase();
+    if (!authz.uid && typed && typed !== existing.email.toLowerCase()) {
+      return rerender("This browser is signed in to another account now. Continue with it, or use another account.");
     }
     userId = existing.id;
     sessionId = existing.sessionId ?? null;
@@ -763,7 +775,7 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
     return rerender(sessionId ? "Your session has ended. Sign in again." : "Invalid email or password.");
   }
   let cookie: Record<string, string> = {};
-  // "Use another account" is for this app only: the browser stays signed in as it was.
+  // "Use another account" with a password is for this app only: the browser stays signed in as it was.
   if (verifiedHash && !authz.sw) {
     try {
       cookie = {
