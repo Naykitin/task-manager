@@ -18,7 +18,7 @@ import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
-import type { Section } from "./settingsSections.ts";
+import { sectionOfPath, type Section } from "./settingsSections.ts";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
@@ -79,13 +79,15 @@ const pageLoading = (
 );
 
 /**
- * /settings/notifications (the footer link of our emails) opens Settings there; the
- * address bar goes back to "/". Read once per page load.
+ * /settings/<section> opens Settings there: the footer link of our emails (notifications),
+ * where "Connect Google" comes back (account; its query is read by googleResult.ts first,
+ * imported above), and what the phone app opens in the browser. The address bar goes back
+ * to "/". Read once per page load.
  */
-const openAtNotifications = (() => {
-  if (location.pathname.replace(/\/+$/, "") !== "/settings/notifications") return false;
-  history.replaceState(null, "", "/");
-  return true;
+const openAtSection = (() => {
+  const section = sectionOfPath(location.pathname);
+  if (section) history.replaceState(null, "", "/");
+  return section;
 })();
 
 /**
@@ -98,21 +100,11 @@ const openAtReport = (() => {
   return true;
 })();
 
-/**
- * /settings/account: where "Connect Google" comes back (worker/routes/google.ts); the
- * result in its query is read by googleResult.ts first (imported above).
- */
-const openAtAccount = (() => {
-  if (location.pathname.replace(/\/+$/, "") !== "/settings/account") return false;
-  history.replaceState(null, "", "/");
-  return true;
-})();
-
 export function App() {
   const { user, loading, unreachable, retry, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>(openAtNotifications || openAtAccount ? "settings" : openAtReport ? "timesheet" : "board");
+  const [view, setView] = useState<View>(openAtSection ? "settings" : openAtReport ? "timesheet" : "board");
   // Which Settings section is open; the account menu opens Settings at one of them.
-  const [settingsSection, setSettingsSection] = useState<Section>(openAtNotifications ? "notifications" : "account");
+  const [settingsSection, setSettingsSection] = useState<Section>(openAtSection ?? "account");
   const openSettings = (section: Section) => {
     setSettingsSection(section);
     setView("settings");

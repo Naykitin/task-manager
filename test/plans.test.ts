@@ -123,6 +123,29 @@ describe("Free account", () => {
     expect(links?.n).toBe(0);
   });
 
+  it("saves a client whose budget from Pro days comes along unchanged, but not a new one", async () => {
+    const grant = await grantPlan(free.id, "pro");
+    const { client } = await ok("/api/clients", { method: "POST", as: free, body: { name: "Old Pro client" } });
+    const budget = { kind: "hours", hours: 1.39, period: "month" };
+    const path = `/api/clients/${client.id}`;
+    await ok(path, { method: "PATCH", as: free, body: { budget } });
+    await env.DB.prepare("UPDATE plan_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?").bind(grant).run();
+    expect((await ok("/api/auth/me", { as: free })).user.plan).toBe("free");
+
+    const saved = await ok(path, { method: "PATCH", as: free, body: { name: "Renamed client", budget, base: { name: "Old Pro client", budget } } });
+    expect(saved.client).toMatchObject({ name: "Renamed client", budget });
+    const more = { ...budget, hours: 99 };
+    for (const body of [{ budget: more }, { budget: more, base: { budget } }, { budget: more, base: { budget: null }, force: true }]) {
+      const r = await api(path, { method: "PATCH", as: free, body });
+      expect(r.status, r.text).toBe(403);
+      expect(r.body.code).toBe("plan_required");
+    }
+    // Claiming the new value as the old one writes nothing.
+    await ok(path, { method: "PATCH", as: free, body: { name: "Renamed client", budget: more, base: { name: "x", budget: more }, force: true } });
+    expect((await ok("/api/clients", { as: free })).clients.find((c: { id: string }) => c.id === client.id).budget).toEqual(budget);
+    await ok(path, { method: "DELETE", as: free });
+  });
+
   it("may still clear a budget (null)", async () => {
     await ok(`/api/boards/${firstBoard}`, { method: "PATCH", as: free, body: { budget: null } });
   });
