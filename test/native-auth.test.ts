@@ -3,8 +3,11 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { addMember, api, BASE, createApiKey, ok, PASSWORD, register, seedAccount, snapshot, waitForEmail, type Session } from "./helpers.ts";
+import { consentUrl, parseAuthStart } from "../src/connect.ts";
 
 const CLIENT = "naykit-windows";
+const sha = async (s: string) =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const REDIRECT = "http://127.0.0.1:49731/callback";
 let ip = 0;
 const nextIp = () => `10.92.${(++ip >> 8) & 255}.${ip & 255}`;
@@ -189,6 +192,99 @@ describe("Naykit for Android", () => {
     const done = await submit({ req, decision: "approve", email: me.email, password: PASSWORD });
     expect(done.status).toBe(303);
     expect(done.headers.get("location")).toMatch(/^com\.naykit\.app:\/oauth\/callback\?code=tmc_[^&]+&state=app-state_1&iss=/);
+  });
+
+  describe("use another account", () => {
+    const count = async (id: string) =>
+      (await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions WHERE user_id = ? AND revoked_at IS NULL").bind(id).first<{ n: number }>())!.n;
+
+    it("signs the app in as the other login and leaves the browser as it was", async () => {
+      const mine = await register("android-other-a@example.test");
+      const other = await register("android-other-b@example.test");
+      const first = (await authorize(RELEASE, mine)).text;
+      expect(first).toContain(mine.email);
+      expect(first).not.toContain('name="password"');
+      expect(first).not.toContain("Create an account");
+      const link = /href="([^"]+)">Use another account/.exec(first)![1].replace(/&amp;/g, "&");
+      const page = await api(link, { as: mine });
+      expect(page.text).toContain('name="password"');
+      expect(page.text).not.toContain(mine.email);
+      expect(page.text).not.toContain("Create an account"); // would open this browser's board
+
+      const req = requestOf(page.text);
+      const before = [await count(mine.id), await count(other.id)];
+      // The browser's own session never stands in for the password.
+      const none = await submit({ req, decision: "approve" }, mine.cookie);
+      expect(none.status).toBe(200);
+      const wrong = await submit({ req, decision: "approve", email: other.email, password: "not the password" }, mine.cookie);
+      const again = await wrong.text();
+      expect(again).toContain("Invalid email or password.");
+      expect(again).toContain('name="password"');
+      expect(again).toContain(`value="${other.email}"`);
+
+      const done = await submit({ req: requestOf(again), decision: "approve", email: other.email, password: PASSWORD }, mine.cookie);
+      expect(done.status).toBe(303);
+      expect(done.headers.get("set-cookie")).toBeNull();
+      expect([await count(mine.id), await count(other.id)]).toEqual(before);
+      const code = new URL(done.headers.get("location")!).searchParams.get("code")!;
+      const row = await env.DB.prepare("SELECT user_id FROM oauth_codes WHERE code_hash = ?").bind(await sha(code)).first<{ user_id: string }>();
+      expect(row!.user_id).toBe(other.id);
+    });
+
+    it("prompt=login asks who it is although the browser is signed in", async () => {
+      const mine = await register("android-other-d@example.test");
+      const q = new URLSearchParams({
+        client_id: ANDROID,
+        redirect_uri: RELEASE,
+        response_type: "code",
+        code_challenge: "A".repeat(43),
+        code_challenge_method: "S256",
+        prompt: "login",
+      });
+      const page = await api(`/oauth/authorize?${q}`, { as: mine });
+      expect(page.text).toContain('name="password"');
+      expect(page.text).not.toContain(mine.email);
+      expect((await submit({ req: requestOf(page.text), decision: "approve" }, mine.cookie)).status).toBe(200);
+    });
+
+    it("opened again without it, the request is the signed-in login's", async () => {
+      const mine = await register("android-other-c@example.test");
+      const link = /href="([^"]+)">Use another account/.exec((await authorize(RELEASE, mine)).text)![1].replace(/&amp;/g, "&");
+      const req = requestOf((await api(link, { as: mine })).text);
+      expect((await api(`/oauth/authorize?req=${encodeURIComponent(req)}`, { as: mine })).text).toContain(mine.email);
+      const cancelled = await api(`/oauth/authorize?req=${encodeURIComponent(req)}&google_error=cancelled`, { as: mine });
+      expect(cancelled.text).toContain('name="password"');
+      expect(cancelled.text).toContain("Google sign-in was cancelled.");
+    });
+  });
+
+  it("somebody without an account can make one and come back to the same request", async () => {
+    const page = (await authorize(RELEASE)).text;
+    const token = decodeURIComponent(/href="\/#connect=([^"]+)"/.exec(page)![1]);
+    expect(parseAuthStart(`#connect=${token}`)).toEqual({ mode: "register", request: token });
+    const me = await register("android-new@example.test");
+    const back = await api(consentUrl(token), { as: me });
+    expect(back.text).toContain(me.email);
+    expect((await submit({ req: requestOf(back.text), decision: "approve" }, me.cookie)).status).toBe(303);
+  });
+
+  it("the web app takes nothing but a signed request from the address", () => {
+    for (const bad of ["", "#connect=", "#connect=https://evil.example/", "#connect=a.b", "#connect=a.b.c&x=1", "#connect=//evil.example", "#other"]) {
+      expect(parseAuthStart(bad), bad).toEqual({ mode: "login", request: null });
+    }
+    expect(parseAuthStart("#forgot")).toEqual({ mode: "forgot", request: null });
+  });
+
+  it("the Terms are asked for by the app itself, which gets nothing before", async () => {
+    const me = await register("android-terms@example.test");
+    await env.DB.prepare("DELETE FROM terms_acceptances WHERE user_id = ?").bind(me.id).run();
+    const { tokens } = await connect(me, { clientId: ANDROID, redirect: RELEASE });
+    const refused = await call(tokens!.access_token, "/api/boards");
+    expect([refused.status, refused.body.code]).toEqual([403, "terms_pending"]);
+    // An assistant is still refused at the door.
+    const redirect = "https://agent.example/cb";
+    const reg = await api("/oauth/register", { method: "POST", body: { client_name: "Agent", redirect_uris: [redirect] } });
+    expect((await connect(me, { clientId: reg.body.client_id, redirect, formScope: "read" })).tokens).toBeNull();
   });
 
   it("Deny goes back to the app with the error and the state", async () => {
