@@ -517,7 +517,7 @@ function consentPage(opts: {
   ];
   return html(
     200,
-    "Authorize access",
+    client.first_party ? "Sign in" : "Authorize access",
     // The name comes from the app's own (open) registration: say so, and make the
     // destination host the thing to check, so a fake "Claude" is easy to spot.
     `${intro}
