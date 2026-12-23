@@ -56,9 +56,19 @@ export class UserHub extends DurableObject<Env> {
   /**
    * Closes every socket of one login: its access just changed (removed, demoted,
    * narrowed, password changed). The app reconnects and the Worker checks it again.
+   * [announce]: also say "changed" first, because the close itself may reach the app some
+   * seconds later (seen locally: 11). Only when somebody else changed the access: a tab that
+   * changes its own password would ask before its new cookie arrives, and look signed out.
    */
-  async closeActor(actorId: string): Promise<void> {
+  async closeActor(actorId: string, announce = false): Promise<void> {
     for (const ws of this.ctx.getWebSockets(`actor:${actorId}`)) {
+      if (announce) {
+        try {
+          ws.send("changed");
+        } catch {
+          // closing already; the close below still counts
+        }
+      }
       try {
         ws.close(4001, "Access changed");
       } catch {

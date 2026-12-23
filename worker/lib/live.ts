@@ -22,9 +22,9 @@ export function accountHub(hub: NonNullable<Env["USER_HUB"]>, accountId: string)
 }
 
 /** Ends one login's live sockets in its account's room; never fails the caller. */
-export async function closeActorSockets(env: Env, accountId: string, actorId: string): Promise<void> {
+export async function closeActorSockets(env: Env, accountId: string, actorId: string, announce = false): Promise<void> {
   if (!env.USER_HUB) return;
   await accountHub(env.USER_HUB, accountId)
-    .closeActor(actorId)
+    .closeActor(actorId, announce)
     .catch((e: unknown) => console.error("live close failed:", e));
 }

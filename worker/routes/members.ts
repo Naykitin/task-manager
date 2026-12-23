@@ -243,7 +243,7 @@ export async function updateMember(
   // A narrower list must not leave a timer ticking on a board they can no longer see.
   await stopTimersOutsideScope(env, who.accountId, memberId);
   // Their live socket was opened with the old access: it reconnects and is checked again.
-  await closeActorSockets(env, who.accountId, memberId);
+  await closeActorSockets(env, who.accountId, memberId, true);
 
   if (role !== current.role) {
     await inBackground(ctx, () => notifyMemberRoleChanged(env, memberId, who.accountId, current.role, role, req));
@@ -340,5 +340,5 @@ export async function removeMemberLogin(env: Env, memberId: string, accountId: s
     env.DB.prepare("DELETE FROM users WHERE id = ? AND account_id = ?").bind(memberId, accountId),
   ]);
   // The login is gone: its open live sockets must not keep hearing the account's changes.
-  await closeActorSockets(env, accountId, memberId);
+  await closeActorSockets(env, accountId, memberId, true);
 }

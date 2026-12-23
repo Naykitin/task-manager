@@ -1,7 +1,7 @@
 // team_size in /api/auth/me: what shows team features in the UI (src/features.ts).
 import { describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
-import { addMember, api, callTool, createApiKey, ok, register } from "./helpers.ts";
+import { addMember, api, callTool, createApiKey, ok, PASSWORD, register } from "./helpers.ts";
 
 describe("team size", () => {
   it("counts the logins of the account, the owner included", async () => {
@@ -120,6 +120,46 @@ describe("profile: review follow-ups", () => {
 
 
 describe("live sockets after a change of access", () => {
+  /** What the socket of [as] gets while [change] runs, until it is closed. */
+  async function heard(cookie: string, change: () => Promise<unknown>): Promise<(string | number)[]> {
+    const { exports } = await import("cloudflare:workers");
+    const { BASE } = await import("./helpers.ts");
+    const res = await exports.default.fetch(
+      new Request(`${BASE}/api/live?cid=heard`, { headers: { Upgrade: "websocket", Origin: BASE, cookie } }),
+    );
+    const ws = res.webSocket!;
+    ws.accept();
+    const got: (string | number)[] = [];
+    ws.addEventListener("message", (e) => got.push(String(e.data)));
+    const closed = new Promise<void>((resolve) =>
+      ws.addEventListener("close", (e) => {
+        got.push(e.code);
+        resolve();
+      }),
+    );
+    await change();
+    await Promise.race([closed, new Promise((r) => setTimeout(r, 3000))]);
+    return got;
+  }
+
+  it("a narrowed member's app is told at once, before the close", async () => {
+    const owner = await register("live-narrow-owner@example.test");
+    const member = await addMember(owner, "live-narrow-member@example.test", "member");
+    const got = await heard(member.cookie, () =>
+      ok(`/api/account/members/${member.id}`, { method: "PATCH", as: owner, body: { viewer_scope: "selected", client_ids: [] } }),
+    );
+    expect(got[0]).toBe("changed");
+    expect(got.at(-1)).toBe(4001);
+  });
+
+  it("changing one's own password sends nothing: the tab has no new cookie yet", async () => {
+    const me = await register("live-password@example.test");
+    const got = await heard(me.cookie, () =>
+      ok("/api/account/password", { method: "POST", as: me, body: { current_password: PASSWORD, new_password: "another-pass-123" } }),
+    );
+    expect(got).toEqual([4001]);
+  });
+
   it("a removed member's open socket is closed", async () => {
     const { exports } = await import("cloudflare:workers");
     const { BASE, addMember, register } = await import("./helpers.ts");
