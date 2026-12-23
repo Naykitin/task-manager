@@ -32,7 +32,7 @@ import { inBackground, notifyNativeSignIn, notifyOAuthGrant, recordSignIn } from
 import { APP_SCOPE } from "./nativeAuth.ts";
 import { closeLoginSockets } from "./routes/account.ts";
 import { GOOGLE_ERRORS } from "../shared/googleErrors.ts";
-import { googleEnabled } from "./lib/flags.ts";
+import { emailFlowsEnabled, googleEnabled } from "./lib/flags.ts";
 import { hosts } from "./hosts.ts";
 
 // ---------------------------------------------------------------------------
@@ -295,27 +295,55 @@ const esc = (s: string) =>
  * hash (no inline styles otherwise); test/oauth-clients.test.ts recomputes the hash, so
  * an edit here without a new CONSENT_STYLE_HASH fails the tests.
  */
-export const CONSENT_STYLE = `:root{color-scheme:light dark}
-body{font:16px/1.5 system-ui,sans-serif;max-width:26rem;margin:8vh auto;padding:0 1.25rem}
-h1{font-size:1.3rem}.box{border:1px solid #8884;border-radius:10px;padding:1rem 1.1rem;margin:1rem 0}
-label{display:block;margin:.6rem 0 .2rem}input[type=email],input[type=password]{width:100%;padding:.55rem;box-sizing:border-box}
-.scope{display:flex;gap:.5rem;align-items:flex-start;margin:.5rem 0}.muted{opacity:.7;font-size:.9rem}
-.err{color:#c0392b}.row{display:flex;gap:.6rem;margin-top:1rem}button{padding:.6rem 1.1rem;font-size:1rem;cursor:pointer}
-button.primary{font-weight:600}code{word-break:break-all}.cf-turnstile{margin-top:.8rem}
+export const CONSENT_STYLE = `@font-face{font-family:Questrial;src:url("/fonts/questrial.woff2") format("woff2");font-display:swap}
+:root{color-scheme:light dark;--bg:#efede8;--panel:#fbfaf7;--raise:#e5e1da;--line:#d3cec5;--text:#1a1d24;--dim:#52565e;--solid:#1a1d24;--on:#fbfaf7;--link:#4059d8;--bad:#b3263a}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--panel:#1a1c20;--raise:#22252a;--line:#2d3036;--text:#ece9e3;--dim:#a3a6ab;--solid:#ece9e3;--on:#1a1d24;--link:#93a8ff;--bad:#ff8b95}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif;padding:1.5rem 1rem}
+main{width:100%;max-width:26rem;margin:auto;overflow-wrap:anywhere}
+.top{display:flex;justify-content:space-between;align-items:flex-end}
+.brand{display:flex;align-items:center;gap:.5rem;font:1.1rem Questrial,system-ui,sans-serif;padding-bottom:1rem}
+.wave{margin-right:1rem}
+.card{background:var(--panel);border-radius:24px;padding:1.5rem 1.25rem}
+h1{font:1.6rem/1.2 Questrial,system-ui,sans-serif;margin:0 0 .75rem;text-wrap:balance}
+p{margin:0 0 1rem}a{color:var(--link)}
+.note{background:var(--raise);border-radius:14px;padding:.85rem 1rem;margin:0 0 1.25rem;font-size:.9rem}
+.muted{color:var(--dim);font-size:.9rem}.note .muted{display:block;margin-top:.35rem}
+.who{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 1rem;margin:0 0 .5rem}
+.who a,.links a{display:inline-block;padding:.7rem 0}
+label{display:block;margin:0 0 .3rem;font-size:.9rem;color:var(--dim)}
+input[type=email],input[type=password]{width:100%;height:50px;margin:0 0 .9rem;padding:0 .9rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:12px}
+fieldset{border:0;margin:0 0 .5rem;padding:0}legend{padding:0;font-weight:600}
+.scope{display:flex;gap:.7rem;align-items:flex-start;margin:0;padding:.55rem 0;font-size:1rem;color:var(--text)}
+.scope input{width:20px;height:20px;margin:.15rem 0 0;flex:none;accent-color:var(--solid)}
+.err{color:var(--bad)}code{font-size:.95em}
+button,.google{display:flex;width:100%;min-height:52px;align-items:center;justify-content:center;gap:.6rem;border:0;border-radius:26px;padding:.5rem 1rem;margin-top:.6rem;font:600 1rem system-ui,sans-serif;cursor:pointer;text-decoration:none}
+button.primary{background:var(--solid);color:var(--on)}
+button.quiet{background:none;color:var(--dim)}
+.google{background:var(--raise);color:var(--text)}
+.or{text-align:center;margin:.75rem 0;color:var(--dim);font-size:.9rem}
+.links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 1rem;margin-top:.5rem}
+.cf-turnstile{min-height:65px;margin-top:.2rem}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 `;
-export const CONSENT_STYLE_HASH = "sha256-RJZUAPy58hGlPd/hNBcqEgzwvdYkzJX5ztVkXdWhypo=";
+export const CONSENT_STYLE_HASH = "sha256-7/+rZuR267qSw9inadPE7apOXMqaw0EulAo/0pF8ofg=";
+/** Only our own pictures, the one font and the stylesheet above. */
+const CONSENT_CSP = `default-src 'none'; base-uri 'none'; img-src 'self'; font-src 'self'; style-src '${CONSENT_STYLE_HASH}'`;
 
 function html(status: number, title: string, body: string, extra: Record<string, string> = {}): Response {
   const page = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>${CONSENT_STYLE}</style></head><body>${body}</body></html>`;
+<style>${CONSENT_STYLE}</style></head><body><main>
+<div class="top"><div class="brand"><img src="/icons/raccoon-head.svg" alt="" width="28" height="28">Naykit</div>
+<img class="wave" src="/icons/raccoon-wave.svg" alt="" width="84" height="84"></div>
+<div class="card">${body}</div></main></body></html>`;
   return new Response(page, {
     status,
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
       "x-frame-options": "DENY",
-      "content-security-policy": `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'; frame-ancestors 'none'`,
+      "content-security-policy": `${CONSENT_CSP}; frame-ancestors 'none'`,
       // NOT "no-referrer": with it a browser sends `Origin: null` on the consent form's POST
       // (Fetch spec), and authorizePost would refuse every real user as cross-origin.
       // "same-origin" still sends no Referer to other sites (the redirect target, Turnstile).
@@ -343,6 +371,8 @@ interface AuthzRequest {
   sc: string;
   st?: string;
   uid?: string;
+  /** "Use another account" or prompt=login: the browser's own session does not count for this request. */
+  sw?: true;
 }
 
 function jwtKey(env: Env): Uint8Array {
@@ -408,13 +438,21 @@ function consentPage(opts: {
   requestToken: string;
   requested: Scope[];
   user: { email: string } | null;
+  /** "Use another account" was pressed: somebody is signed in, but asks for the form. */
+  other?: boolean;
+  /** What was typed before the page came back with an error. */
+  email?: string;
   /** Turnstile site key: shows the bot check with the password form. */
   turnstileKey: string | null;
   /** Offer "Continue with Google" next to the password form. */
   google: boolean;
+  /** Offer to make an account and come back to this request. */
+  signUp: boolean;
+  /** The server can send a password reset. */
+  emailFlows: boolean;
   error?: string;
 }): Response {
-  const { client, redirectUri, requestToken, requested, user, turnstileKey, google, error } = opts;
+  const { client, redirectUri, requestToken, requested, user, other, email, turnstileKey, google, signUp, emailFlows, error } = opts;
   // The widget only goes with the password form (a signed-in user skips it).
   const turnstile = !user && turnstileKey;
   let host = redirectUri;
@@ -429,18 +467,27 @@ function consentPage(opts: {
 <span><strong>${s}</strong><br><span class="muted">${esc(SCOPE_HELP[s])}${s === "delete" ? " (off by default)" : ""}</span></span></label>`,
     )
     .join("");
+  const reqParam = esc(encodeURIComponent(requestToken));
   const login = user
-    ? `<p class="muted">Signed in as <strong>${esc(user.email)}</strong></p>`
-    : `<label for="email">Email</label><input id="email" type="email" name="email" autocomplete="username" required>
+    ? `<div class="who"><span><span class="muted">Signed in as</span><br><strong>${esc(user.email)}</strong></span>
+<a href="/oauth/authorize?req=${reqParam}&amp;other=1">Use another account</a></div>`
+    : `${
+        google && requestToken.length <= MAX_CONSENT_TOKEN
+          ? `<a class="google" href="/api/auth/google/start?return=oauth&amp;req=${reqParam}"><img src="/icons/google-g.svg" alt="" width="18" height="18">Continue with Google</a>
+<div class="or">or with email</div>`
+          : ""
+      }<label for="email">Email</label><input id="email" type="email" name="email" autocomplete="username" value="${esc(email ?? "")}" required>
 <label for="password">Password</label><input id="password" type="password" name="password" autocomplete="current-password" required>${
         turnstile
-          ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login"></div>`
-          : ""
-      }${
-        google && requestToken.length <= MAX_CONSENT_TOKEN
-          ? `<p>or <a href="/api/auth/google/start?return=oauth&amp;req=${esc(encodeURIComponent(requestToken))}">Continue with Google</a></p>`
+          ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-action="login" data-size="flexible"></div>`
           : ""
       }`;
+  // The web app's own pages (src/connect.ts); signing up there leads back to this request.
+  // With somebody signed in they would show that person's board, so not then.
+  const links =
+    user || other
+      ? ""
+      : `<div class="links">${signUp ? `<a href="/#connect=${reqParam}">Create an account</a>` : ""}${emailFlows ? '<a href="/#forgot">Forgot password?</a>' : ""}</div>`;
   // A phone app's redirect is its own scheme (Android), not a page: the browser tab closes.
   const scheme = new URL(redirectUri).protocol;
   const appScheme = client.first_party && scheme !== "http:" && scheme !== "https:" ? scheme : null;
@@ -449,20 +496,19 @@ function consentPage(opts: {
   const intro = client.first_party
     ? `<h1>Sign in to ${esc(client.client_name)}</h1>
 <p>An app on this device asks to be signed in to your Naykit account, with everything your login can see and do.</p>
-<div class="box"><strong>Approve only if you just pressed "Sign in" or "Continue" in Naykit itself.</strong> We cannot check which app is asking.${
+<div class="note"><strong>Go on only if you just pressed "Sign in" or "Continue" in Naykit itself.</strong> We cannot check which app is asking.
+<span class="muted">${
         appScheme
-          ? `<br>
-<span class="muted">If Naykit does not open afterwards, close this page and never send its address to anyone.</span>`
-          : `<br>
-<span class="muted">Never send anyone the address of the page that opens next: it would let them into your account.</span>`
-      }</div>`
+          ? "If Naykit does not open afterwards, close this page and never send its address to anyone."
+          : "Never send anyone the address of the page that opens next: it would let them into your account."
+      }</span></div>`
     : `<h1>Connect an app to Naykit</h1>
 <p>An app that calls itself <strong>${esc(client.client_name)}</strong> wants to access your Naykit account.
 <span class="muted">(The name is chosen by the app and not verified.)</span></p>
-<div class="box"><strong>It will be sent to: <code>${esc(host)}</code></strong><br>
+<div class="note"><strong>It will be sent to: <code>${esc(host)}</code></strong>
 <span class="muted">Approve only if you started this connection and this is the address of the app you use.</span></div>`;
   const csp = [
-    `default-src 'none'; style-src '${CONSENT_STYLE_HASH}'`,
+    CONSENT_CSP,
     turnstile ? `script-src ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}; connect-src ${TURNSTILE_ORIGIN}` : null,
     // Browsers apply form-action to the redirect after the form too, so the app's scheme is
     // named. Other clients get no form-action: their redirect may hop on to any address.
@@ -475,13 +521,13 @@ function consentPage(opts: {
     // The name comes from the app's own (open) registration: say so, and make the
     // destination host the thing to check, so a fake "Claude" is easy to spot.
     `${intro}
-${error ? `<p class="err">${esc(error)}</p>` : ""}
+${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}
 <form method="post" action="/oauth/authorize">
 <input type="hidden" name="req" value="${esc(requestToken)}">
-<div class="box">${login}</div>
-${client.first_party ? "" : `<div class="box"><strong>Permissions</strong>${scopes}</div>`}
-<div class="row"><button class="primary" type="submit" name="decision" value="approve">Approve</button>
-<button type="submit" name="decision" value="deny" formnovalidate>Deny</button></div></form>${
+${login}
+${client.first_party ? "" : `<fieldset><legend>Permissions</legend>${scopes}</fieldset>`}
+<button class="primary" type="submit" name="decision" value="approve">${client.first_party ? (user ? "Continue" : "Sign in") : "Approve"}</button>
+<button class="quiet" type="submit" name="decision" value="deny" formnovalidate>${client.first_party ? "Cancel" : "Deny"}</button></form>${links}${
       turnstile ? `<script src="${TURNSTILE_ORIGIN}/turnstile/v0/api.js" async defer></script>` : ""
     }`,
     { "content-security-policy": csp.filter(Boolean).join("; ") },
@@ -493,17 +539,28 @@ export const MAX_CONSENT_TOKEN = 2400;
 
 /** Google comes back to the app's own host: offered only there, so issuer and cookie stay the same. */
 function offerGoogle(req: Request, env: Env): boolean {
-  const { app } = hosts(env);
-  return googleEnabled(env) && (!app || new URL(req.url).hostname.toLowerCase() === app);
+  return googleEnabled(env) && onAppHost(req, env);
 }
 
-/** GET /oauth/authorize?req=<token>: back from "Continue with Google" (routes/google.ts). */
-async function resumeAuthorize(req: Request, env: Env, token: string, googleError: string | null): Promise<Response> {
+/** Pages live on the app's host only: a request begun on another one would come back with another issuer. */
+function onAppHost(req: Request, env: Env): boolean {
+  const { app } = hosts(env);
+  return !app || new URL(req.url).hostname.toLowerCase() === app;
+}
+
+/**
+ * GET /oauth/authorize?req=<token>: back from "Continue with Google" (routes/google.ts) or
+ * from signing up (src/connect.ts); with &other=1, "Use another account".
+ */
+async function resumeAuthorize(req: Request, env: Env, token: string, googleError: string | null, switching: boolean): Promise<Response> {
   const authz = await verifyRequest(env, token);
   if (!authz) return errorPage("This authorization request expired. Please start again from your app.");
   const client = await loadClient(env, authz.cid);
   if (!client || !matchRedirectUri(client.redirect_uris, authz.ru)) return errorPage("Client is no longer valid.");
-  const user = await sessionUser(req, env);
+  // A sign-in with Google that went through is the account they chose; one that did not
+  // leaves them where they were.
+  const other = switching || (!!authz.sw && googleError !== null);
+  const user = other ? null : await sessionUser(req, env);
   let requested = requestedScopes(authz.sc);
   if (user?.readOnly) requested = requested.filter((sc) => sc === "read");
   return consentPage({
@@ -517,9 +574,12 @@ async function resumeAuthorize(req: Request, env: Env, token: string, googleErro
       sc: client.first_party ? APP_SCOPE : requested.join(" "),
       st: authz.st,
       uid: user?.id,
+      sw: other || undefined,
     }),
     requested,
     user,
+    other,
+    signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env),
     turnstileKey: turnstileSiteKey(env),
     google: offerGoogle(req, env),
     error: googleError ? (Object.hasOwn(GOOGLE_ERRORS, googleError) ? GOOGLE_ERRORS[googleError] : GOOGLE_ERRORS.failed) : undefined,
@@ -534,7 +594,7 @@ function requestedScopes(raw: string | null): Scope[] {
 async function authorizeGet(req: Request, env: Env): Promise<Response> {
   const p = new URL(req.url).searchParams;
   const resumed = p.get("req");
-  if (resumed !== null) return resumeAuthorize(req, env, resumed, p.get("google_error"));
+  if (resumed !== null) return resumeAuthorize(req, env, resumed, p.get("google_error"), p.get("other") === "1");
   const client = await loadClient(env, p.get("client_id"));
   if (!client) return errorPage("Unknown client_id. The client must register first.");
 
@@ -559,7 +619,10 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     return fail("invalid_request", "PKCE with code_challenge_method=S256 is required");
   }
 
-  const user = await sessionUser(req, env);
+  // prompt=login (OpenID Connect Core 3.1.2.1): our Android app sends it after a sign-out, so
+  // that a browser still signed in does not let the next person on the phone in with one tap.
+  const other = (p.get("prompt") ?? "").split(" ").includes("login");
+  const user = other ? null : await sessionUser(req, env);
   let requested = requestedScopes(p.get("scope"));
   if (user?.readOnly) requested = requested.filter((sc) => sc === "read");
   const requestToken = await signRequest(env, {
@@ -569,8 +632,9 @@ async function authorizeGet(req: Request, env: Env): Promise<Response> {
     sc: client.first_party ? APP_SCOPE : requested.join(" "),
     st: state,
     uid: user?.id,
+    sw: other || undefined,
   });
-  return consentPage({ client, redirectUri, requestToken, requested, user, turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env) });
+  return consentPage({ client, redirectUri, requestToken, requested, user, other, turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env), signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env) });
 }
 
 async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -601,7 +665,19 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
 
   let requested = requestedScopes(authz.sc);
   const rerender = async (error: string) =>
-    consentPage({ client, redirectUri: authz.ru, requestToken: String(form.get("req")), requested, user: await sessionUser(req, env), turnstileKey: turnstileSiteKey(env), google: offerGoogle(req, env), error });
+    consentPage({
+      client,
+      redirectUri: authz.ru,
+      requestToken: String(form.get("req")),
+      requested,
+      user: authz.sw ? null : await sessionUser(req, env),
+      other: authz.sw,
+      email: String(form.get("email") ?? "").slice(0, 254),
+      turnstileKey: turnstileSiteKey(env),
+      google: offerGoogle(req, env),
+      signUp: onAppHost(req, env), emailFlows: emailFlowsEnabled(env),
+      error,
+    });
 
   // Identify the user: existing session, or verify submitted credentials.
   let userId: string | null = null;
@@ -611,10 +687,15 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
   // Set when this request came with a session: the code is stored only if that session
   // is still live (sign out everywhere or a password change in between cuts it).
   let sessionId: string | null = null;
-  const existing = await sessionUser(req, env);
+  const existing = authz.sw ? null : await sessionUser(req, env);
   if (existing) {
     if (authz.uid && authz.uid !== existing.id) {
       return rerender("Account mismatch with initial request. Please re-authorize.");
+    }
+    // Signed in from another tab since this form was shown: what was typed is not dropped in silence.
+    const typed = String(form.get("email") ?? "").trim().toLowerCase();
+    if (!authz.uid && typed && typed !== existing.email.toLowerCase()) {
+      return rerender("This browser is signed in to another account now. Continue with it, or use another account.");
     }
     userId = existing.id;
     sessionId = existing.sessionId ?? null;
@@ -646,8 +727,9 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
     // the way leaves no signed-in device behind.
   }
 
-  // No new MCP access before the login has accepted the current Terms.
-  if (await pendingTerms(env, userId)) {
+  // No new MCP access before the login has accepted the current Terms. Our own apps ask for
+  // it themselves, and /api answers them nothing else until then (index.ts TERMS_OPEN).
+  if (!client.first_party && (await pendingTerms(env, userId))) {
     return rerender("Open Naykit in the browser and accept the Terms of Service first, then try again.");
   }
 
@@ -693,7 +775,8 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
     return rerender(sessionId ? "Your session has ended. Sign in again." : "Invalid email or password.");
   }
   let cookie: Record<string, string> = {};
-  if (verifiedHash) {
+  // "Use another account" with a password is for this app only: the browser stays signed in as it was.
+  if (verifiedHash && !authz.sw) {
     try {
       cookie = {
         // A browser-session cookie: this page has no "Keep me signed in" box (auth.ts sessionCookie).
@@ -710,6 +793,8 @@ async function authorizePost(req: Request, env: Env, ctx?: ExecutionContext): Pr
       if (e instanceof HttpError && e.status === 401) return rerender("Invalid email or password.");
       throw e;
     }
+  }
+  if (verifiedHash) {
     // A password sign-in here is a sign-in like the app's: a new device is an alert.
     const signedIn = userId;
     await inBackground(ctx, () => recordSignIn(env, signedIn, req.headers.get("user-agent"), req));

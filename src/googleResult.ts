@@ -35,3 +35,5 @@ export const GOOGLE_START = "/api/auth/google/start";
 export const googleStartUrl = (remember: boolean) => (remember ? `${GOOGLE_START}?remember=1` : GOOGLE_START);
 /** Signs in with Google and comes back to Settings > Account (to confirm a deletion). */
 export const GOOGLE_REAUTH = "/api/auth/google/start?return=account";
+/** Signs in with Google and comes back to an app's request (connect.ts). */
+export const googleConnectUrl = (request: string) => `${GOOGLE_START}?return=oauth&req=${encodeURIComponent(request)}`;
