@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Board } from "../../shared/types.ts";
+import { formatClock } from "../format.ts";
+import { useActiveTimer } from "../status.tsx";
 import { useShell } from "../useMedia.ts";
 import { BottomSheet } from "./BottomSheet.tsx";
 import { IconChevron, IconLock } from "./Icons.tsx";
@@ -15,6 +17,21 @@ interface Props {
   groups: BoardGroup[];
   current: Board | undefined;
   onSelect: (boardId: string) => void;
+}
+
+/** The caller's running timer on a board. Its own component: it renders with every tick, the list does not. */
+function BoardRunning({ boardId }: { boardId: string }) {
+  const { timers, elapsedFor } = useActiveTimer();
+  const here = timers.filter((t) => t.board_id === boardId);
+  if (here.length === 0) return null;
+  const titles = here.map((t) => t.task_title).join(", ");
+  return (
+    <span className="board-running" title={titles}>
+      <span className="rec-dot" aria-hidden="true" />
+      <span aria-hidden="true">{here.length === 1 ? formatClock(elapsedFor(here[0])) : `${here.length} timers`}</span>
+      <span className="sr-only">Timer running: {titles}</span>
+    </span>
+  );
 }
 
 /** "My Board ▾": opens the board list (bottom sheet on phones, popover elsewhere). */
@@ -63,6 +80,7 @@ export function BoardSwitcher({ groups, current, onSelect }: Props) {
                   <span className="sr-only">Private</span>
                 </span>
               )}
+              <BoardRunning boardId={b.id} />
             </button>
           ))}
         </div>
