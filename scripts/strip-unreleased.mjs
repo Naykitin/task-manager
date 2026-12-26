@@ -25,12 +25,13 @@ const sitePublic = typeof vars.SITE_HOST === "string" && vars.SITE_HOST.trim() !
   typeof vars.APP_HOST === "string" && vars.APP_HOST.trim() !== "";
 if (sitePublic) {
   // Publishing the legal texts is gated by private/legal-review-register.md (a lawyer
-  // or gestor verifies them first). The least this script can check: no {{placeholder}}
-  // left (scripts/legal-pages.ts renders them as <span class="ph">).
+  // or gestor verifies them first, or the owner decides to publish). The least this script
+  // can check, in both languages: no {{placeholder}} and no open VERIFY note left
+  // (scripts/legal-pages.ts marks them with class="ph" and class="verify").
   const legal = join(out, "legal");
-  const unfinished = existsSync(legal)
-    ? readdirSync(legal).filter((f) => f.endsWith(".html") && readFileSync(join(legal, f), "utf8").includes('class="ph"'))
-    : ["(dist/client/legal missing)"];
+  const unfinished = existsSync(join(legal, "es"))
+    ? readdirSync(legal, { recursive: true }).filter((f) => f.endsWith(".html") && /class="(ph|verify)"/.test(readFileSync(join(legal, f), "utf8")))
+    : ["(dist/client/legal or its Spanish pages missing)"];
   if (unfinished.length) {
     console.error(`strip-unreleased: SITE_HOST is set but the legal pages are not final: ${unfinished.join(", ")}`);
     console.error("strip-unreleased: fill legal/*.md and get them verified (legal register) before publishing the site");

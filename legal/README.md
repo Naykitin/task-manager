@@ -1,8 +1,13 @@
 # Legal texts (drafts)
 
-**Status: DRAFTS, not published, not reviewed by a lawyer.** They describe the
-service as built (data, processors, retention) so a reviewer starts from facts,
-not a template.
+**Status: ready for the owner's last checks, not published, not reviewed by a
+lawyer.** They describe the free launch as built (data, processors, retention).
+On 2026-12-26 the owner decided that Free goes out without a lawyer's review; paid
+plans, client links and live team activity wait for one (`private/legal-launch-plan.md`).
+
+Every text exists twice: English here, Spanish in `es/` (served at `/legal/es/<name>`).
+**Change both together**: the build fails when their headings, rows or list items do not match.
+What was taken out for the free launch is in `later.md` (not published).
 
 | File | Published at | Purpose |
 |---|---|---|
@@ -15,43 +20,36 @@ not a template.
 ## How they are served
 
 `scripts/legal-pages.ts` (run by the Vite config on every dev start and build)
-turns each file into `public/legal/<name>.html`, served at the path above and
-linked from the landing footer. While a text still has a `{{PLACEHOLDER}}` or a
-`VERIFY` note, its page shows a "Draft, not in effect" banner, highlights the
-open items and is kept out of search engines (`noindex`). Resolve them all and
-the page is published as final with the next deploy, with no other change.
+turns each file into `public/legal/<name>.html` and `public/legal/es/<name>.html`,
+served at the paths above and linked from the landing footer; each page links to its
+other language. While a text still has a `{{PLACEHOLDER}}` or a `VERIFY` note, its page
+shows a "Draft, not in effect" banner, highlights the open items and is kept out of
+search engines (`noindex`). A production build with `SITE_HOST` refuses such pages
+(`scripts/strip-unreleased.mjs`).
 
 ## Before publishing
 
-1. Fill every `{{PLACEHOLDER}}` (list below).
-2. Resolve every `VERIFY` note (each says who to ask) and delete the note.
-   Check that the external links (Paddle's terms and privacy notice) still work.
-3. Have a GDPR lawyer review the texts once; ask the gestor about the tax and
-   records items marked for them.
-4. Make a Spanish version from the reviewed English text (Aviso legal and the
-   privacy policy at least; Spanish consumers must be able to read the terms).
-5. Publish at the paths above, set `"TERMS_VERSION"` in `wrangler.jsonc` to the
-   effective date, deploy. Everyone is asked to accept on their next visit
-   (`worker/lib/terms.ts`).
-6. Whenever a text changes materially: new effective date, new `TERMS_VERSION`.
+1. Put the owner's data and the effective date in `private/legal-identity.json` (below).
+2. Do what each `VERIFY` note asks and delete the note: provider agreements accepted,
+   Data Privacy Framework checked, daily backups switched on.
+3. Set `TERMS_VERSION` in `wrangler.jsonc` to the same date, deploy. Everyone is asked
+   to accept on their next visit (`worker/lib/terms.ts`).
+4. Whenever a text changes materially: new date, new `TERMS_VERSION`.
 
 ## Placeholders
 
-The owner's identity (`OWNER_NAME`, `NIF`, `ADDRESS`, `COURTS_CITY`) stays out of git
-because this repository is public: the texts keep the placeholders, and
-`scripts/legal-pages.ts` fills them at build from `private/legal-identity.json`
-(local only). Without that file the pages build as drafts, and a production build with
-SITE_HOST refuses them (`scripts/strip-unreleased.mjs`).
+The owner's identity stays out of git because this repository is public: the texts keep
+the placeholders, and `scripts/legal-pages.ts` fills them at build from
+`private/legal-identity.json` (local only). The same file names the controller under the
+landing's contact form.
 
-| Placeholder | What | Source |
-|---|---|---|
-| `{{OWNER_NAME}}` | Your full legal name (as on the NIF) | you |
-| `{{NIF}}` | NIF | you |
-| `{{ADDRESS}}` | Postal address for legal notices | you / gestor |
-| `{{EFFECTIVE_DATE}}` | Date the texts take effect, e.g. 15 January 2027 | at publishing |
-| `{{PRICE_MONTHLY}}` / `{{PRICE_YEARLY}}` | Pro prices incl. VAT, e.g. €2.99 / €24 | pricing decision |
-| `{{TRIAL_DAYS}}` | Free Pro trial length, e.g. 14 | pricing decision |
-| `{{COURTS_CITY}}` | Court city for business customers (`terms.md`) | lawyer |
+| Placeholder | What |
+|---|---|
+| `{{OWNER_NAME}}` | Full legal name (as on the NIF) |
+| `{{NIF}}` | NIF |
+| `{{ADDRESS}}` | Full postal address, with floor and door |
+| `{{COURTS_CITY}}` | Court city for business customers outside Spain (`terms.md`) |
+| `{{EFFECTIVE_DATE}}` | `YYYY-MM-DD`; each language writes it out |
 
 Already filled (domain naykit.com, bought 2026-12-11): the site
 `https://naykit.com`, the app `https://app.naykit.com` (MCP endpoint
@@ -79,16 +77,10 @@ ask for refunds.
 
 ## Not true yet (must be before publishing)
 
-The texts describe the service at launch. These parts are not built or not
-switched on yet; publish only when they are, or edit the texts:
-
-- **Daily backups** (privacy, DPA Annex II): code ready, needs Workers Paid and
+- **Daily backups** (privacy, terms, DPA Annex II): code ready, needs Workers Paid and
   the EU R2 bucket.
-- **Plans, trial, Settings → Billing, read-only over the Free limits, refunds
-  through Paddle** (terms §3–4, §6): the subscription stage.
 - **Service emails** (verification, password reset) and their sender
   (privacy §2, DPA Annex III).
-- **Bot check** (cookies, DPA Annex II): on in production (Turnstile).
 - **Continue with Google** (privacy §2 and §4, DPA Annex III note): code ready,
   off until `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are set; needs the
   Google Cloud OAuth client, its consent screen published (External, scopes

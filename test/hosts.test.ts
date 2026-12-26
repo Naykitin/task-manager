@@ -152,6 +152,8 @@ describe("routeByHost: site host", () => {
     expect(html).toContain(`href="https://${APP}/"`);
     expect(html).toContain('<a href="/">Back</a>');
     expect(html).toContain('href="#x"');
+    expect((await route(e, `https://${SITE}/legal/es/privacy`))!.status).toBe(200);
+    expect(seen).toEqual(["/legal/privacy", "/legal/es/privacy"]);
   });
 
   it("serves the landing's own files unchanged (an allowlist)", async () => {
@@ -178,7 +180,7 @@ describe("routeByHost: site host", () => {
 
   it("never serves the app's shell on the site: unknown legal or landing paths are a 404", async () => {
     const { env: e, seen } = makeEnv({ APP_HOST: APP, SITE_HOST: SITE });
-    for (const p of ["/legal/x", "/legal", "/legal/", "/legal/terms.html", "/legal/terms/", "/landing/foo.html", "/landing/x"]) {
+    for (const p of ["/legal/x", "/legal", "/legal/", "/legal/terms.html", "/legal/terms/", "/legal/es", "/legal/es/", "/legal/es/x", "/legal/fr/terms", "/landing/foo.html", "/landing/x"]) {
       const res = await route(e, `https://${SITE}${p}`);
       expect(res, p).not.toBeNull();
       expect(res!.status, p).toBe(404);

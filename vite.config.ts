@@ -4,7 +4,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import type { Plugin } from "vite";
-import { buildLegalPages } from "./scripts/legal-pages.ts";
+import { buildLegalPages, nameController } from "./scripts/legal-pages.ts";
 import { transform } from "esbuild";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,14 +20,14 @@ function legalPages(): Plugin {
     configureServer(server) {
       server.watcher.add("legal");
       server.watcher.on("change", (file) => {
-        if (/[\\/]legal[\\/][^\\/]+\.md$/.test(file)) buildLegalPages(root);
+        if (/[\\/]legal[\\/](es[\\/])?[^\\/]+\.md$/.test(file)) buildLegalPages(root);
       });
     },
   };
 }
 
-/** Minifies the landing's hand-written CSS and JS in the build output only;
-    the sources in public/landing stay readable. */
+/** Minifies the landing's hand-written CSS and JS in the build output only (the
+    sources in public/landing stay readable) and names the owner under its contact form. */
 function minifyLanding(): Plugin {
   let outDir = "";
   return {
@@ -44,6 +44,8 @@ function minifyLanding(): Plugin {
       } catch {
         return; // not the client build
       }
+      const index = join(dir, "index.html");
+      writeFileSync(index, nameController(readFileSync(index, "utf8"), fileURLToPath(new URL(".", import.meta.url))));
       for (const f of files) {
         const loader = f.endsWith(".css") ? "css" : f.endsWith(".js") ? "js" : null;
         if (!loader) continue;

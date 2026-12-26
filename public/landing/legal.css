@@ -61,6 +61,8 @@ a:hover { color: var(--scarf-ink); }
 .brand img { border-radius: 50%; background: #6d8bff; }
 .back { font-family: "Questrial", sans-serif; font-size: 14px; text-decoration: none; color: var(--muted); }
 
+.top__links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 20px; }
+
 .doc { max-width: 860px; margin: 0 auto; padding: 24px 20px 64px; }
 .doc h1 {
   margin: 28px 0 8px;

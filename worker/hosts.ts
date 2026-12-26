@@ -25,7 +25,7 @@ import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
  * /fonts, /icons, /landing/media and /landing/shots never reach the Worker
  * (run_worker_first exclusions) and are served on every host as they are.
  */
-const SITE_LEGAL = /^\/legal\/(terms|privacy|cookies|notice|dpa)$/;
+const SITE_LEGAL = /^\/legal\/(es\/)?(terms|privacy|cookies|notice|dpa)$/;
 const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/analytics.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"]);
 
 /**

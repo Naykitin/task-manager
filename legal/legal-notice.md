@@ -23,9 +23,9 @@ The owner has not signed up to any code of conduct.
 
 ## Prices
 
-The Free plan costs nothing. Prices of paid plans, when they are offered, are
-shown on the website and in the [Terms of Service](/legal/terms), stating
-whether VAT is included.
+The Service is free of charge. If paid plans are offered, their prices will be
+shown on the website before anyone can buy them, stating whether VAT is
+included.
 
 ## Reporting illegal content
 
