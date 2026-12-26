@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { SharedTask, SharedView } from "../../shared/types.ts";
 import { formatAmounts, formatDateTime, formatMoney } from "../format.ts";
+import { localZone } from "../zone.ts";
 
 /** "3h 30m", "45m", "0h": hours and minutes, the way a client reads them. */
 function formatHours(totalSeconds: number): string {
@@ -24,7 +25,7 @@ async function load(token: string): Promise<State> {
     const res = await fetch("/api/share", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token, tzOffset: -new Date().getTimezoneOffset() }),
+      body: JSON.stringify({ token, ...localZone() }),
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer",

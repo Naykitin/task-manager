@@ -35,6 +35,7 @@ export interface ImportResult {
 
 import { clientId } from "./live.ts";
 import { nativeHost } from "./host.ts";
+import { localZone } from "./zone.ts";
 
 export interface AppSettings {
   voice_enabled: boolean;
@@ -67,6 +68,11 @@ export interface ClientInput {
 const clientQuery = (id: string) => (id ? `&client_id=${encodeURIComponent(id)}` : "");
 /** "" = everyone, else a user id of the account. */
 const personQuery = (id: string) => (id ? `&user_id=${encodeURIComponent(id)}` : "");
+
+const periodQuery = (start: string, end: string) => {
+  const { tz, tzOffset } = localZone();
+  return `start=${start}&end=${end}&tz=${encodeURIComponent(tz)}&tzOffset=${tzOffset}`;
+};
 
 export interface ActiveTimer {
   entry_id: string;
@@ -586,27 +592,18 @@ export const api = {
       body: JSON.stringify({
         csv,
         dry_run,
-        tz_offset_minutes: -new Date().getTimezoneOffset(),
+        time_zone: localZone().tz,
+        tz_offset_minutes: localZone().tzOffset,
       }),
     }),
 
   // ---- Timesheet ----
-  report: (start: string, end: string, clientId = "") => {
-    const tzOffset = -new Date().getTimezoneOffset();
-    return request<ReportResponse>(
-      `/api/reports?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}`,
-    );
-  },
-  timesheet: (start: string, end: string, clientId = "", userId = "") => {
-    const tzOffset = -new Date().getTimezoneOffset();
-    return request<TimesheetResponse>(
-      `/api/timesheet?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}${personQuery(userId)}`,
-    );
-  },
-  timesheetExportUrl: (start: string, end: string, clientId = "", userId = "") => {
-    const tzOffset = -new Date().getTimezoneOffset();
-    return `/api/timesheet/export?start=${start}&end=${end}&tzOffset=${tzOffset}${clientQuery(clientId)}${personQuery(userId)}`;
-  },
+  report: (start: string, end: string, clientId = "") =>
+    request<ReportResponse>(`/api/reports?${periodQuery(start, end)}${clientQuery(clientId)}`),
+  timesheet: (start: string, end: string, clientId = "", userId = "") =>
+    request<TimesheetResponse>(`/api/timesheet?${periodQuery(start, end)}${clientQuery(clientId)}${personQuery(userId)}`),
+  timesheetExportUrl: (start: string, end: string, clientId = "", userId = "") =>
+    `/api/timesheet/export?${periodQuery(start, end)}${clientQuery(clientId)}${personQuery(userId)}`,
 
   // ---- Integrations (MCP) ----
   listApiKeys: () => request<{ keys: ApiKeyInfo[] }>("/api/api-keys"),

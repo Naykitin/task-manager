@@ -421,14 +421,14 @@ export async function listTimeEntries(
 const MAX_OWN_ENTRIES_DAYS = 92;
 
 /**
- * GET /api/time-entries?start=&end=&tzOffset= - the caller's OWN finished entries that
+ * GET /api/time-entries?start=&end=&tz=&tzOffset= - the caller's OWN finished entries that
  * started in the period, with their task, board and client (the phone app's day view).
  * Colleagues' entries are never here, whatever the role; no money.
  */
 export async function listOwnEntries(url: URL, who: Identity, env: Env): Promise<Response> {
   await autoStopExpired(env, who.actorId, who.autoStopHours);
-  const { startBoundary, endBoundary } = periodWindow(url);
-  if (Date.parse(endBoundary) - Date.parse(startBoundary) > MAX_OWN_ENTRIES_DAYS * 86_400_000) {
+  const { days, startBoundary, endBoundary } = periodWindow(url);
+  if (days > MAX_OWN_ENTRIES_DAYS) {
     throw new HttpError(400, `The period can be at most ${MAX_OWN_ENTRIES_DAYS} days`);
   }
   const vis = visibleBoards(who, "b");

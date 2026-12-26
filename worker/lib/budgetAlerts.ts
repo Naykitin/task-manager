@@ -52,6 +52,7 @@ import type { Env } from "../env.ts";
 import { IDENTITY_COLUMNS, identityFromRow, type IdentityRow } from "../auth.ts";
 import { hasFeature } from "../plan.ts";
 import { budgetStatuses } from "./budget.ts";
+import { Zone } from "./zone.ts";
 import type { EmailMessage } from "./email.ts";
 import { emailFlowsEnabled } from "./flags.ts";
 import { appOrigin, compose, deliver, safePersonName, unsubscribeToken } from "./notifications.ts";
@@ -235,7 +236,7 @@ async function alertOwner(
 ): Promise<boolean> {
   const who = identityFromRow(owner.id, owner);
   if (who.role !== "owner" || !hasFeature(who, "budgets")) return false;
-  const statuses = await budgetStatuses(env, who, null, 0, now, page);
+  const statuses = await budgetStatuses(env, who, null, Zone.UTC, now, page);
   const claimed: { status: BudgetStatus; level: Level; key: string }[] = [];
   for (const s of statuses) {
     if (s.ratio < WARN_RATIO) continue;

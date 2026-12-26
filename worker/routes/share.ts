@@ -5,7 +5,7 @@
 //   PUT    /api/clients/:id/link         create it, or change its options
 //   POST   /api/clients/:id/link/rotate  a new link; the old one stops working
 //   DELETE /api/clients/:id/link         revoke: the page answers 404 from now on
-//   POST   /api/share { token, tzOffset } the public view (no sign-in, no cookie)
+//   POST   /api/share { token, tz, tzOffset } the public view (no sign-in, no cookie)
 //
 // Rules (private/legal-review-register.md, item 12):
 // - The link is 256 random bits. Only its SHA-256 is looked up; an encrypted copy
@@ -31,6 +31,7 @@ import { HttpError, isUniqueViolation, json, newId, nowIso, readJson } from "../
 import { allow, tooManyRequests } from "../ratelimit.ts";
 import { Money } from "./timesheet.ts";
 import { monthStart } from "../lib/budget.ts";
+import { Zone } from "../lib/zone.ts";
 import { deduplicateEntries } from "../lib/timeOverlap.ts";
 
 import { clientLinksEnabled } from "../lib/flags.ts";
@@ -261,7 +262,7 @@ interface ShareEntryRow {
 const RATE_COLUMNS = `COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
        CASE WHEN te.rate_minor IS NOT NULL THEN te.currency ELSE cl.currency END AS currency`;
 
-/** POST /api/share - { token, tzOffset? }. No sign-in; reads nothing but the link's client. */
+/** POST /api/share - { token, tz?, tzOffset? }. No sign-in; reads nothing but the link's client. */
 export async function viewShare(req: Request, env: Env): Promise<Response> {
   if (!clientLinksEnabled(env)) return gone();
   let body: Record<string, unknown> | null;
@@ -296,8 +297,7 @@ export async function viewShare(req: Request, env: Env): Promise<Response> {
   if (!hasFeature({ plan: parsePlan(link.plan) }, "client_links")) return gone();
 
   const showMoney = link.show_money === 1;
-  const tzOffsetMin = Math.max(-840, Math.min(840, Number(body.tzOffset ?? 0) || 0));
-  const since = monthStart(tzOffsetMin);
+  const since = monthStart(Zone.of(body.tz, body.tzOffset));
   const acc = link.account_id;
   const cid = link.client_id;
   // The client's boards that are not private, as one SQL fragment (binds: acc, cid).

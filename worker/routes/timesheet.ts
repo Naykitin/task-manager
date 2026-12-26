@@ -13,6 +13,7 @@ import { HttpError, json } from "../util.ts";
 import { autoStopExpired } from "../lib/autostop.ts";
 import { csvCell } from "../lib/csv.ts";
 import { clusterIntervals, deduplicatedRunningSeconds, deduplicateEntries } from "../lib/timeOverlap.ts";
+import { Zone } from "../lib/zone.ts";
 import type { Identity } from "../auth.ts";
 import { ownHoursOnly, redactMoney, visibleBoards } from "../permissions.ts";
 
@@ -49,14 +50,16 @@ export const BY_LOGIN_WHERE = `AND (u.id = ? OR u.account_id = ?)`;
 export const BY_LOGIN_MAX_DAYS = 92;
 
 /**
- * The ?start=&end=&tzOffset= of a report: an inclusive local date range turned into a
- * [startBoundary, endBoundary) UTC window. tzOffset = minutes to add to UTC to reach
- * local time (the client sends -new Date().getTimezoneOffset()); default UTC.
+ * The ?start=&end=&tz=&tzOffset= of a report: an inclusive local date range turned into a
+ * [startBoundary, endBoundary) UTC window. tz = IANA time zone; without a usable one,
+ * tzOffset = minutes to add to UTC to reach local time; default UTC. days counts dates: with
+ * a clock change inside, the window is an hour longer or shorter than that.
  */
 export function periodWindow(url: URL): {
   start: string;
   end: string;
-  tzOffsetMin: number;
+  days: number;
+  zone: Zone;
   startBoundary: string;
   endBoundary: string;
 } {
@@ -66,13 +69,14 @@ export function periodWindow(url: URL): {
     throw new HttpError(400, "start and end must be YYYY-MM-DD");
   }
   if (start > end) throw new HttpError(400, "start must be on or before end");
-  // Real offsets lie within -12h..+14h; clamp so a junk value cannot break the date maths.
-  const tzOffsetMin = Math.max(-840, Math.min(840, Number(url.searchParams.get("tzOffset") ?? "0") || 0));
+  const zone = Zone.of(url.searchParams.get("tz"), url.searchParams.get("tzOffset"));
   const [sy, sm, sd] = start.split("-").map(Number);
   const [ey, em, ed] = end.split("-").map(Number);
-  const startBoundary = new Date(Date.UTC(sy, sm - 1, sd) - tzOffsetMin * 60_000).toISOString();
-  const endBoundary = new Date(Date.UTC(ey, em - 1, ed) + 24 * 3600_000 - tzOffsetMin * 60_000).toISOString();
-  return { start, end, tzOffsetMin, startBoundary, endBoundary };
+  const first = Date.UTC(sy, sm - 1, sd);
+  const after = Date.UTC(ey, em - 1, ed + 1);
+  const startBoundary = new Date(zone.moment(first)).toISOString();
+  const endBoundary = new Date(zone.moment(after)).toISOString();
+  return { start, end, days: (after - first) / 86_400_000, zone, startBoundary, endBoundary };
 }
 
 /** Accumulates rate x seconds per currency; rounded to minor units once, at the end. */
@@ -89,12 +93,6 @@ export class Money {
   }
 }
 
-/** Local YYYY-MM-DD for an ISO timestamp, shifted by tzOffset minutes. */
-function localDate(iso: string, tzOffsetMin: number): string {
-  const shifted = new Date(new Date(iso).getTime() + tzOffsetMin * 60_000);
-  return shifted.toISOString().slice(0, 10);
-}
-
 /**
  * Time of EVERY member of the account, on the boards the caller can see
  * (viewers: only their clients). Money is stripped for callers who may not see it.
@@ -105,7 +103,7 @@ async function computeTimesheet(
   env: Env,
 ): Promise<TimesheetResponse> {
   await autoStopExpired(env, who.actorId, who.autoStopHours);
-  const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
+  const { start, end, days: dayCount, zone, startBoundary, endBoundary } = periodWindow(url);
 
   // Optional client filter: a client id, or "none" for boards without a client.
   const clientFilter = url.searchParams.get("client_id");
@@ -130,7 +128,7 @@ async function computeTimesheet(
     binds.push(personFilter);
   }
 
-  const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
+  const byLogin = dayCount <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
     `SELECT te.started_at        AS started_at,
             te.ended_at          AS ended_at,
@@ -199,7 +197,7 @@ async function computeTimesheet(
     }
     cg.rows.push(r);
 
-    const day = localDate(r.started_at, tzOffsetMin);
+    const day = zone.date(Date.parse(r.started_at));
     let dr = dayRowsMap.get(day);
     if (!dr) {
       dr = [];
@@ -244,7 +242,7 @@ async function computeTimesheet(
 
   for (const list of periodByUserClient.values()) {
     for (const cluster of clusterIntervals(list)) {
-      const clusterDay = localDate(new Date(cluster.startMs).toISOString(), tzOffsetMin);
+      const clusterDay = zone.date(cluster.startMs);
       dayTotalsMap.set(clusterDay, (dayTotalsMap.get(clusterDay) ?? 0) + cluster.seconds);
       if (cluster.entries.length >= 2) {
         const groupTasks = new Map<string, TimesheetTaskRow>();

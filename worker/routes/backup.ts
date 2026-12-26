@@ -6,6 +6,7 @@ import { FREE_BOARD_LIMIT, hasFeature, isTaskLimitViolation, requireTaskSlots, t
 import { cleanLine, HttpError, json, newId, readJson } from "../util.ts";
 import { csvCell, fromCsvCell } from "../lib/csv.ts";
 import { entryProblem, MAX_ENTRY_SECONDS } from "../lib/timeBounds.ts";
+import { Zone } from "../lib/zone.ts";
 
 // ---------------------------------------------------------------------------
 // Time-entry backup: full CSV export and a safe, idempotent CSV import.
@@ -142,7 +143,7 @@ const key = (taskId: string, start: string, end: string) => `${taskId}|${start}|
 
 /**
  * POST /api/time-entries/import
- * Body: { csv: string, dry_run?: boolean, tz_offset_minutes?: number }
+ * Body: { csv: string, dry_run?: boolean, time_zone?: string, tz_offset_minutes?: number }
  */
 /**
  * Boards/tasks are created in the caller's ACCOUNT; imported time
@@ -160,6 +161,7 @@ export async function importTimeEntriesCsv(
   const body = await readJson<{
     csv?: unknown;
     dry_run?: unknown;
+    time_zone?: unknown;
     tz_offset_minutes?: unknown;
   }>(req, MAX_CSV_BYTES * 4 + 10_000);
   if (typeof body.csv !== "string" || !body.csv.trim()) {
@@ -167,10 +169,7 @@ export async function importTimeEntriesCsv(
   }
   if (body.csv.length > MAX_CSV_BYTES) throw new HttpError(413, "CSV is too large");
   const dryRun = body.dry_run === true;
-  const tz =
-    typeof body.tz_offset_minutes === "number" && Math.abs(body.tz_offset_minutes) <= 14 * 60
-      ? Math.round(body.tz_offset_minutes)
-      : 0;
+  const zone = Zone.of(body.time_zone, body.tz_offset_minutes);
 
   const table = parseCsv(body.csv);
   if (table.length < 2) throw new HttpError(400, "CSV has no data rows");
@@ -223,7 +222,7 @@ export async function importTimeEntriesCsv(
         continue;
       }
       // 09:00 on that day in the user's timezone, expressed in UTC.
-      const startMs = Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 0, 0) - tz * 60_000;
+      const startMs = zone.moment(Date.UTC(+m[1], +m[2] - 1, +m[3], 9, 0, 0));
       const dateProblem = entryProblem(startMs, startMs + Math.round(secs) * 1000, Date.now(), true);
       if (dateProblem) {
         problems.push({ line, reason: dateProblem });
