@@ -197,7 +197,7 @@ function fill(md: string, values: Record<string, string>, lang: Lang): string {
     const v = values[k];
     if (v === undefined || k !== "EFFECTIVE_DATE") return v ?? m;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
-    if (!day || Number.isNaN(day.getTime())) return m; // not a date: stays a draft
+    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== v) return m; // no such date: stays a draft
     return day.toLocaleDateString(lang === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   });
 }
@@ -218,6 +218,9 @@ export function buildLegalPages(root: string): number {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, "es"), { recursive: true });
   let drafts = 0;
+  // An open note in one language keeps both versions of that text drafts.
+  const notes = (p: { file: string }) =>
+    Math.max(...["", "es"].map((sub) => (readFileSync(join(root, "legal", sub, p.file), "utf8").match(/\bVERIFY\b/g) ?? []).length));
   // The two languages say the same: a section or table row in only one of them is a mistake.
   for (const p of PAGES) {
     const [en, es] = ["", "es"].map((sub) => (readFileSync(join(root, "legal", sub, p.file), "utf8").match(/^(#+ |\||\s*- )/gm) ?? []).length);
@@ -227,7 +230,7 @@ export function buildLegalPages(root: string): number {
     const sub = lang === "en" ? "" : lang;
     for (const p of PAGES) {
       const md = fill(readFileSync(join(root, "legal", sub, p.file), "utf8"), values, lang);
-      const open = (md.match(/\{\{[A-Z0-9_]+\}\}|\bVERIFY\b/g) ?? []).length;
+      const open = (md.match(/\{\{[A-Z0-9_]+\}\}/g) ?? []).length + notes(p);
       if (open) drafts++;
       writeFileSync(join(out, sub, `${p.slug}.html`), page(lang, p.title[lang], p.slug, markdown(md), open));
     }

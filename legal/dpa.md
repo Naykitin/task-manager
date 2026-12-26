@@ -11,6 +11,8 @@ required by Article 28 of the GDPR. It is accepted together with the Terms, in
 electronic form (GDPR art. 28(9)); no signature is needed. A countersigned copy
 is available on request at [privacy@naykit.com](mailto:privacy@naykit.com).
 
+It is available in English and in [Spanish](/legal/es/dpa).
+
 ## 1. Subject and duration
 
 The Processor processes Customer Data only to provide the Service described in

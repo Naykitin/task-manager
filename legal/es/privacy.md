@@ -93,8 +93,9 @@ la ley lo exige.
 | Mensajes de soporte | Hasta 2 años después de que termine la conversación, salvo que haga falta conservarlos más tiempo por una reclamación. |
 
 Los miembros añadidos a una cuenta se eliminan con ella. Un miembro que se va o al que
-se quita se elimina; las horas que registró permanecen en la cuenta del titular,
-porque forman parte de los registros de su actividad.
+se quita pierde su acceso, que se elimina; lo que hizo en la cuenta sigue siendo del titular,
+porque forma parte de los registros de su actividad: las horas que registró, sus sesiones
+Pomodoro terminadas, el texto de sus notas de voz y las tareas y demás contenido que creó.
 
 ## 4. Quién más recibe datos
 
@@ -126,12 +127,14 @@ su [anexo de privacidad de Turnstile](https://www.cloudflare.com/turnstile-priva
 
 **Datos que decides enviar a otros servicios:**
 
-- **Anthropic (Claude).** Si guardas tu propia clave de API de Anthropic y decides
-  organizar una nota de voz, el texto de la nota y un resumen del tablero para el que la
+- **Anthropic (Claude).** Si el titular de la cuenta ha guardado una clave de API de
+  Anthropic y decides organizar una nota de voz, el texto de la nota y un resumen del tablero para el que la
   organizas (nombres del tablero y de las columnas, identificadores y títulos de las
   tareas, el comienzo de cada descripción y los enlaces entre esas tareas) se envían a
-  Anthropic PBC (EE. UU.) con tu clave y según tu propio contrato con Anthropic, para que
-  sugiera dónde encaja la nota. No enviamos nada a Anthropic sin tu clave y tu acción.
+  Anthropic PBC (EE. UU.) con esa clave y según el contrato del titular con Anthropic, para
+  que sugiera dónde encaja la nota. En una cuenta compartida, la clave del titular se usa
+  también para las notas de los miembros. No enviamos nada a Anthropic salvo que el titular haya
+  guardado una clave y alguien decida organizar una nota.
 - **Los asistentes y herramientas de IA que conectas** (por ejemplo Claude, ChatGPT o
   Cursor mediante MCP o una clave de API) reciben los datos que les permites leer, con los
   permisos que concedes. Esos servicios los gestionan sus proveedores, según sus

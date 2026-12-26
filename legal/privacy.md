@@ -90,8 +90,10 @@ us to in a support request, or when the law requires it.
 | Support messages | Up to 2 years after the conversation ends, unless needed longer for a claim. |
 
 Members added to an account are deleted with the account. A member who leaves
-or is removed is deleted; the hours they tracked stay in the owner's account,
-because they are part of the owner's business records.
+or is removed loses their login, and it is deleted; what they did in the account
+stays with the owner, as part of the owner's business records: the hours they
+tracked, their finished Pomodoro sessions, the text of their voice notes, and the
+tasks and other content they created.
 
 ## 4. Who else receives data
 
@@ -126,13 +128,14 @@ independent controller to improve its bot detection, under its
 
 **Data you choose to send elsewhere:**
 
-- **Anthropic (Claude).** If you save your own Anthropic API key and choose to
-  structure a voice note, the note's text and an overview of the board you structure it for (board
+- **Anthropic (Claude).** If the account owner has saved an Anthropic API key and you choose
+  to structure a voice note, the note's text and an overview of the board you structure it for (board
   and column names, task ids, titles, the start of each description, and
   links between those tasks) are sent to
-  Anthropic PBC (USA) with your key, under your own agreement with Anthropic,
-  so it can suggest where the note belongs. We send nothing to Anthropic
-  without your key and your action.
+  Anthropic PBC (USA) with that key, under the owner's agreement with Anthropic,
+  so it can suggest where the note belongs. In a shared account the owner's key
+  is used for the members' notes too. We send nothing to Anthropic unless the
+  owner has saved a key and someone chooses to structure a note.
 - **AI assistants and tools you connect** (for example Claude, ChatGPT or
   Cursor through MCP or an API key) receive the data you let them read, under
   the permissions you grant. Those services are run by their providers, under

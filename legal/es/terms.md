@@ -9,7 +9,7 @@ app.naykit.com (el «Servicio»). Se aplican junto con la
 [Política de cookies](/legal/es/cookies).
 
 Naykit está pensado para el trabajo profesional (autónomos y equipos pequeños),
-y puede usarlo cualquier persona mayor de 18 años, también particulares. Si eres
+y puede usarlo cualquier persona de 18 años o más, también particulares. Si eres
 **consumidor**, nada de lo que dicen estas condiciones limita los derechos que
 te da la normativa de protección de los consumidores; si una cláusula choca con
 esos derechos, prevalece la ley.
@@ -45,7 +45,7 @@ También podemos cambiarlo, solo por estos motivos: para mejorarlo o añadir
 funciones, para adaptarlo a nuevas tecnologías o necesidades de seguridad, para
 cumplir la ley o una decisión de una autoridad, o porque un proveedor del que
 dependemos cambia o deja de prestar su servicio. Un cambio nunca te supone un
-coste. Si un cambio elimina o empeora de forma apreciable algo que usas, te
+coste adicional. Si un cambio elimina o empeora de forma apreciable algo que usas, te
 avisamos por correo electrónico con al menos 30 días de antelación, indicando
 qué cambia y cuándo, para que puedas exportar tus datos y marcharte si lo
 prefieres.
@@ -197,9 +197,9 @@ apartado da también la información que el Reglamento de Datos de la UE (Reglam
 - Los asistentes y herramientas de IA que conectas actúan con los permisos que les
   das. Sus respuestas y acciones proceden de sus proveedores; compruébalas antes de
   confiar en ellas. Puedes revocar una conexión en cualquier momento.
-- La organización de notas de voz usa tu propia clave de API y tu cuenta de
-  Anthropic; ese uso se rige además por las condiciones de Anthropic, que te lo
-  factura directamente.
+- La organización de notas de voz usa la clave de API de Anthropic que guarda el
+  titular de la cuenta, también para las notas de sus miembros. Ese uso se rige por
+  las condiciones de Anthropic, que lo factura al titular de la clave.
 - No respondemos de servicios que no gestionamos, pero no les enviaremos tus datos
   salvo que tú configures la conexión.
 

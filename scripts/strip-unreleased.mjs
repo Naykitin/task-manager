@@ -4,7 +4,7 @@
 // on naykit.com: that is the deploy that sets SITE_HOST in wrangler.jsonc vars
 // (worker/hosts.ts), and from then on this script keeps them. Without SITE_HOST
 // the Worker never serves them on a public host anyway.
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const dist = join(import.meta.dirname, "..", "dist");
@@ -29,9 +29,8 @@ if (sitePublic) {
   // can check, in both languages: no {{placeholder}} and no open VERIFY note left
   // (scripts/legal-pages.ts marks them with class="ph" and class="verify").
   const legal = join(out, "legal");
-  const unfinished = existsSync(join(legal, "es"))
-    ? readdirSync(legal, { recursive: true }).filter((f) => f.endsWith(".html") && /class="(ph|verify)"/.test(readFileSync(join(legal, f), "utf8")))
-    : ["(dist/client/legal or its Spanish pages missing)"];
+  const pages = ["terms", "privacy", "cookies", "notice", "dpa"].flatMap((p) => [`${p}.html`, `es/${p}.html`]);
+  const unfinished = pages.filter((f) => !existsSync(join(legal, f)) || /class="(ph|verify|draft)"/.test(readFileSync(join(legal, f), "utf8")));
   if (unfinished.length) {
     console.error(`strip-unreleased: SITE_HOST is set but the legal pages are not final: ${unfinished.join(", ")}`);
     console.error("strip-unreleased: fill legal/*.md and get them verified (legal register) before publishing the site");

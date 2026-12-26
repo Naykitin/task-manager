@@ -181,8 +181,9 @@ asks of cloud services.
 - AI assistants and tools you connect act with the permissions you give them.
   Their answers and actions come from their providers; check them before you
   rely on them. You can revoke a connection at any time.
-- Voice-note structuring uses your own Anthropic API key and account; your use
-  of it is also governed by Anthropic's terms and billed by Anthropic.
+- Voice-note structuring uses the Anthropic API key saved by the account owner,
+  also for the notes of the account's members. That use is governed by
+  Anthropic's terms and billed by Anthropic to the owner of the key.
 - We are not responsible for services we do not run, but we will not send
   your data to them unless you set up the connection.
 
