@@ -4,6 +4,7 @@ import type { Identity } from "../auth.ts";
 import { isNarrowed, visibleBoards } from "../permissions.ts";
 import { HttpError } from "../util.ts";
 import { deduplicateEntries } from "./timeOverlap.ts";
+import type { Zone } from "./zone.ts";
 
 // Budgets on clients and boards (migrations/0019_budgets.sql). Three columns:
 // budget_kind 'hours' | 'money', budget_amount (seconds for hours, minor units of the
@@ -93,14 +94,14 @@ export function resetBudgetAlerts(values: readonly [string | null, number | null
 const MAX_BUDGETS = 100;
 
 /** First moment of the current local month, as a UTC ISO string. */
-export function monthStart(tzOffsetMin: number, now = Date.now()): string {
-  const local = new Date(now + tzOffsetMin * 60_000);
-  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - tzOffsetMin * 60_000).toISOString();
+export function monthStart(zone: Zone, now = Date.now()): string {
+  const [year, month] = zone.date(now).split("-").map(Number);
+  return new Date(zone.moment(Date.UTC(year, month - 1, 1))).toISOString();
 }
 
 /**
  * Every budget on a client or board the caller may see, with what is used of it: all
- * time, or since the start of this month (local to tzOffsetMin). Spending is counted on
+ * time, or since the start of this month (local to the zone). Spending is counted on
  * the boards the caller may see only, so a private board's time never shows through a
  * client's budget. The one place that counts budgets: Reports, get_report, the in-app
  * alerts (through the report) and the budget alert emails (lib/budgetAlerts.ts, as the
@@ -114,12 +115,12 @@ export async function budgetStatuses(
   env: Env,
   who: Identity,
   clientFilter: string | null,
-  tzOffsetMin: number,
+  zone: Zone,
   now = Date.now(),
   page?: { offset: number; limit: number },
 ): Promise<BudgetStatus[]> {
   const vis = visibleBoards(who, "b");
-  const since = monthStart(tzOffsetMin, now);
+  const since = monthStart(zone, now);
   const filterClient = clientFilter && clientFilter !== "none" ? clientFilter : null;
 
   type Target = {

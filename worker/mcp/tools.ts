@@ -17,6 +17,7 @@ import * as timer from "../routes/timer.ts";
 import * as reports from "../routes/reports.ts";
 import * as timesheet from "../routes/timesheet.ts";
 import { listPeople } from "../lib/assignee.ts";
+import { Zone } from "../lib/zone.ts";
 import * as links from "../routes/links.ts";
 
 // ---------------------------------------------------------------------------
@@ -70,6 +71,19 @@ function syntheticReq(method: string, body?: unknown): Request {
 
 function optString(v: unknown): string | undefined {
   return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+/** Today where the caller is, and the query parameters that say so to a report route. */
+function localDay(a: Args): { today: string; params: Record<string, string> } {
+  const name = optString(a.time_zone);
+  const named = name ? Zone.named(name) : null;
+  // An assistant can correct a wrong name; a report silently in UTC it would not notice.
+  if (name && !named) throw new HttpError(400, "time_zone must be an IANA time zone, e.g. Europe/Madrid");
+  const offset = typeof a.tz_offset_minutes === "number" ? a.tz_offset_minutes : 0;
+  return {
+    today: (named ?? Zone.fixed(offset)).date(Date.now()),
+    params: name ? { tz: name } : { tzOffset: String(offset) },
+  };
 }
 
 /**
@@ -407,20 +421,20 @@ export const TOOLS: Tool[] = [
       properties: {
         start: str("YYYY-MM-DD, inclusive (default: first day of this month)"),
         end: str("YYYY-MM-DD, inclusive (default: today)"),
+        time_zone: str("IANA time zone for day boundaries, e.g. Europe/Madrid (follows clock changes)"),
         tz_offset_minutes: {
           type: "integer",
-          description: "Minutes east of UTC for day boundaries, e.g. 60 for CET",
+          description: "Instead of time_zone: minutes east of UTC, e.g. 60 for CET",
         },
         client: str("Optional client id or name; 'none' = boards without a client"),
       },
     },
     async handler(a, { who, env }) {
-      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
-      const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
+      const { today, params } = localDay(a);
       const url = new URL("https://internal.invalid/api/reports");
       url.searchParams.set("start", optString(a.start) ?? `${today.slice(0, 8)}01`);
       url.searchParams.set("end", optString(a.end) ?? today);
-      url.searchParams.set("tzOffset", String(tz));
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
       const ref = optString(a.client);
       if (ref) url.searchParams.set("client_id", (await clients.resolveClientRef(env, who, ref)) ?? "none");
       return reports.computeReport(url, who, env);
@@ -429,7 +443,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_timesheet",
     description:
-      "Time tracked per day, task, board and client over a date range, plus money earned per currency (amount_minor = cents). Defaults to today (UTC unless tz_offset_minutes given).",
+      "Time tracked per day, task, board and client over a date range, plus money earned per currency (amount_minor = cents). Defaults to today (UTC unless time_zone or tz_offset_minutes given).",
     scope: "read",
     annotations: { readOnlyHint: true },
     inputSchema: {
@@ -437,9 +451,10 @@ export const TOOLS: Tool[] = [
       properties: {
         start: str("YYYY-MM-DD, inclusive (default today)"),
         end: str("YYYY-MM-DD, inclusive (default = start or today)"),
+        time_zone: str("IANA time zone for day boundaries, e.g. Europe/Madrid (follows clock changes)"),
         tz_offset_minutes: {
           type: "integer",
-          description: "Minutes east of UTC for day boundaries, e.g. 60 for CET",
+          description: "Instead of time_zone: minutes east of UTC, e.g. 60 for CET",
         },
         client: str(
           "Optional client id or name to report on one client only; 'none' = boards without a client",
@@ -447,14 +462,13 @@ export const TOOLS: Tool[] = [
       },
     },
     async handler(a, { who, env }) {
-      const tz = typeof a.tz_offset_minutes === "number" ? Math.max(-840, Math.min(840, a.tz_offset_minutes)) : 0;
-      const today = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
+      const { today, params } = localDay(a);
       const start = optString(a.start) ?? today;
       const end = optString(a.end) ?? (optString(a.start) ? start : today);
       const url = new URL("https://internal.invalid/api/timesheet");
       url.searchParams.set("start", start);
       url.searchParams.set("end", end);
-      url.searchParams.set("tzOffset", String(tz));
+      for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
       const ref = optString(a.client);
       if (ref) {
         url.searchParams.set(

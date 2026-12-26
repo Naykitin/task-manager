@@ -10,7 +10,7 @@ import { teamActivityEnabled } from "../lib/flags.ts";
 import { deduplicateEntries, type DeduplicatedResult } from "../lib/timeOverlap.ts";
 import { BY_LOGIN, BY_LOGIN_MAX_DAYS, BY_LOGIN_WHERE, periodWindow } from "./timesheet.ts";
 
-// GET /api/reports?start=&end=&tzOffset=&client_id= (client_id: an id, or "none").
+// GET /api/reports?start=&end=&tz=&tzOffset=&client_id= (client_id: an id, or "none").
 // Finished time of everyone in the account on the boards the caller may see, summed
 // per client, per board and per person: total, billable (a rate above 0 on a client that is not a
 // personal project) and money per currency; plus every budget the caller may see and
@@ -51,7 +51,7 @@ const RATE_SQL = `COALESCE(te.rate_minor, cl.rate_minor) AS rate_minor,
 export async function computeReport(url: URL, who: Identity, env: Env): Promise<ReportResponse> {
   requirePlan(who, "reports");
   await autoStopExpired(env, who.actorId, who.autoStopHours);
-  const { start, end, tzOffsetMin, startBoundary, endBoundary } = periodWindow(url);
+  const { start, end, days, zone, startBoundary, endBoundary } = periodWindow(url);
   const vis = visibleBoards(who, "b");
   const clientFilter = url.searchParams.get("client_id");
   const binds: unknown[] = [...vis.binds, startBoundary, endBoundary];
@@ -68,7 +68,7 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
 
   // Logins first for ranges up to ~3 months (see BY_LOGIN in timesheet.ts); the Reminders
   // budget check asks for today and read ~8.7k rows on a big account.
-  const byLogin = (Date.parse(endBoundary) - Date.parse(startBoundary)) / 86_400_000 <= BY_LOGIN_MAX_DAYS;
+  const byLogin = days <= BY_LOGIN_MAX_DAYS;
   const { results } = await env.DB.prepare(
     `SELECT te.started_at AS started_at, te.ended_at AS ended_at,
             te.duration_seconds AS duration_seconds, te.user_id AS user_id,
@@ -169,7 +169,7 @@ export async function computeReport(url: URL, who: Identity, env: Env): Promise<
     clients,
     boards,
     people,
-    budgets: await budgetStatuses(env, who, clientFilter, tzOffsetMin),
+    budgets: await budgetStatuses(env, who, clientFilter, zone),
   };
   // Billable time tells which clients have a rate: part of money, like the amounts.
   if (!who.seesMoney) {

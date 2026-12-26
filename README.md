@@ -109,11 +109,11 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 | GET | `/api/timer/active` | the caller's running timer with its task and board, or `{"active": null}` |
 | GET  | `/api/tasks/:id/time-entries` | history for a task |
 | POST | `/api/tasks/:id/time-entries` | `{ started_at, ended_at }` — add a manual entry |
-| GET  | `/api/time-entries?start=&end=&tzOffset=` | your own finished entries in a period (at most 92 days) |
+| GET  | `/api/time-entries?start=&end=&tz=&tzOffset=` | your own finished entries in a period (at most 92 days) |
 | PATCH / DELETE | `/api/time-entries/:id` | edit / delete a time entry directly |
-| GET  | `/api/reports?start=&end=&tzOffset=&client_id=` | totals, billable time and money per client and board, plus every budget with how much is used (`ratio`, 0.8+ = warning) |
-| GET  | `/api/timesheet?start=&end=&tzOffset=` | grouped by day/task/board + total |
-| GET  | `/api/timesheet/export?start=&end=&tzOffset=` | CSV download |
+| GET  | `/api/reports?start=&end=&tz=&tzOffset=&client_id=` | totals, billable time and money per client and board, plus every budget with how much is used (`ratio`, 0.8+ = warning) |
+| GET  | `/api/timesheet?start=&end=&tz=&tzOffset=` | grouped by day/task/board + total |
+| GET  | `/api/timesheet/export?start=&end=&tz=&tzOffset=` | CSV download |
 | GET  | `/api/voice-notes/availability` | `{ available }` — Voice Inbox switched on in Settings and an Anthropic key available |
 | GET  | `/api/voice-notes` | list your voice notes, `?status=pending\|reviewed\|discarded` |
 | POST | `/api/voice-notes` | `{ transcript }` — store a raw note, status `pending` |
@@ -130,8 +130,9 @@ the session cookie. Data is scoped to the logged-in user's **account** (see
 
 Anyone but the owner calling an `/api/account/members` route gets `403`.
 
-`tzOffset` is minutes east of UTC (`-new Date().getTimezoneOffset()`); the client
-sends it automatically so day boundaries match your local day.
+`tz` is an IANA time zone (`Europe/Madrid`), so day boundaries match your local day on
+both sides of a clock change. Without a usable one, `tzOffset` counts: minutes east of UTC,
+the same for the whole period. The client sends both automatically.
 
 ---
 
