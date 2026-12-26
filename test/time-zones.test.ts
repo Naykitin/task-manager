@@ -57,6 +57,20 @@ describe("Zone", () => {
     }
   });
 
+  it("ends its search on old dates whose offsets have seconds", () => {
+    for (const [name, year, month, day] of [["Europe/Madrid", 1900, 11, 31], ["Africa/Monrovia", 1972, 0, 7], ["Europe/Paris", 1911, 2, 11]] as const) {
+      const wall = Date.UTC(year, month, day);
+      const zone = Zone.named(name)!;
+      expect(zone.date(zone.moment(wall)), name).toBe(iso(wall).slice(0, 10));
+    }
+  });
+
+  it("takes any junk as an offset", () => {
+    for (const bad of [{ toString: 1, valueOf: 1 }, [], true, null, NaN, "x"]) {
+      expect(Zone.of(null, bad).date(Date.parse("2026-07-01T23:59:00Z"))).toBe("2026-07-01");
+    }
+  });
+
   it("starts the month with the offset of its first day", () => {
     expect(monthStart(madrid, Date.parse("2026-10-28T12:00:00Z"))).toBe("2026-09-30T22:00:00.000Z");
     expect(monthStart(Zone.fixed(60), Date.parse("2026-10-31T23:30:00Z"))).toBe("2026-10-31T23:00:00.000Z");

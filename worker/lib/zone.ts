@@ -2,7 +2,8 @@
 // ("Europe/Madrid") knows the clock changes, so a July day is right when asked for in
 // winter. Apps that send only an offset in minutes get that one offset for every date.
 
-const MINUTE = 60_000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 const DAY = 86_400_000;
 
 export class Zone {
@@ -14,7 +15,9 @@ export class Zone {
 
   /** Real offsets lie within -12h..+14h; clamped so a junk value cannot break the date maths. */
   static fixed(offsetMin: unknown): Zone {
-    const ms = Math.max(-840, Math.min(840, Number(offsetMin ?? 0) || 0)) * MINUTE;
+    // Number() throws on some objects, and this comes straight from a request body.
+    const min = typeof offsetMin === "number" || typeof offsetMin === "string" ? Number(offsetMin) || 0 : 0;
+    const ms = Math.round(Math.max(-840, Math.min(840, min))) * MINUTE;
     return new Zone(() => ms);
   }
 
@@ -74,11 +77,13 @@ export class Zone {
     const a = wall - this.offset(wall - DAY);
     const b = wall - this.offset(wall + DAY);
     if (a === b) return a;
-    // A clock change is near: look for the first minute at or after the wall time.
-    let low = Math.min(a, b) - MINUTE;
+    // A clock change is near: look for the first second at or after the wall time.
+    // Seconds, not minutes: offsets of a century ago have them (Madrid was -0:14:44), and a
+    // step that does not divide the gap would never end.
+    let low = Math.min(a, b) - SECOND;
     let high = Math.max(a, b);
-    while (high - low > MINUTE) {
-      const mid = low + Math.floor((high - low) / 2 / MINUTE) * MINUTE;
+    while (high - low > SECOND) {
+      const mid = low + Math.floor((high - low) / 2 / SECOND) * SECOND;
       if (mid + this.offset(mid) >= wall) high = mid;
       else low = mid;
     }
