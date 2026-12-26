@@ -27,7 +27,7 @@ controller of that data and we process it on your behalf as a processor. The
 
 | Data | Purpose | Legal basis (GDPR art. 6) |
 |---|---|---|
-| **Account:** email, password (stored only as a salted PBKDF2 hash), account creation date, role in an account (owner, member, viewer) | Create and secure your account, sign you in | Contract (6.1.b) |
+| **Account:** email, password (stored only as a salted PBKDF2 hash), display name and avatar if you set them, account creation date, role in an account (owner, member, viewer) | Create and secure your account, sign you in | Contract (6.1.b) |
 | **Your content:** boards, columns, tasks, checklists, links, clients and rates, time entries, completed Pomodoro sessions, voice-note transcripts, settings | Provide the service you use | Contract (6.1.b) |
 | **Connections:** API keys and AI-client connections (OAuth) you create, stored as hashes; their names, permissions and last use; a log of actions taken through them (tool, time, success, and for a refused action an error code, never its content or arguments) | Let AI assistants and tools act on your boards, and let you see what they did | Contract (6.1.b) |
 | **Your Anthropic API key** (optional) | Structure voice notes using Claude with your own key | Contract (6.1.b); the key is stored encrypted (AES-256-GCM) |
@@ -35,11 +35,10 @@ controller of that data and we process it on your behalf as a processor. The
 | **Email preferences and sign-in devices:** which optional emails you want (new sign-in and connection alerts, timer reminder and its threshold, budget alerts, getting-started emails) and when you last changed that; for account owners, which budget alerts were already sent for each client and board budget (so each goes out only once); for each device you sign in from, a label of browser family and operating system (for example "Chrome on Windows", stored as a hash, no IP address) with when it was first and last seen | Send the emails you chose; warn you about a sign-in from a device we have not seen for your account | Contract and legitimate interest in security (6.1.b, 6.1.f) |
 | **Sign-in with Google** (only if you use "Continue with Google"): the identifier Google gives your Google account for our app, and the email address Google confirmed, as it was when you connected it; when connected | Let you sign in with your Google account; link it to your login | Contract (6.1.b). We ask Google only for your email address (scopes `openid` and `email`), never for your contacts, files or profile. You can disconnect it in Settings |
 | **Acceptance of these terms:** version and time | Prove what you agreed to and when | Legal obligation and legitimate interest (6.1.c, 6.1.f) |
-| **Technical data:** IP address, browser user agent, request time, path and query string (including visits to the website and public client links; for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
+| **Technical data:** IP address, browser user agent, request time, path and query string (including visits to the website; for example, a one-click unsubscribe link carries a token that identifies your login and the email type) | Keep the service secure: rate limiting, bot checks (sign-up, sign-in, password reset, connecting an AI assistant, contact form), abuse prevention, short-lived logs | Legitimate interest in security (6.1.f) |
 | **Error reports:** error message, stack trace, page or API path (without query strings; record ids replaced) and the paths of recent requests, and app version | Find and fix bugs | Legitimate interest (6.1.f). We send no user, email, IP, cookies, request bodies or content, and no details of your device (browser, operating system, device type, screen, language, time zone). Reports from your browser go to our own server first, which checks them, removes anything else and passes them on to Sentry, so Sentry does not see your IP address. Any location Sentry derives from the address a report comes from is that of Cloudflare's network, not yours |
 | **Website analytics** (home page naykit.com only, only if you accept the cookie banner): pages and parts of the page you use, page title and address, approximate location, device and browser type and version, screen size, browser language, and Google's random client and visit identifiers, through Google Analytics cookies (see the [Cookie Policy](/legal/cookies)) | Understand which parts of the website help, to improve it | Consent (6.1.a), withdrawable at any time with Cookie settings on the home page. Not used in the app; no account data, no advertising features |
 | **Getting-started emails** (only if you tick the box at sign-up or turn them on in Settings → Notifications): your email address and whether you have done the first steps (a task of your own, time tracked, an AI assistant connected), so the one follow-up email lists only the steps still missing | Send a welcome email and at most one email with tips about the free product you already use | Consent (6.1.a). Off unless you turn it on; turn it off at any time in Settings or with the one-click link in each of these emails. No offers, prices or tracking |
-| **Billing** (when paid plans start): plan, subscription status and dates, and the identifiers our payment provider gives us | Run your subscription | Contract (6.1.b); invoices: legal obligation (6.1.c) |
 | **Support messages** you send us, by email or with the contact form on our website (your email address, your message and, if you give it, your name) | Answer you | Contract (6.1.b) when you are a user asking about your account; otherwise our legitimate interest in answering the person who wrote to us (6.1.f). Contact form messages are not stored in our database: they are sent as an email to our mailbox (see section 4), and the form is protected by the bot check (Turnstile) |
 
 **What you must give us.** To create an account you need an email address and
@@ -72,15 +71,12 @@ Any other marketing emails only with your separate consent (we send none today).
 (ids, dates, counts), not boards or tasks. We access content only when you ask
 us to in a support request, or when the law requires it.
 
-**Payment card details** never reach us: payments are handled by Paddle (see
-section 4).
-
 ## 3. How long we keep it
 
 | Data | Kept |
 |---|---|
 | Account and content | Until you delete it or your account. Deletion is immediate in the live database. |
-| Backups | When enabled: daily backups in the EU, each encrypted with our own key (AES-256-GCM) before storage, kept 30 days, then deleted. A deleted account disappears from all backups within 30 days. VERIFY (backups are not enabled yet). |
+| Backups | Daily backups in the EU, each encrypted with our own key (AES-256-GCM) before storage, kept 30 days, then deleted. A deleted account disappears from all backups within 30 days. VERIFY (backups are not enabled yet). |
 | Ids of deleted logins | 90 days, only to delete them again if a backup ever has to be restored; removed by the next account deletion after that. No email or content. |
 | Connection activity log | 90 days, then deleted automatically. |
 | Signed-in devices (sessions) | A session works until you sign out (or sign out everywhere), at most 30 days. Your browser deletes the sign-in cookie when it closes, unless you ticked "Keep me signed in" (see the Cookie Policy). The record of an ended session (times and user agent) is deleted the next time you sign in, or with your login or account. |
@@ -91,12 +87,13 @@ section 4).
 | Security logs (IP, path) at our hosting provider | At most 7 days (the longest Cloudflare Workers Logs keeps them). |
 | Error reports | Up to 90 days (Sentry's retention: 30 days on its free plan, 90 days on its Team plan). |
 | Website analytics (Google Analytics) | Visit-level data 2 months at Google (Google keeps only aggregated reports longer); the cookies up to 13 months (400 days) from your last visit, deleted when you reject them, or at your first visit after your consent expires (1 year); your choice in your browser for 1 year |
-| Billing and invoice records | 6 years under Spanish commercial law (Código de Comercio art. 30; tax limitation is 4 years under LGT art. 66). VERIFY (gestor). |
 | Support messages | Up to 2 years after the conversation ends, unless needed longer for a claim. |
 
 Members added to an account are deleted with the account. A member who leaves
-or is removed is deleted; the hours they tracked stay in the owner's account,
-because they are part of the owner's business records.
+or is removed loses their login, and it is deleted; what they did in the account
+stays with the owner, as part of the owner's business records: the hours they
+tracked, their finished Pomodoro sessions, the text of their voice notes, and the
+tasks and other content they created.
 
 ## 4. Who else receives data
 
@@ -107,7 +104,7 @@ use the data to provide their service to us.
 |---|---|---|
 | **Cloudflare, Inc.** | Hosting, database and backups, network security, bot check (Turnstile) | Database and backups stored in the EU (EU jurisdiction). Requests are served from Cloudflare's global network. US company: EU–US Data Privacy Framework and Standard Contractual Clauses. |
 | **Google Ireland Ltd / Google LLC** (Google Analytics) | Website analytics on naykit.com, only with your consent | Google LLC is a US company: Data Privacy Framework and Standard Contractual Clauses (Google's data processing terms). |
-| **Zoho Corporation B.V.** (Zoho Mail) | Our mailbox: emails to our @naykit.com addresses and contact form messages arrive and are kept there | Zoho's EU data centre (zoho.eu). Zoho's data processing addendum includes EU Standard Contractual Clauses (GDPR art. 46(2)(c)) for any remote support or maintenance access by Zoho Corporation Pvt. Ltd. (India). VERIFY (owner: accept Zoho's DPA in the Zoho Mail admin). |
+| **Zoho Corporation B.V.** (Zoho Mail) | Our mailbox: emails to our @naykit.com addresses and contact form messages arrive and are kept there | Zoho's EU data centre (zoho.eu). Zoho's data processing addendum includes EU Standard Contractual Clauses (GDPR art. 46(2)(c)) for any remote support or maintenance access by Zoho Corporation Pvt. Ltd. (India). |
 | **Functional Software, Inc. (Sentry)** | Error reports (no account data and no device details; reports from your browser reach Sentry through our server, so Sentry does not see your IP address, see above) | Stored in Germany (EU region). US company: Data Privacy Framework and Standard Contractual Clauses. |
 | **Scaleway SAS** | Sending service emails, and delivering contact form messages to our mailbox: recipient address, subject and text. The message content is deleted after delivery; delivery records (recipient, subject, status, time) are kept while our sending domain is active | France (EU). No transfer outside the EU. |
 
@@ -120,32 +117,25 @@ and on the Commission's Standard Contractual Clauses (GDPR art. 46(2)(c),
 in each provider's data processing terms. Write to us for a copy of the clauses
 that apply.
 
-> VERIFY before publishing: each provider's current DPA is accepted in its
-> dashboard; Cloudflare, Google and Sentry Data Privacy Framework certification
-> is active; Scaleway DPA accepted (legal register item 21).
+> VERIFY (owner, before publishing): the data processing agreements of
+> Cloudflare, Google, Zoho, Sentry and Scaleway are accepted and saved; Cloudflare,
+> Google and Sentry are active on the Data Privacy Framework list.
 
 **Cloudflare's bot check.** For Turnstile, Cloudflare also uses the signals of
 the check (IP address, TLS fingerprint, user agent, the site it runs on) as an
 independent controller to improve its bot detection, under its
 [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/).
 
-**Paddle as merchant of record** (when paid plans start). Paddle.com Market
-Limited (United Kingdom, covered by an EU adequacy decision) sells the
-subscription to you and is responsible for checkout, payment, invoice, VAT and
-subscription management. For that Paddle acts as an independent controller
-under its own [privacy notice](https://www.paddle.com/legal/privacy), not as
-our processor. You give your payment details to Paddle, not to us; Paddle tells
-us your plan, subscription status and its identifiers.
-
 **Data you choose to send elsewhere:**
 
-- **Anthropic (Claude).** If you save your own Anthropic API key and choose to
-  structure a voice note, the note's text and an overview of the board you structure it for (board
+- **Anthropic (Claude).** If the account owner has saved an Anthropic API key and you choose
+  to structure a voice note, the note's text and an overview of the board you structure it for (board
   and column names, task ids, titles, the start of each description, and
   links between those tasks) are sent to
-  Anthropic PBC (USA) with your key, under your own agreement with Anthropic,
-  so it can suggest where the note belongs. We send nothing to Anthropic
-  without your key and your action.
+  Anthropic PBC (USA) with that key, under the owner's agreement with Anthropic,
+  so it can suggest where the note belongs. In a shared account the owner's key
+  is used for the members' notes too. We send nothing to Anthropic unless the
+  owner has saved a key and someone chooses to structure a note.
 - **AI assistants and tools you connect** (for example Claude, ChatGPT or
   Cursor through MCP or an API key) receive the data you let them read, under
   the permissions you grant. Those services are run by their providers, under
@@ -155,9 +145,7 @@ us your plan, subscription status and its identifiers.
   sign-in as an independent controller under its own privacy policy, and tells
   us only your Google account identifier and your confirmed email address. Our
   use of that data follows the Google API Services User Data Policy, including
-  its Limited Use requirements. VERIFY (lawyer: Google's role as independent
-  controller, not our processor; whether the Google entity and the DPF/SCC
-  wording need naming; the consent screen's links point to this policy).
+  its Limited Use requirements.
 - **Voice input** uses your browser's or device's speech recognition. Depending
   on your browser, the audio may be processed by its maker (for example Google
   for Chrome); it never reaches us as audio, only the text you save.

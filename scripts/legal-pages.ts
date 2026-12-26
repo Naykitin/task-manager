@@ -1,5 +1,6 @@
 // Builds the legal pages (/legal/terms, /legal/privacy, …) from legal/*.md into
-// public/legal/*.html, so the static assets serve them at clean URLs. Runs from
+// public/legal/*.html, and their Spanish versions (/legal/es/terms, …) from
+// legal/es/*.md, so the static assets serve them at clean URLs. Runs from
 // the Vite config on every dev start and build; the output is gitignored.
 //
 // A page is a DRAFT while its text still has a {{PLACEHOLDER}} or a VERIFY note:
@@ -11,16 +12,34 @@
 // tables, block quotes, links, bold, italics and inline code. Everything is
 // escaped; links are limited to http(s), mailto and site-relative paths.
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const PAGES: { file: string; slug: string; title: string }[] = [
-  { file: "terms.md", slug: "terms", title: "Terms of Service" },
-  { file: "privacy.md", slug: "privacy", title: "Privacy Policy" },
-  { file: "cookies.md", slug: "cookies", title: "Cookie Policy" },
-  { file: "legal-notice.md", slug: "notice", title: "Legal Notice" },
-  { file: "dpa.md", slug: "dpa", title: "Data Processing Agreement" },
+type Lang = "en" | "es";
+const PAGES: { file: string; slug: string; title: Record<Lang, string> }[] = [
+  { file: "terms.md", slug: "terms", title: { en: "Terms of Service", es: "Condiciones del servicio" } },
+  { file: "privacy.md", slug: "privacy", title: { en: "Privacy Policy", es: "Política de privacidad" } },
+  { file: "cookies.md", slug: "cookies", title: { en: "Cookie Policy", es: "Política de cookies" } },
+  { file: "legal-notice.md", slug: "notice", title: { en: "Legal Notice", es: "Aviso legal" } },
+  { file: "dpa.md", slug: "dpa", title: { en: "Data Processing Agreement", es: "Contrato de encargo de tratamiento" } },
 ];
+const PATH: Record<Lang, string> = { en: "/legal/", es: "/legal/es/" };
+const WORDS: Record<Lang, { back: string; legal: string; other: string; draft: (n: number) => string }> = {
+  en: {
+    back: "back to the site",
+    legal: "Legal",
+    other: "Español",
+    draft: (n) =>
+      `<strong>Draft — not in effect.</strong> This text is still being prepared and has ${n} open item${n === 1 ? "" : "s"} (highlighted). It does not bind you or us yet.`,
+  },
+  es: {
+    back: "volver al sitio",
+    legal: "Textos legales",
+    other: "English",
+    draft: (n) =>
+      `<strong>Borrador, no está en vigor.</strong> Este texto aún se está preparando y tiene ${n} ${n === 1 ? "punto pendiente" : "puntos pendientes"} (resaltados). Todavía no obliga a nadie.`,
+  },
+};
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -119,15 +138,15 @@ function markdown(md: string): string {
   return out.join("\n");
 }
 
-function page(title: string, slug: string, body: string, draft: number): string {
+function page(lang: Lang, title: string, slug: string, body: string, draft: number): string {
+  const w = WORDS[lang];
+  const other: Lang = lang === "en" ? "es" : "en";
   const nav = PAGES.map(
-    (p) => `<a href="/legal/${p.slug}"${p.slug === slug ? ' aria-current="page"' : ""}>${esc(p.title)}</a>`,
+    (p) => `<a href="${PATH[lang]}${p.slug}"${p.slug === slug ? ' aria-current="page"' : ""}>${esc(p.title[lang])}</a>`,
   ).join("");
-  const banner = draft
-    ? `<div class="draft" role="note"><strong>Draft — not in effect.</strong> This text is still being prepared and has ${draft} open item${draft === 1 ? "" : "s"} (highlighted). It does not bind you or us yet.</div>`
-    : "";
+  const banner = draft ? `<div class="draft" role="note">${w.draft(draft)}</div>` : "";
   return `<!doctype html>
-<html lang="en">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -138,13 +157,16 @@ ${draft ? '<meta name="robots" content="noindex, nofollow" />\n' : ""}<link rel=
 <body>
 <header class="top">
   <a class="brand" href="/landing/"><img src="/favicon.svg" alt="" width="26" height="26" /><span>NAYKIT</span></a>
-  <a class="back" href="/landing/">&larr; back to the site</a>
+  <nav class="top__links">
+    <a class="back" href="${PATH[other]}${slug}" lang="${other}" hreflang="${other}">${w.other}</a>
+    <a class="back" href="/landing/">&larr; ${w.back}</a>
+  </nav>
 </header>
 <main class="doc">
 ${banner}
 ${body}
 </main>
-<footer class="links"><nav aria-label="Legal">${nav}</nav></footer>
+<footer class="links"><nav aria-label="${w.legal}">${nav}</nav></footer>
 </body>
 </html>
 `;
@@ -154,7 +176,8 @@ ${body}
  * The owner's identity (name, NIF, address, courts) is not in git: the repository is
  * public. legal/*.md keep {{OWNER_NAME}}-style placeholders; at build they are filled
  * from private/legal-identity.json (local only, never committed), e.g.
- *   { "OWNER_NAME": "...", "NIF": "...", "ADDRESS": "...", "COURTS_CITY": "..." }
+ *   { "OWNER_NAME": "...", "NIF": "...", "ADDRESS": "...", "COURTS_CITY": "...", "EFFECTIVE_DATE": "2027-01-15" }
+ * EFFECTIVE_DATE (YYYY-MM-DD, the same as TERMS_VERSION) is written out in each language.
  * Without the file (or a key) the placeholder stays and the page is a draft. Only
  * plain text values (no markup characters) are used.
  */
@@ -169,24 +192,48 @@ function identity(root: string): Record<string, string> {
   return out;
 }
 
-function fill(md: string, values: Record<string, string>): string {
-  return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k: string) => values[k] ?? m);
+function fill(md: string, values: Record<string, string>, lang: Lang): string {
+  return md.replace(/\{\{([A-Z0-9_]+)\}\}/g, (m, k: string) => {
+    const v = values[k];
+    if (v === undefined || k !== "EFFECTIVE_DATE") return v ?? m;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T00:00:00Z`) : null;
+    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== v) return m; // no such date: stays a draft
+    return day.toLocaleDateString(lang === "es" ? "es-ES" : "en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  });
 }
 
-/** Writes public/legal/<slug>.html for every legal text; returns the draft count. */
+/**
+ * The landing's contact form must name the controller next to the form (LOPDGDD art. 11.2):
+ * "Naykit" in the source, the owner's name in a build that knows it.
+ */
+export function nameController(html: string, root: string): string {
+  const name = identity(root).OWNER_NAME;
+  return name ? html.replace(/(<span data-controller>)[^<]*(<\/span>)/, (_, a: string, b: string) => a + esc(name) + b) : html;
+}
+
+/** Writes public/legal/<slug>.html and public/legal/es/<slug>.html for every legal text; returns the draft count. */
 export function buildLegalPages(root: string): number {
   const values = identity(root);
   const out = join(root, "public", "legal");
   rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
+  mkdirSync(join(out, "es"), { recursive: true });
   let drafts = 0;
-  const sources = new Set(readdirSync(join(root, "legal")));
+  // An open note in one language keeps both versions of that text drafts.
+  const notes = (p: { file: string }) =>
+    Math.max(...["", "es"].map((sub) => (readFileSync(join(root, "legal", sub, p.file), "utf8").match(/\bVERIFY\b/g) ?? []).length));
+  // The two languages say the same: a section or table row in only one of them is a mistake.
   for (const p of PAGES) {
-    if (!sources.has(p.file)) continue;
-    const md = fill(readFileSync(join(root, "legal", p.file), "utf8"), values);
-    const open = (md.match(/\{\{[A-Z0-9_]+\}\}|\bVERIFY\b/g) ?? []).length;
-    if (open) drafts++;
-    writeFileSync(join(out, `${p.slug}.html`), page(p.title, p.slug, markdown(md), open));
+    const [en, es] = ["", "es"].map((sub) => (readFileSync(join(root, "legal", sub, p.file), "utf8").match(/^(#+ |\||\s*- )/gm) ?? []).length);
+    if (en !== es) throw new Error(`legal/${p.file} and legal/es/${p.file} differ: ${en} and ${es} headings, rows and list items`);
+  }
+  for (const lang of ["en", "es"] as const) {
+    const sub = lang === "en" ? "" : lang;
+    for (const p of PAGES) {
+      const md = fill(readFileSync(join(root, "legal", sub, p.file), "utf8"), values, lang);
+      const open = (md.match(/\{\{[A-Z0-9_]+\}\}/g) ?? []).length + notes(p);
+      if (open) drafts++;
+      writeFileSync(join(out, sub, `${p.slug}.html`), page(lang, p.title[lang], p.slug, markdown(md), open));
+    }
   }
   return drafts;
 }

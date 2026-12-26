@@ -62,11 +62,6 @@ independent controller to improve its bot detection (see the
 [Privacy Policy](/legal/privacy), section 4, and Cloudflare's
 [Turnstile privacy addendum](https://www.cloudflare.com/turnstile-privacy-policy/)).
 
-> VERIFY (lawyer): whether a bot check (and the `cf.turnstile.u` entry its frame stores)
-> on sign-up and the contact form counts as strictly necessary security under
-> LSSI-CE art. 22.2, as the AEPD guide's "technical cookies" (section 2.1.2,
-> fraud control linked to the security of the service) suggest.
-
 ## Error reports
 
 If the app hits an error, your browser sends an error report to our own
@@ -77,10 +72,6 @@ page. Our server checks the report, removes anything else and passes it on to
 Sentry, so Sentry does not see your IP address. Nothing is stored in your browser for this, and the report carries no
 account data, cookies or content. Details are in the
 [Privacy Policy](/legal/privacy), section 2.
-
-> VERIFY (lawyer): the report still uses what the app itself has in the
-> browser (the error, the page path, recent requests); whether that is covered
-> by the art. 5(3) ePrivacy / LSSI 22.2 exemption as strictly necessary.
 
 ## Website analytics (only with your consent)
 
@@ -113,10 +104,6 @@ the Standard Contractual Clauses in Google's data processing terms (GDPR art.
 (also at the bottom of the home page). Reject stops Google Analytics (the page reloads if it
 was running) and deletes the `_ga` cookies. You can also delete them in your
 browser settings.
-
-> VERIFY (lawyer, register row 29): banner wording and layout against the AEPD
-> cookie guide (checked by us against its sections 3.1.2.2 and 3.2.8–3.2.9;
-> not reviewed by a lawyer).
 
 ## Managing cookies
 

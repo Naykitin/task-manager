@@ -11,6 +11,8 @@ required by Article 28 of the GDPR. It is accepted together with the Terms, in
 electronic form (GDPR art. 28(9)); no signature is needed. A countersigned copy
 is available on request at [privacy@naykit.com](mailto:privacy@naykit.com).
 
+It is available in English and in [Spanish](/legal/es/dpa).
+
 ## 1. Subject and duration
 
 The Processor processes Customer Data only to provide the Service described in
@@ -23,8 +25,7 @@ categories of data subjects are in Annex I.
 The Processor processes Customer Data only on the Customer's documented
 instructions, including with regard to transfers to countries outside the
 EU/EEA. The Terms, this DPA and the Customer's use and configuration of the
-Service (including the members, client links, API keys and AI clients the
-Customer sets up) are those instructions. The Processor does not use Customer
+Service (including the members, API keys and AI clients the Customer sets up) are those instructions. The Processor does not use Customer
 Data for its own purposes: not for analytics, advertising, profiling or
 training AI models. The Processor tells the Customer without delay if, in its
 opinion, an instruction breaks data protection law.
@@ -71,8 +72,7 @@ The Processor will announce any new or replaced sub-processor at least
 30 days in advance by email to the account owner and in the
 [Privacy Policy](/legal/privacy), with what it will do and where. The Customer
 may object on reasonable data protection grounds within that period; if no
-solution is found, the Customer may terminate and receives a refund of the
-unused prepaid period.
+solution is found, the Customer may end the agreement at once.
 
 Services the Customer connects on its own initiative (AI assistants, the
 Customer's own Anthropic API key, the browser's speech recognition) are not
@@ -159,8 +159,8 @@ incorporate them.
 | | |
 |---|---|
 | **Data subjects** | The Customer's members and viewers (logins of the account); the Customer's clients and their contacts, as entered by the Customer; any person mentioned in tasks, notes or voice transcripts |
-| **Categories of data** | Login emails, roles, display names and chosen avatars; which clients each member or viewer can see; names, rates, currency and budgets of clients; task, checklist and board content; time entries (who, when, how long, rate); Pomodoro sessions; voice-note transcripts; client link settings; a log of the actions taken by connected AI clients (kept 90 days). The Service is not designed for special categories of data (GDPR art. 9); the Customer should not store them |
-| **Nature and purpose** | Storage, organisation, display, search, export and deletion of Customer Data to provide task boards, time tracking, timesheets, reports, client links and AI access, as described in the Terms; sending the service emails the Customer and its logins receive |
+| **Categories of data** | Login emails, roles, display names and chosen avatars; which clients each member or viewer can see; names, rates, currency and budgets of clients; task, checklist and board content; time entries (who, when, how long, rate); Pomodoro sessions; voice-note transcripts; a log of the actions taken by connected AI clients (kept 90 days). The Service is not designed for special categories of data (GDPR art. 9); the Customer should not store them |
+| **Nature and purpose** | Storage, organisation, display, search, export and deletion of Customer Data to provide task boards, time tracking, timesheets, reports and AI access, as described in the Terms; sending the service emails the Customer and its logins receive |
 | **Duration** | For the life of the account; see section 10 |
 
 ## Annex II: Technical and organisational measures
@@ -203,18 +203,10 @@ incorporate them.
 | Functional Software, Inc. (Sentry) (USA) | Error reporting (minimised and pseudonymous: no user, email, cookies, content or device details; relayed through our server, without the user's IP) | Germany | Data Privacy Framework; Standard Contractual Clauses |
 | Scaleway SAS (France) | Sending service emails (recipient address, subject and text; the content is deleted after delivery, delivery records are kept while the sending domain is active) | France (EU) | No transfer outside the EU/EEA |
 
-> VERIFY before publishing (owner): that Cloudflare, Inc. and Functional
-> Software, Inc. are listed as active on the Data Privacy Framework List
-> (dataprivacyframework.gov), and that the Scaleway data processing terms are
-> accepted and its delivery-record retention confirmed (as in the Privacy
-> Policy).
+> VERIFY (owner, before publishing): the same checks as in the Privacy Policy,
+> section 4.
 
-**Not sub-processors.** Paddle.com Market Limited (UK), once paid plans are
-offered, sells subscriptions as merchant of record and processes the account
-owner's billing data as an independent controller under its own privacy
-notice; it receives no Customer Data. "Continue with Google" (optional for
-each login) is not listed either: Google authenticates the person on its own
-page as an independent controller and receives no Customer Data from the
-Processor; the Processor receives the Google account identifier and email
-address. VERIFY (lawyer): that Google is not a sub-processor here, and whether
-the Customer must be told when its members use it.
+**Not a sub-processor.** "Continue with Google" (optional for each login):
+Google authenticates the person on its own page as an independent controller
+and receives no Customer Data from the Processor; the Processor receives the
+Google account identifier and email address.
