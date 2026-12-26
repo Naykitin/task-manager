@@ -908,6 +908,22 @@ a { color: inherit; }
   .tour__panel:not([hidden]) .tour__shot { animation: tour-in 0.5s var(--ease-out); }
 }
 @keyframes tour-in { from { opacity: 0; transform: translateY(8px); } }
+.apps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid rgba(26, 29, 36, 0.12);
+}
+.apps p { font-size: 18px; font-weight: 700; line-height: 1.4; }
+.apps p span { font-weight: 400; color: #4a4f5a; }
+.apps ul { list-style: none; display: flex; flex-wrap: wrap; gap: 12px 26px; }
+.apps li { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.apps li svg { width: 22px; height: 22px; flex: none; }
+.apps .soon { margin-left: 0; font-size: 11px; padding: 3px 10px; }
 @media (max-width: 900px) {
   .tour__panel { grid-template-columns: 1fr; gap: 22px; }
   .tour__tabs { flex-wrap: nowrap; overflow-x: auto; margin-right: -20px; padding-right: 20px; scrollbar-width: none; }
