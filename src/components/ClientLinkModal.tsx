@@ -26,7 +26,7 @@ export function ClientLinkModal(props: { client: Client; hasPro: boolean; onClos
   if (!nativeHost()) return <LinkModal {...props} />;
   return (
     <Modal title={`Client link: ${props.client.name}`} onClose={props.onClose}>
-      <BrowserOnly title="Client link" text="A client's public link is created and changed in the browser: Settings, then Clients.">
+      <BrowserOnly section="clients" title="Client link" text="A client's public link is created and changed in the browser: Settings, then Clients.">
         {null}
       </BrowserOnly>
     </Modal>
