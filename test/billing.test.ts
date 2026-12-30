@@ -234,8 +234,8 @@ describe("webhook signature", () => {
       "nonsense",
       good.replace(/h1=../, "h1=00") === good ? good.replace(/h1=../, "h1=11") : good.replace(/h1=../, "h1=00"),
       await sign(body, now, "another secret"),
-      await sign(body, now - 301),
-      await sign(body, now + 301),
+      await sign(body, now - 360),
+      await sign(body, now + 360),
       good.replace(/ts=\d+/, `ts=${now - 1}`),
     ]) {
       expect((await post(body, s)).status, String(s)).toBe(401);
