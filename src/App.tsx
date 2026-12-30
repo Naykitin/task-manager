@@ -18,6 +18,7 @@ import { StatusProvider } from "./status.tsx";
 import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
+import "./paidReturn.ts"; // reads ?paid=1 before the address bar is cleaned below
 import { sectionOfPath, type Section } from "./settingsSections.ts";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";

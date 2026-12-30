@@ -22,7 +22,7 @@ import {
 import type { Board, Client, ColumnWithTasks, Task } from "../../shared/types.ts";
 import { api, ApiError, editConflictOf } from "../api.ts";
 import { FREE_BOARD_LIMIT, usePerms } from "../permissions.ts";
-import { PRO_NOTE } from "./ProGate.tsx";
+import { useProNote } from "./ProGate.tsx";
 import { useFeatures } from "../features.ts";
 import { PeopleProvider, type PeopleValue } from "../people.tsx";
 import { PresenceProvider } from "../presence.tsx";
@@ -101,6 +101,7 @@ export function BoardView({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const perms = usePerms();
+  const proNote = useProNote();
   const { canEdit, canDeleteBoard, canVoice, isOwner } = perms;
   const features = useFeatures();
   const { user } = useAuth();
@@ -567,7 +568,7 @@ export function BoardView({
 
   const onAddBoard = () => {
     if (!perms.hasPro && boards.length >= FREE_BOARD_LIMIT) {
-      setError(`More than one board is part of Pro. ${PRO_NOTE}`);
+      setError(`More than one board is part of Pro. ${proNote}`);
       return;
     }
     // Limited to some clients: the board must belong to one of them.
@@ -993,7 +994,7 @@ export function BoardView({
                               ? (setBudgetBase(currentBoard.budget ?? null),
                                 setBudgetConflict(null),
                                 setBudgetDraft(draftOf(currentBoard.budget, currentClient?.currency)))
-                              : setError(`Budgets are part of Pro. ${PRO_NOTE}`),
+                              : setError(`Budgets are part of Pro. ${proNote}`),
                         },
                         // Private only means something with other people around; an already
                         // private board can always be made shared again.

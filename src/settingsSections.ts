@@ -5,6 +5,7 @@ import type { User } from "../shared/types.ts";
 
 export type Section =
   | "account"
+  | "plan"
   | "members"
   | "time"
   | "pomodoro"
@@ -16,6 +17,7 @@ export type Section =
 
 export const SECTIONS: { id: Section; label: string }[] = [
   { id: "account", label: "Account" },
+  { id: "plan", label: "Plan" },
   { id: "members", label: "Members" },
   { id: "time", label: "Time tracking" },
   { id: "pomodoro", label: "Pomodoro" },
@@ -33,10 +35,12 @@ export function sectionOfPath(path: string): Section | null {
 }
 
 /** The sections this login sees, in order. */
-export function visibleSections(user: Pick<User, "role"> | null, features: { membersTab: boolean }) {
+export function visibleSections(user: Pick<User, "role" | "billing"> | null, features: { membersTab: boolean }) {
   return SECTIONS.filter((s) => {
     // Members is owner-only (a member never sees the tab), and hidden when the owner turned team features off.
     if (s.id === "members") return features.membersTab;
+    // The owner pays; hidden where Pro is not sold.
+    if (s.id === "plan") return user?.role === "owner" && user.billing === true;
     // Viewers only read: no tracking, voice, clients, data or Pomodoro settings.
     if (user?.role === "viewer") return ["account", "notifications", "appearance", "integrations"].includes(s.id);
     return true;

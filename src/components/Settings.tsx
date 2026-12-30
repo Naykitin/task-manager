@@ -15,6 +15,7 @@ import { useAuth } from "../auth.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon, type RaccoonPose } from "./Raccoon.tsx";
 import { ProBadge, ProGate } from "./ProGate.tsx";
+import { PlanSettings } from "./PlanSettings.tsx";
 import { getTeamMode, setTeamMode, useFeatures, type TeamMode } from "../features.ts";
 import { ApiError, PERMISSIONS_EVENT } from "../api.ts";
 import { AVATARS, AVATAR_TONES, type AvatarKey, type AvatarTone } from "../../shared/avatars.ts";
@@ -43,6 +44,7 @@ import { visibleSections, type Section } from "../settingsSections.ts";
 // The raccoon under the section list takes a pose that fits the section.
 const SECTION_POSE: Record<Section, RaccoonPose> = {
   account: "tools",
+  plan: "jar",
   members: "celebrate",
   time: "clock",
   pomodoro: "focus",
@@ -337,7 +339,7 @@ function AccountSection() {
       </p>
       <p className="muted">
         Plan: <strong>{user?.plan === "team" ? "Team" : user?.plan === "pro" ? "Pro" : "Free"}</strong>
-        {user?.plan === "free" && (
+        {user?.plan === "free" && !user.billing && (
           <>
             {" "}
             · <ProBadge /> is invitation-only during the beta
@@ -486,7 +488,7 @@ function YourDataSection() {
         <h4>{isOwner ? "Delete account" : "Delete my login"}</h4>
         <p className="muted">
           {isOwner
-            ? "Deletes the account for good: every board, task, time entry, client and setting, and the logins of all members and viewers. This cannot be undone."
+            ? "Deletes the account for good: every board, task, time entry, client and setting, and the logins of all members and viewers. A paid Pro subscription is cancelled at once, without a refund. This cannot be undone."
             : `Deletes your login. The hours you tracked stay in ${user?.account_email ?? "the owner"}'s account. This cannot be undone.`}
         </p>
         {!open ? (
@@ -1608,6 +1610,7 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
             <YourDataSection />
           </>
         )}
+        {current === "plan" && <PlanSettings />}
         {current === "members" && user?.role === "owner" &&
           (perms.hasPro ? (
             <BrowserOnly title="Members" text="People and what they may see are managed in the browser.">

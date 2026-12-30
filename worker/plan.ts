@@ -14,12 +14,13 @@ import { HttpError } from "./util.ts";
 //   requireClientSlot - Free keeps to FREE_CLIENT_LIMIT clients
 //
 // The plan belongs to the ACCOUNT (the owner); members and viewers use it.
-// Grants are written only by the operator CLI (scripts/admin). AI assistants
+// Grants are written only by the operator CLI (scripts/admin); paid subscriptions
+// come from Paddle (lib/billing.ts). AI assistants
 // (MCP, API keys, OAuth) work on every plan within the same limits as the app.
 // Losing a plan
 // never deletes anything: what exists stays readable and exportable; only
 // creating more (and Pro-only screens) is refused.
-// Buying Pro (when payments come) needs the owner's email confirmed, like adding
+// Buying Pro (routes/billing.ts) needs the owner's email confirmed, like adding
 // people and client links: verification.ts requireVerifiedOwner.
 // ---------------------------------------------------------------------------
 
@@ -63,13 +64,16 @@ const LABEL: Record<Feature, string> = {
 
 /**
  * SQL expression (for a SELECT on `users u`) yielding the plan of u's account:
- * the best grant that is neither revoked nor expired, else 'free'.
+ * the best grant that is neither revoked nor expired, else Pro while a paid
+ * subscription is live (lib/billing.ts LIVE_SQL, the same statuses), else 'free'.
  */
 export const PLAN_SQL = `COALESCE((SELECT g.plan FROM plan_grants g
      WHERE g.account_id = COALESCE(u.account_id, u.id)
        AND g.revoked_at IS NULL
        AND (g.expires_at IS NULL OR g.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
      ORDER BY CASE g.plan WHEN 'team' THEN 2 WHEN 'pro' THEN 1 ELSE 0 END DESC
+     LIMIT 1), (SELECT 'pro' FROM billing_subscriptions bs
+     WHERE bs.account_id = COALESCE(u.account_id, u.id) AND bs.status IN ('active', 'trialing', 'past_due')
      LIMIT 1), 'free')`;
 
 /** Reads a plan from a row, failing closed to Free on anything unknown. */
@@ -84,7 +88,7 @@ export function hasFeature(who: Pick<Identity, "plan">, feature: Feature): boole
 /** Throws 403 with code "plan_required" unless the account's plan includes `feature`. */
 export function requirePlan(who: Pick<Identity, "plan">, feature: Feature): void {
   if (!hasFeature(who, feature)) {
-    throw new HttpError(403, `${LABEL[feature]} is part of Pro, which is invitation-only during the beta`, "plan_required");
+    throw new HttpError(403, `${LABEL[feature]} is part of Pro`, "plan_required");
   }
 }
 

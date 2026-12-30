@@ -13,6 +13,7 @@ import { removeMemberLogin } from "./members.ts";
 /** A login without a password must have signed in within minutes to confirm deletion. */
 export const REAUTH_WITH_GOOGLE =
   "Sign in with Google again to confirm: log out, choose Continue with Google, then delete from Settings within 10 minutes.";
+import { cancelForDeletion, deletionTombstones } from "../lib/billing.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import {
@@ -67,6 +68,16 @@ async function exportWholeAccount(env: Env, accountId: string) {
     plan_grants: await rows(
       env,
       "SELECT plan, reason, expires_at, created_at, revoked_at FROM plan_grants WHERE account_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    subscriptions: await rows(
+      env,
+      "SELECT id, customer_id, status, price_id, interval, period_ends_at, cancel_at, created_at FROM billing_subscriptions WHERE account_id = ?1 ORDER BY created_at",
+      a,
+    ),
+    checkouts: await rows(
+      env,
+      "SELECT price_id, customer_id, transaction_id, created_at FROM billing_checkouts WHERE account_id = ?1 ORDER BY created_at",
       a,
     ),
     terms_acceptances: await rows(
@@ -264,8 +275,8 @@ export async function deletionSummary(who: Identity, env: Env): Promise<Response
  * The ids of the deleted logins are kept in deleted_accounts so a restored
  * backup can be cleaned again.
  *
- * When billing exists, the subscription must be cancelled with the provider
- * BEFORE this runs.
+ * A live subscription must be cancelled at Paddle BEFORE this runs: lib/billing.ts
+ * cancelForDeletion in the app, a refusal in the operator CLI.
  */
 export async function deleteWholeAccount(env: Env, accountId: string): Promise<void> {
   const now = nowIso();
@@ -299,6 +310,9 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),
+    deletionTombstones(env, accountId, now),
+    s("DELETE FROM billing_subscriptions WHERE account_id = ?1"),
+    s("DELETE FROM billing_checkouts WHERE account_id = ?1"),
     purgeOldDeletedIds(env, now),
     env.DB.prepare(`INSERT OR IGNORE INTO deleted_accounts (id, deleted_at) SELECT id, ?2 FROM (${ACCOUNT_USERS})`).bind(
       accountId,
@@ -335,6 +349,8 @@ export async function deleteAccount(req: Request, who: Identity, env: Env, ctx?:
 
   // The addresses to tell are read before the rows go; the emails go out after.
   if (who.role === "owner") {
+    // Throws (and nothing is deleted) when Paddle cannot confirm the end of the subscription.
+    await cancelForDeletion(env, who.accountId);
     const recipients = await accountDeletionRecipients(env, who.accountId);
     await deleteWholeAccount(env, who.accountId);
     await inBackground(ctx, () => notifyAccountDeleted(env, recipients, req));

@@ -17,6 +17,7 @@
 // Pages reach the Worker through assets.run_worker_first in wrangler.jsonc
 // ("/*" minus the big static folders).
 import type { Env } from "./env.ts";
+import { PAY_PATHS, payPage } from "./payPage.ts";
 import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
 
 /**
@@ -26,7 +27,7 @@ import { SECURITY_TXT_PATH, securityTxt } from "./securityTxt.ts";
  * (run_worker_first exclusions) and are served on every host as they are.
  */
 const SITE_LEGAL = /^\/legal\/(es\/)?(terms|privacy|cookies|notice|dpa)$/;
-const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/analytics.js", "/landing/legal.css", "/landing/og.jpg", "/favicon.svg"]);
+const SITE_FILES = new Set(["/landing/landing.css", "/landing/landing.js", "/landing/analytics.js", "/landing/legal.css", "/landing/pay.js", "/landing/og.jpg", "/favicon.svg"]);
 
 /**
  * The API paths the site host answers itself instead of redirecting: the landing's
@@ -74,6 +75,13 @@ export async function routeByHost(req: Request, env: Env, url: URL, api: boolean
   // sign-in screens) or a NOINDEX deployment such as staging.
   if (!api && path === "/robots.txt" && (env.NOINDEX === "1" || (app && host === app))) {
     return new Response(ROBOTS_NONE, { headers: { ...BASE_HEADERS, "content-type": "text/plain; charset=utf-8" } });
+  }
+  // The pay page loads Paddle's script: only on the site host, never on the app's origin.
+  // Without a host split (local dev) there is only one origin.
+  if (!api && PAY_PATHS.has(path)) {
+    if (app && !site) return notFound();
+    if (site && host !== site) return redirect(`https://${site}/pay${url.search}`, 308);
+    return (await payPage(env, url, app ? `https://${app}` : url.origin)) ?? notFound();
   }
   if (!app) return null;
 

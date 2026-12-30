@@ -508,6 +508,9 @@ describe("the same access rules as the browser", () => {
       ["PUT", "/api/clients/x/link"],
       ["DELETE", "/api/clients/x/link"],
       ["POST", "/api/clients/x/link/rotate"],
+      ["POST", "/api/billing/checkout"],
+      ["POST", "/api/billing/portal"],
+      ["POST", "/api/billing/refresh"],
     ];
     for (const [method, path] of blocked) {
       const r = await call(access_token, path, method, method === "GET" ? undefined : {});

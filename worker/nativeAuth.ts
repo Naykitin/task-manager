@@ -76,6 +76,7 @@ export function requireBrowserFor(who: Identity, method: string, [a, b, c]: (str
     (a === "account" && !NATIVE_ACCOUNT_WRITES.has(b ?? "")) ||
     a === "api-keys" ||
     a === "oauth" ||
+    a === "billing" ||
     (a === "settings" && b === "anthropic-key");
   if (blocked) throw browserRequired();
 }

@@ -32,6 +32,8 @@ export interface User {
    * the app asks before anything else (POST /api/account/terms). Absent: nothing to do.
    */
   terms_pending?: string;
+  /** Pro can be bought or managed on this server (Settings → Plan, the owner in a browser). */
+  billing?: boolean;
   /** The read-only client link is switched on on this server (CLIENT_LINKS). */
   client_links?: boolean;
   /** Colleagues' activity (who is tracking now, People in the report) is switched on (TEAM_ACTIVITY). */

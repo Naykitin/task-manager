@@ -27,6 +27,7 @@ export function findSql(email: string): string {
   (SELECT group_concat(g.plan || ' ' || g.reason || ' until ' || COALESCE(g.expires_at, 'forever'), ', ')
      FROM plan_grants g WHERE g.account_id = ${ACCOUNT_OF("u")} AND g.revoked_at IS NULL
        AND (g.expires_at IS NULL OR g.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))) AS grants,
+  (SELECT COUNT(*) FROM billing_subscriptions s WHERE s.account_id = u.id AND s.status <> 'canceled') AS open_subscriptions,
   (SELECT MAX(x) FROM (
      SELECT MAX(e.started_at) AS x FROM time_entries e JOIN users v ON v.id = e.user_id WHERE ${ACCOUNT_OF("v")} = ${ACCOUNT_OF("u")}
      UNION ALL SELECT MAX(updated_at) FROM (${ACCOUNT_TASKS(ACCOUNT_OF("u"))})

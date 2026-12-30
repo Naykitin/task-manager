@@ -2,6 +2,7 @@
 // strings must match wrangler.jsonc "triggers".
 import type { Env } from "./env.ts";
 import { runBackup } from "./lib/backup.ts";
+import { runBilling } from "./lib/billing.ts";
 import { queryAllowance, runBudgetAlerts } from "./lib/budgetAlerts.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import { runTimerReminders } from "./lib/notifications.ts";
@@ -21,6 +22,9 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
   }
   if (cron === NOTIFY_CRON) {
     if (!emailFlowsEnabled(env)) return;
+    // Paid Pro first (lib/billing.ts): open refunds and cancellations, missed webhooks.
+    // Its failure must not stop the emails below, nor go unseen.
+    const billing = await runBilling(env).then(() => null, (e: unknown) => e ?? new Error("billing job failed"));
     const sent = await runTimerReminders(env, now);
     if (sent) console.log(`timer reminders: ${sent} sent`);
     // Getting-started emails (lib/onboarding.ts): only with ONBOARDING_EMAILS on too.
@@ -31,6 +35,7 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     // Budget alerts to account owners (lib/budgetAlerts.ts): a budget at 80% or used up.
     const budgets = await runBudgetAlerts(env, now, queryAllowance(env));
     if (budgets) console.log(`budget alerts: ${budgets} sent`);
+    if (billing) throw billing;
     return;
   }
   console.warn(`scheduled: no job for cron "${cron}"`);

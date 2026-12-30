@@ -116,6 +116,23 @@ export interface Env {
    * (public/landing/analytics.js); unset: no analytics and no banner.
    */
   GA_MEASUREMENT_ID?: string;
+  /**
+   * "1" puts Pro on sale (routes/billing.ts); needs the PADDLE_* values below. Off in
+   * production until the legal review (register item 3). Off with PADDLE_* set: no new
+   * purchases, existing subscriptions keep working.
+   */
+  BILLING?: string;
+  /** "sandbox" or "live" (wrangler vars); must match the API key and client token. */
+  PADDLE_ENV?: string;
+  /** Client-side token for the pay page (wrangler vars, public). */
+  PADDLE_CLIENT_TOKEN?: string;
+  /** Price ids of Pro (wrangler vars, public). */
+  PADDLE_PRICE_MONTH?: string;
+  PADDLE_PRICE_YEAR?: string;
+  /** Paddle API key (wrangler secret). */
+  PADDLE_API_KEY?: string;
+  /** Secret of the webhook destination at Paddle (wrangler secret). */
+  PADDLE_WEBHOOK_SECRET?: string;
   /** D1 queries the budget alert job may use per cron run (lib/budgetAlerts.ts queryAllowance). */
   BUDGET_ALERT_QUERIES?: string;
   /** Rate limiting bindings (wrangler.jsonc "ratelimits"); optional. */

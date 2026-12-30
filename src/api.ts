@@ -184,6 +184,21 @@ export interface SignOutResult {
 }
 
 /** What "Delete account" removes: the whole account (owner) or one login. */
+/** GET /api/billing: the paid plan as the owner sees it. Prices in cents, tax included. */
+export interface Billing {
+  open: boolean;
+  plan: User["plan"];
+  prices: { currency: string; month: number; year: number };
+  subscription: {
+    status: string;
+    interval: string;
+    period_ends_at: string | null;
+    cancel_at: string | null;
+    /** False: managed through the link in Paddle's receipt only. */
+    portal: boolean;
+  } | null;
+}
+
 export type DeletionSummary =
   | { scope: "account"; boards: number; tasks: number; time_entries: number; clients: number; members: number }
   | { scope: "login"; time_entries: number };
@@ -367,6 +382,13 @@ export const api = {
     }),
   deleteClient: (id: string) =>
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
+  // ---- Paid Pro (owner, browser) ----
+  billing: () => request<Billing>("/api/billing"),
+  buyPro: (interval: "month" | "year") =>
+    request<{ url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ interval }) }),
+  billingPortal: () => request<{ url: string }>("/api/billing/portal", { method: "POST" }),
+  refreshBilling: () => request<{ ok: true }>("/api/billing/refresh", { method: "POST" }),
+
   // ---- Read-only client link (owner, Pro) ----
   clientLink: (id: string) => request<{ link: ClientLink | null }>(`/api/clients/${id}/link`),
   saveClientLink: (

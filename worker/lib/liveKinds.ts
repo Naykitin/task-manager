@@ -20,6 +20,7 @@ export function liveKinds(method: string, [a, b, c]: (string | undefined)[]): Li
     case "api-keys":
     case "oauth":
     case "mcp":
+    case "billing": // the webhook tells the devices itself (routes/billing.ts)
       return [];
     case "account":
       // This login's own credentials and sessions: its sockets are closed anyway

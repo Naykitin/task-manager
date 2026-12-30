@@ -28,6 +28,7 @@ export type Action =
   | "time:track" // own timer, Pomodoro, manual entries, CSV import
   | "time:edit_any" // edit/delete other people's time entries
   | "voice"
+  | "billing:manage" // buy, manage and see the paid plan (owner only)
   | "account:manage"; // members, shared settings, members_see_money
 
 const ALLOWED: Record<Role, ReadonlySet<Action>> = {
@@ -42,6 +43,7 @@ const ALLOWED: Record<Role, ReadonlySet<Action>> = {
     "time:track",
     "time:edit_any",
     "voice",
+    "billing:manage",
     "account:manage",
   ]),
   member: new Set<Action>(["content:write", "content:delete", "time:track", "voice"]),

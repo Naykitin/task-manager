@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Client, ClientLink } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { Modal } from "./Modal.tsx";
-import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
+import { ProBadge, useProNote } from "./ProGate.tsx";
 import { BrowserOnly } from "./BrowserOnly.tsx";
 import { nativeHost } from "../host.ts";
 
@@ -34,6 +34,7 @@ export function ClientLinkModal(props: { client: Client; hasPro: boolean; onClos
 }
 
 function LinkModal({ client, hasPro, onClose }: { client: Client; hasPro: boolean; onClose: () => void }) {
+  const proNote = useProNote();
   const [link, setLink] = useState<ClientLink | null | undefined>(undefined);
   const [draft, setDraft] = useState<Options>({ show_money: false, show_people: false, show_descriptions: false });
   const [expiryDays, setExpiryDays] = useState<number | null>(null);
@@ -92,7 +93,7 @@ function LinkModal({ client, hasPro, onClose }: { client: Client; hasPro: boolea
 
         {!hasPro && (
           <p className="muted small">
-            Client links are <ProBadge />. {link ? "The link below is off; you can still revoke it." : PRO_NOTE}
+            Client links are <ProBadge />. {link ? "The link below is off; you can still revoke it." : proNote}
           </p>
         )}
         {client.archived_at && <p className="muted small">This client is archived: its link is off until you restore it.</p>}
