@@ -36,6 +36,14 @@ export default defineConfig({
           // in test/google.test.ts, nothing reaches Google.
           GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
           GOOGLE_CLIENT_SECRET: "test-google-secret-not-used-anywhere-else",
+          // Paid Pro on; Paddle's API is mocked in test/billing.test.ts, nothing reaches Paddle.
+          BILLING: "1",
+          PADDLE_ENV: "sandbox",
+          PADDLE_CLIENT_TOKEN: "test_0000000000000000000000000",
+          PADDLE_PRICE_MONTH: "pri_0000000000000000000000mnth",
+          PADDLE_PRICE_YEAR: "pri_0000000000000000000000year",
+          PADDLE_API_KEY: "pdl_sdbx_apikey_test_not_used_anywhere_else",
+          PADDLE_WEBHOOK_SECRET: "test-paddle-webhook-secret-not-used-anywhere-else",
         },
       },
     })),

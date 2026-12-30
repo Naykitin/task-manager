@@ -21,7 +21,7 @@ import { HttpError } from "./util.ts";
 // query. Members and viewers are added by a confirmed owner; the gate follows the
 // OWNER's address, so confirming it lifts the lock for the whole account at once.
 // Read-only never deletes anything: reads, export and deletion keep working.
-// (Buying Pro will need a confirmed owner too, with requireVerifiedOwner.)
+// Buying Pro (routes/billing.ts) needs a confirmed owner too, with requireVerifiedOwner.
 // ---------------------------------------------------------------------------
 
 /** Days after sign-up before an unconfirmed account becomes read-only. */

@@ -6,7 +6,7 @@ import { formatMoney, minorToInput, parseMoneyToMinor } from "../format.ts";
 import { ConfirmModal } from "./ConfirmModal.tsx";
 import { BudgetFields, budgetOf, draftOf, type BudgetDraft } from "./BudgetFields.tsx";
 import { FREE_CLIENT_LIMIT, usePerms } from "../permissions.ts";
-import { ProBadge, PRO_NOTE } from "./ProGate.tsx";
+import { ProBadge, useProNote } from "./ProGate.tsx";
 import { ClientLinkModal } from "./ClientLinkModal.tsx";
 import { useAuth } from "../auth.tsx";
 
@@ -198,6 +198,7 @@ function ClientForm({
 
 export function Clients() {
   const { canManageClients, canSeeMoney, hasPro, isOwner } = usePerms();
+  const proNote = useProNote();
   const { user } = useAuth();
   // The read-only client link: owner, switched on on this server. Without Pro the
   // window only lets the owner revoke a link made earlier.
@@ -391,7 +392,7 @@ export function Clients() {
 
       {canManageClients && !hasPro && (clients?.length ?? 0) >= FREE_CLIENT_LIMIT && (
         <p className="muted small">
-          Free includes one client. More clients are <ProBadge />. {PRO_NOTE}
+          Free includes one client. More clients are <ProBadge />. {proNote}
         </p>
       )}
       {canManageClients && (hasPro || (clients?.length ?? 0) < FREE_CLIENT_LIMIT) && (

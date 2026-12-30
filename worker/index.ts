@@ -37,13 +37,14 @@ import { emailFlowsEnabled } from "./lib/flags.ts";
 import * as emailPrefs from "./routes/emailPrefs.ts";
 import * as contact from "./routes/contact.ts";
 import * as google from "./routes/google.ts";
+import * as billing from "./routes/billing.ts";
 import { errorTunnel } from "./routes/monitoring.ts";
 import { runScheduled } from "./scheduled.ts";
 import { assertBoardVisible } from "./db.ts";
 import { requireWritable, restWriteOpen } from "./verification.ts";
 
 /** Routes a signed-in login may use before accepting the current Terms. */
-const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/"]);
+const TERMS_OPEN = new Set(["account/terms", "account/export", "account/deletion-summary", "account/delete", "live/", "billing/portal"]);
 import * as Sentry from "@sentry/cloudflare";
 import { reportError, sentryOptions } from "./lib/monitoring.ts";
 
@@ -201,6 +202,10 @@ async function route(
     return json({ error: "Not found" }, { status: 404 });
   }
 
+  // ---- Paddle's webhook: no sign-in, no cookie; the signature decides (routes/billing.ts).
+  // No per-IP limit: Paddle retries what is refused, and a bad signature costs one HMAC. ----
+  if (a === "billing" && b === "webhook" && !c && method === "POST") return billing.webhook(req, env, ctx);
+
   // ---- Public client link: no sign-in, no cookie; the token is in the body ----
   if (a === "share" && !b && method === "POST") {
     if (!(await allow(env.MCP_LIMITER, `share:${clientIp(req)}`))) return tooManyRequests();
@@ -312,6 +317,12 @@ async function authedRoute(
   // Shared data (boards, tasks, clients, checklists, voice, backup) is keyed by
   // the account; credentials, timers and Pomodoro belong to the actor.
   const actorId = who.actorId;
+
+  // ---- Paid Pro ----
+  if (a === "billing" && !c) {
+    const res = await billing.billing(req, env, url, who, b, ctx);
+    if (res) return res;
+  }
 
   // ---- Boards ----
   if (a === "boards" && !b) {

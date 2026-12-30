@@ -160,6 +160,10 @@ async function main(): Promise<void> {
         return;
       }
       printFound(f);
+      if (f.account_id === null && Number(f.open_subscriptions) > 0) {
+        console.log("\nThis account has a paid subscription. Cancel it in Paddle first (immediately), then run this again.");
+        return;
+      }
       const what =
         f.account_id === null
           ? `the WHOLE account of ${f.email}, its ${f.members} member login(s) and all their data`

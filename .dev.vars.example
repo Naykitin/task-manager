@@ -33,3 +33,13 @@ EMAIL_FLOWS=1
 # (see README "Continue with Google"). Never commit real values.
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
+
+# Paid Pro through Paddle (worker/routes/billing.ts), off unless all are set (and
+# EMAIL_FLOWS=1). Sandbox values only; see README "Paid Pro". Never commit real secrets.
+# BILLING=1
+# PADDLE_ENV=sandbox
+# PADDLE_CLIENT_TOKEN=
+# PADDLE_PRICE_MONTH=
+# PADDLE_PRICE_YEAR=
+# PADDLE_API_KEY=
+# PADDLE_WEBHOOK_SECRET=

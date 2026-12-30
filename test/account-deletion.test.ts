@@ -29,6 +29,9 @@ import {
 const KNOWN_TABLES = [
   "admin_audit",
   "api_keys",
+  "billing_checkouts",
+  "billing_jobs",
+  "billing_subscriptions",
   "boards",
   "client_links",
   "clients",
@@ -72,6 +75,9 @@ const NOT_ACCOUNT_DATA = new Set([
   "email_recipient_counts",
   "oauth_clients",
   "d1_migrations",
+  // Refunds and cancellations still owed at Paddle: Paddle ids only, and they must
+  // outlive the account (lib/billing.ts).
+  "billing_jobs",
 ]);
 
 async function tables(): Promise<string[]> {

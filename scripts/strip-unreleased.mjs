@@ -43,6 +43,11 @@ if (sitePublic) {
     console.log(`strip-unreleased: removed dist/client/${dir}`);
   }
 }
+// The pay page, until Pro is on sale in production (legal register item 3).
+if (vars.BILLING !== "1") {
+  rmSync(join(out, "pay.html"), { force: true });
+  console.log("strip-unreleased: removed dist/client/pay.html");
+}
 // The client link page, while CLIENT_LINKS is off in production (legal register item 12):
 // remove this line when the flag goes on there.
 rmSync(join(out, "share.html"), { force: true });

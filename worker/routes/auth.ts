@@ -1,3 +1,4 @@
+import { paddleConfig } from "../lib/paddle.ts";
 import type { Env } from "../env.ts";
 import type { User } from "../../shared/types.ts";
 import { clientLinksEnabled, emailFlowsEnabled, googleEnabled, teamActivityEnabled } from "../lib/flags.ts";
@@ -122,6 +123,7 @@ async function toUser(env: Env, row: UserRow): Promise<User> {
         ?.n ?? 0),
   };
   if (!row.onboarded_at) user.onboarding_pending = true;
+  if (paddleConfig(env)) user.billing = true;
   if (clientLinksEnabled(env)) user.client_links = true;
   if (teamActivityEnabled(env)) user.team_activity = true;
   if (emailFlowsEnabled(env)) {

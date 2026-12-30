@@ -919,6 +919,44 @@ until a lawyer has looked at them. Code: `worker/lib/onboarding.ts`.
   login's export; `email_prefs.onboarding_tips`; the kind `onboarding` in
   `email_send_counts`).
 
+## Paid Pro (optional)
+
+Pro can be bought through [Paddle](https://www.paddle.com), the merchant of record: Paddle takes
+the payment, charges VAT and sends the invoice; card details never reach Naykit. Off unless every
+value below is set and `EMAIL_FLOWS=1` (a buyer needs a confirmed address).
+
+| Name | Kind | What |
+|---|---|---|
+| `BILLING` | var | `1` puts Pro on sale. Off with the rest set: no new purchases, existing subscriptions keep working |
+| `PADDLE_ENV` | var | `sandbox` or `live`; keys of the other environment are refused |
+| `PADDLE_CLIENT_TOKEN` | var, public | client-side token for the pay page |
+| `PADDLE_PRICE_MONTH`, `PADDLE_PRICE_YEAR` | var, public | price ids; the amounts must equal `PRO_PRICE` in `worker/lib/paddle.ts`, tax included |
+| `PADDLE_API_KEY` | secret | write access to customers, transactions, subscriptions, adjustments and customer portal sessions |
+| `PADDLE_WEBHOOK_SECRET` | secret | secret of the notification destination |
+
+At Paddle: the default payment link is `https://<SITE_HOST>/pay`, and one webhook destination
+`https://<APP_HOST>/api/billing/webhook` gets every `subscription.*` event and `adjustment.created`,
+`adjustment.updated`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/billing` | plan, prices and subscription (owner) |
+| POST | `/api/billing/checkout` | `{ "interval": "month" \| "year" }` → `{ url }` of the pay page (owner, browser) |
+| POST | `/api/billing/portal` | `{ url }` of Paddle's customer portal: card, invoices, cancelling |
+| POST | `/api/billing/refresh` | after paying: asks Paddle when the webhook is late |
+| POST | `/api/billing/webhook` | Paddle's events, HMAC-signed |
+
+- The pay page (`/pay`) loads Paddle's script, so it is served on the site host only, with its own
+  CSP; the app's origin never runs it.
+- Only the webhook (or asking Paddle) switches Pro on. A subscription belongs to the account whose
+  checkout id the server put into the transaction, never to an email typed at the checkout.
+- `active`, `trialing` and `past_due` give Pro. Gifts (`plan_grants`) are separate and stay.
+- Deleting an account cancels its subscription first and deletes nothing if Paddle cannot confirm
+  it. A payment without an account, or a second subscription, is cancelled and refunded
+  (`billing_jobs`, retried hourly). A full refund of the current period ends Pro.
+- **Apply migration `0044_billing.sql` before deploying this version**: every signed-in request reads
+  `billing_subscriptions`.
+
 ## Error reporting (optional)
 
 Errors go to Sentry (EU region) only when a DSN is configured; without one

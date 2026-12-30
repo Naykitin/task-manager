@@ -4913,3 +4913,28 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
     max-width: none;
   }
 }
+
+/* Settings → Plan: monthly or yearly. */
+.plan-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 520px;
+}
+.plan-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.plan-option.on {
+  border-color: var(--accent);
+}
+.plan-option small {
+  display: block;
+  color: var(--text-dim);
+}
