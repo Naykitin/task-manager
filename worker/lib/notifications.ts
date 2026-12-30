@@ -9,6 +9,7 @@
 //   member_added       to a new member/viewer: who added them, their role, where to sign in
 //   member_role        to a member/viewer whose role the owner changed
 //   member_removed     to a member/viewer the owner removed
+//   renewal            to the owner before a yearly plan renews (lib/renewalEmail.ts)
 // Switchable per login (email_prefs, Settings > Notifications > Email):
 //   security_alerts    new sign-in from a new device, new AI app (OAuth), new API key;
 //                      kind "security"; default on
@@ -305,6 +306,8 @@ interface Footer {
   reason: string;
   /** A switchable email: its type and the token for the unsubscribe link. */
   unsubscribe?: { type: SwitchableType; token: string };
+  /** An always-sent email: "it is about <this>". Default: your access to Naykit. */
+  about?: string;
 }
 
 /**
@@ -348,7 +351,8 @@ export function textToHtml(text: string): string {
 
 /**
  * One email: the body, then the footer (why it was sent, the unsubscribe link of a
- * switchable type, Privacy). `html`: also send the same text as simple HTML.
+ * switchable type, Privacy). One sentence or paragraph per line, never broken by hand: a
+ * narrow screen wraps lines itself, and a second break leaves scraps. `html`: also send the same text as simple HTML.
  */
 export function compose(
   env: Env,
@@ -370,7 +374,7 @@ export function compose(
       { key: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
     );
   } else {
-    lines.push("This email is always sent: it is about your access to Naykit.");
+    lines.push(`This email is always sent: it is about ${footer.about ?? "your access to Naykit"}.`);
   }
   lines.push(`Privacy: ${privacyUrl(env, origin)}`, "Naykit");
   const text = lines.join("\n");
@@ -539,8 +543,7 @@ export async function notifyAccountDeleted(
       who.owner.email,
       "Your Naykit account was deleted",
       [
-        `Your Naykit account ${who.owner.email} was deleted at ${when}, with all its data: boards, tasks, time,`,
-        "clients, settings and the logins of its members and viewers. This cannot be undone.",
+        `Your Naykit account ${who.owner.email} was deleted at ${when}, with all its data: boards, tasks, time, clients, settings and the logins of its members and viewers. This cannot be undone.`,
         "",
         `If you did not do this, contact Naykit support${supportAt(env)} right away.`,
       ],
@@ -633,11 +636,9 @@ export async function notifyMemberAdded(env: Env, memberId: string, accountId: s
     [
       `${owner} added you to their Naykit account as ${ROLE_TEXT[role] ?? "a member"}.`,
       "",
-      `Sign in at ${origin} with this email address. The owner set your first password: ask them`,
-      "for it, then change it in Settings > Account. Forgot password on the sign-in page works too.",
+      `Sign in at ${origin} with this email address. The owner set your first password: ask them for it, then change it in Settings > Account. Forgot password on the sign-in page works too.`,
       "",
-      "The owner gave us your email address to create this login. If you did not expect this,",
-      `ask them to remove you, or contact Naykit support${supportAt(env)}.`,
+      `The owner gave us your email address to create this login. If you did not expect this, ask them to remove you, or contact Naykit support${supportAt(env)}.`,
     ],
     { reason: "the owner of a Naykit account created a login for you" },
   );
@@ -701,8 +702,7 @@ async function securityAlert(
 const IF_NOT_YOU = (origin: string) => [
   "",
   "If this was you, there is nothing to do.",
-  "If it was not you: change your password in Settings > Account (that signs out every other device",
-  `and disconnects AI apps), or reset it from the sign-in page: ${origin}`,
+  `If it was not you: change your password in Settings > Account (that signs out every other device and disconnects AI apps), or reset it from the sign-in page: ${origin}`,
 ];
 
 /** "Chrome on Windows" (or the part that is known) from a User-Agent. */
@@ -819,9 +819,7 @@ export async function notifyGoogleLinked(
       ...(how === "takeover"
         ? [
             "",
-            "Your address had not been confirmed yet, so whoever created this login might not have been you. To be safe,",
-            "its password was removed, every other device was signed out, API keys and connected AI apps were",
-            "disconnected, client links were deleted and the saved Anthropic key was removed.",
+            "Your address had not been confirmed yet, so whoever created this login might not have been you. To be safe, its password was removed, every other device was signed out, API keys and connected AI apps were disconnected, client links were deleted and the saved Anthropic key was removed.",
             `To use a password again, choose "Forgot password?" on the sign-in page: ${origin}`,
           ]
         : []),

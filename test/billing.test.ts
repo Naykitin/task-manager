@@ -3,6 +3,8 @@
 import { env, exports } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addMember, api, BASE, grantPlan, ok, PASSWORD, register, type Session } from "./helpers.ts";
+import { RENEWAL_SUBJECT, runRenewalNotices } from "../worker/lib/renewalEmail.ts";
+import { capturedEmails } from "../worker/lib/email.ts";
 import { cancelForDeletion, runBilling } from "../worker/lib/billing.ts";
 import { deleteWholeAccount } from "../worker/routes/accountData.ts";
 import { exactTime, paddleConfig, salesOpen, validSignature } from "../worker/lib/paddle.ts";
@@ -98,7 +100,8 @@ async function fakePaddle(input: RequestInfo | URL, init?: RequestInit): Promise
       s.scheduled_change = null;
     }
     s.updated_at = next();
-    return data(s);
+    const include = q.get("include") === "next_transaction" && s.status === "active" && !s.scheduled_change;
+    return data({ ...s, ...(include ? { next_transaction: { details: { totals: { grand_total: P.renewal ?? P.amount[s.items[0].price.id], currency_code: "EUR" } } } } : {}) });
   }
   if (kind === "adjustments" && method === "GET") return data(P.adjustments.filter((a) => a.subscription_id === q.get("subscription_id")));
   if (kind === "adjustments") {
@@ -738,6 +741,65 @@ describe("deleting an account with a subscription", () => {
     expect(exp.text).toContain(sub.id);
     const row = await env.DB.prepare(findSql(owner.email)).first<any>();
     expect([row.open_subscriptions, row.plan]).toEqual([1, "pro"]);
+  });
+});
+
+// ---------------------------------------------------------------- the renewal notice
+
+describe("before a yearly plan renews", () => {
+  const DAY = 86_400_000;
+  const mails = (to: string) => capturedEmails().filter((m) => m.to === to && m.subject === RENEWAL_SUBJECT);
+  /** A subscriber whose paid period ends in `days`. */
+  async function renewing(email: string, days: number, plan = "pro", interval = "year") {
+    const s = await subscriber(email, interval, plan);
+    const ends_at = new Date(Date.now() + days * DAY).toISOString();
+    const live = P.subscriptions.get(s.sub.id);
+    live.current_billing_period = { ...live.current_billing_period, ends_at };
+    await send("subscription.updated", live);
+    return { ...s, live, ends_at };
+  }
+
+  it("the owner hears once, 20 days ahead, the date and Paddle's amount", async () => {
+    const near = await renewing("renews@example.test", 19, "team");
+    const far = await renewing("renews-later@example.test", 21);
+    const monthly = await renewing("renews-monthly@example.test", 10, "pro", "month");
+    P.renewal = "10999"; // a credit at Paddle: the card is charged less
+    expect(await runRenewalNotices(e)).toBe(1);
+    expect(await runRenewalNotices(e)).toBe(0);
+    const [m, ...more] = mails(near.owner.email);
+    expect(more).toEqual([]);
+    const date = new Date(near.ends_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    expect(m.text).toContain(`Your yearly Naykit Team plan renews on ${date}.`);
+    expect(m.text).toContain("will then charge 109.99 EUR, tax included");
+    expect(m.text).toContain("/settings/plan");
+    expect(m.text).toContain("it is about a payment");
+    expect(m.headers).toBeUndefined();
+    expect(m.text).not.toMatch(/[^.:!?)\n]\n *[a-z]/);
+    expect([...mails(far.owner.email), ...mails(monthly.owner.email)]).toEqual([]);
+    // Two days later the other one is due; next year's renewal is a new one.
+    expect(await runRenewalNotices(e, Date.now() + 2 * DAY)).toBe(1);
+    near.live.current_billing_period.ends_at = new Date(Date.now() + 384 * DAY).toISOString();
+    await send("subscription.updated", near.live);
+    expect(await runRenewalNotices(e, Date.now() + 366 * DAY)).toBe(1);
+  });
+
+  it("says nothing about a subscription that was just cancelled, and learns of it", async () => {
+    const { owner, live, ends_at } = await renewing("renews-not@example.test", 5);
+    live.scheduled_change = { action: "cancel", effective_at: ends_at }; // the webhook is late
+    expect(await runRenewalNotices(e)).toBe(0);
+    expect(mails(owner.email)).toEqual([]);
+    expect((await ok("/api/billing", { as: owner })).subscription.cancel_at).toBe(ends_at);
+  });
+
+  it("tries again after a failure, and one that keeps failing does not hold up the rest", async () => {
+    const bad = await Promise.all([1, 2, 3].map((i) => renewing(`renews-bad-${i}@example.test`, 6)));
+    for (const b of bad) P.subscriptions.delete(b.sub.id);
+    const { owner } = await renewing("renews-good@example.test", 7);
+    P.down = true;
+    expect(await runRenewalNotices(e)).toBe(0);
+    P.down = false;
+    for (let i = 1; i <= 3 && mails(owner.email).length === 0; i++) await runRenewalNotices(e, Date.now() + i * 3_600_000);
+    expect(mails(owner.email)).toHaveLength(1);
   });
 });
 

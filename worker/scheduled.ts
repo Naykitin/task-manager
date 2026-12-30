@@ -7,6 +7,7 @@ import { queryAllowance, runBudgetAlerts } from "./lib/budgetAlerts.ts";
 import { emailFlowsEnabled } from "./lib/flags.ts";
 import { runTimerReminders } from "./lib/notifications.ts";
 import { runOnboardingEmails } from "./lib/onboarding.ts";
+import { runRenewalNotices } from "./lib/renewalEmail.ts";
 
 /** The backup's schedule (03:17 UTC); keep it equal to the string in wrangler.jsonc. */
 export const BACKUP_CRON = "17 3 * * *";
@@ -25,6 +26,8 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     // Paid Pro first (lib/billing.ts): open refunds and cancellations, missed webhooks.
     // Its failure must not stop the emails below, nor go unseen.
     const billing = await runBilling(env).then(() => null, (e: unknown) => e ?? new Error("billing job failed"));
+    const renewals = await runRenewalNotices(env, now);
+    if (renewals) console.log(`renewal notices: ${renewals} sent`);
     const sent = await runTimerReminders(env, now);
     if (sent) console.log(`timer reminders: ${sent} sent`);
     // Getting-started emails (lib/onboarding.ts): only with ONBOARDING_EMAILS on too.

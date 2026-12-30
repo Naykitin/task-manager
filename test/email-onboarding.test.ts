@@ -340,6 +340,8 @@ describe("every getting-started email", () => {
     expect(all.length).toBeGreaterThan(3);
     for (const m of all) {
       expect(m.text.toLowerCase()).not.toMatch(/\bpro\b|upgrade|discount|newsletter|price|trial|offer/);
+      // One sentence or paragraph per line: a line broken by hand leaves scraps on a phone.
+      expect(m.text, m.subject).not.toMatch(/[^.:!?)\n]\n *[a-z]/);
       expect(m.text).toContain("You get this email because");
       expect(m.subject).not.toContain("@");
     }

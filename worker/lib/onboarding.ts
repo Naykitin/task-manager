@@ -63,24 +63,19 @@ export function welcomeBody(origin: string): string[] {
   return [
     "Your email address is confirmed. Welcome to Naykit!",
     "",
-    "Naykit is a Kanban board with a time tracker built in: plan your work in columns,",
-    "track time on each task, and see your hours in the timesheet.",
+    "Naykit is a Kanban board with a time tracker built in: plan your work in columns, track time on each task, and see your hours in the timesheet.",
     "",
     "Three first steps:",
     "",
     "1. Add your tasks. Your first board is ready: press + Add task in any column.",
     "",
-    "2. Start a timer. Press the play button on a task card, and stop it when you are done.",
-    "   Your hours show up in Timesheet.",
+    "2. Start a timer. Press the play button on a task card, and stop it when you are done. Your hours show up in Timesheet.",
     "",
-    "3. Connect your AI assistant. Claude, ChatGPT, Gemini, Cursor or any MCP client can",
-    "   read and update your boards, tasks and timers for you: Settings > Integrations >",
-    "   Copy setup prompt, then paste it to your assistant.",
+    "3. Connect your AI assistant. Claude, ChatGPT, Gemini, Cursor or any MCP client can read and update your boards, tasks and timers for you: Settings > Integrations > Copy setup prompt, then paste it to your assistant.",
     "",
     `Open Naykit: ${origin}`,
     "",
-    'The "Getting started" card on your board has these steps and a few more. If you have',
-    "not tried them in a few days, we will send you one more email with tips, and that is all.",
+    'The "Getting started" card on your board has these steps and a few more. If you have not tried them in a few days, we will send you one more email with tips, and that is all.',
   ];
 }
 
@@ -101,22 +96,18 @@ export function followUpBody(env: Env, origin: string, done: Basics): string[] {
   }
   if (!done.tracked) {
     steps.push(
-      "- Track time: press the play button on a task card. Your hours show up in Timesheet,",
-      "  and time you forgot to track can be added by hand in the task's time log.",
+      "- Track time: press the play button on a task card. Your hours show up in Timesheet, and time you forgot to track can be added by hand in the task's time log.",
     );
   }
   if (!done.ai) {
     steps.push(
-      "- Let your AI assistant do the busywork: Settings > Integrations > Copy setup prompt, then",
-      "  paste it to Claude Code, Codex, Gemini CLI, Cursor or another agent. Using claude.ai or",
-      "  ChatGPT? Settings > Integrations shows how to add Naykit there.",
+      "- Let your AI assistant do the busywork: Settings > Integrations > Copy setup prompt, then paste it to Claude Code, Codex, Gemini CLI, Cursor or another agent. Using claude.ai or ChatGPT? Settings > Integrations shows how to add Naykit there.",
     );
   }
   return [
-    "A few days ago you set up your Naykit account. In case you have not had time to look",
-    "around yet, here is where to start:",
+    "A few days ago you set up your Naykit account. In case you have not had time to look around yet, here is where to start:",
     "",
-    ...steps.flatMap((s, i) => (i > 0 && s.startsWith("- ") ? ["", s] : [s])),
+    ...steps.flatMap((s, i) => (i > 0 ? ["", s] : [s])),
     "",
     `Open Naykit: ${origin}`,
     "",
