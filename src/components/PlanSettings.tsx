@@ -69,7 +69,7 @@ function Choices({
 /** Settings → Plan (the owner): what the account has, buying or changing a plan, and Paddle's portal. */
 export function PlanSettings() {
   return (
-    <BrowserOnly title="Plan" text="The plan of this account is managed in the browser.">
+    <BrowserOnly section="plan" title="Plan" text="The plan of this account is managed in the browser.">
       <Plan />
     </BrowserOnly>
   );

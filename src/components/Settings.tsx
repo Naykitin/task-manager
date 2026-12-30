@@ -1291,7 +1291,7 @@ function NotificationsSection() {
         Push to a closed app and email summaries are not here yet.
       </p>
     </div>
-    <BrowserOnly title="Email" text="Which emails Naykit sends you is chosen in the browser.">
+    <BrowserOnly section="notifications" title="Email" text="Which emails Naykit sends you is chosen in the browser.">
       <EmailPrefsCard />
     </BrowserOnly>
     </>
@@ -1612,6 +1612,7 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
           <>
             <AccountSection />
             <BrowserOnly
+              section="account"
               title="Password and devices"
               text="Your password, sign-in methods, signed-in devices and deleting the account are managed in the browser."
             >
@@ -1623,7 +1624,7 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
         {current === "plan" && <PlanSettings />}
         {current === "members" && user?.role === "owner" &&
           (perms.hasPro ? (
-            <BrowserOnly title="Members" text="People and what they may see are managed in the browser.">
+            <BrowserOnly section="members" title="Members" text="People and what they may see are managed in the browser.">
               <MembersSection />
             </BrowserOnly>
           ) : (
@@ -1643,7 +1644,7 @@ export function Settings({ section, onSection }: { section: Section; onSection: 
         )}
         {current === "data" && <DataSection />}
         {current === "integrations" && (
-          <BrowserOnly title="Integrations" text="AI assistants, API keys and the Anthropic key are connected in the browser.">
+          <BrowserOnly section="integrations" title="Integrations" text="AI assistants, API keys and the Anthropic key are connected in the browser.">
             <Integrations />
             {user?.role !== "viewer" && <AiSection />}
           </BrowserOnly>
