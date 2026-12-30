@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import type { Person, RelationType, Task, TaskLinkView } from "../../shared/types.ts";
 import { api, editConflictOf, type EditConflict } from "../api.ts";
 import { ChecklistEditor, type StepItem } from "./ChecklistEditor.tsx";
@@ -47,6 +47,43 @@ interface Props {
   onTimeLog?: (task: Task) => void;
   /** People of the account (team features on); empty = no assignee field. */
   people?: Person[];
+}
+
+/**
+ * The title: one line of text that wraps, so a long one can be read on a phone. Enter
+ * saves, as in a plain field; a pasted line break becomes a space.
+ */
+function TitleField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [value]);
+  return (
+    <textarea
+      ref={ref}
+      className="task-title-input"
+      aria-label="Title"
+      placeholder="Task title"
+      autoFocus
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\s*[\r\n]+\s*/g, " "))}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.currentTarget.form?.requestSubmit();
+      }}
+      maxLength={500}
+    />
+  );
 }
 
 export function TaskModal({
@@ -267,15 +304,7 @@ export function TaskModal({
       onClose={onCancel}
     >
       <form onSubmit={submit} className="task-form">
-        <input
-          className="task-title-input"
-          aria-label="Title"
-          placeholder="Task title"
-          autoFocus
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={500}
-        />
+        <TitleField value={title} onChange={setTitle} />
         {workingLine}
         {(people.length > 0 || initial) && (
           <div className="task-props">

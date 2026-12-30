@@ -1746,6 +1746,7 @@ a.menu-item {
 .num {
   text-align: right;
   font-family: var(--mono);
+  white-space: nowrap; /* "1h 0m 0s" stays one line; the panel scrolls if it must */
 }
 .running-tag {
   color: var(--live);
@@ -2028,6 +2029,42 @@ a.menu-item {
   padding: 16px 20px;
   min-width: 220px;
 }
+/* On a phone the totals share the width instead of each being as wide as its text. */
+@container timesheet (max-width: 640px) {
+  .ts-summary {
+    gap: 10px;
+  }
+  .ts-card {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .ts-card.big {
+    flex-basis: 100%;
+  }
+  /* The report's three, the same way: the last one alone in its row fills it. */
+  .report .report-tiles {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .report-tile {
+    flex: 1 1 150px;
+  }
+  .report .ts-filters {
+    grid-column: 1 / -1;
+  }
+}
+/* The smallest phones: the filters get a row of their own, or their names are cut. */
+@container timesheet (max-width: 340px) {
+  .ts-filters,
+  .ts-actions {
+    grid-column: 1 / -1;
+  }
+  .ts-table th,
+  .ts-table td {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+}
 .ts-card.big {
   background: linear-gradient(
     160deg,
@@ -2098,11 +2135,16 @@ a.menu-item {
   color: var(--accent);
   font-weight: 600;
 }
+/* An address must not push the hours out of a phone. */
+.ts-table .person-name {
+  overflow-wrap: anywhere;
+}
 .ts-table.compact td {
   padding: 6px 14px;
 }
 .ts-table.compact td:last-child {
   text-align: right;
+  white-space: nowrap;
   font-family: var(--mono);
 }
 .ts-panel,
@@ -2319,7 +2361,7 @@ a.menu-item {
 .settings-body .integrations { max-width: none; margin: 0; padding: 0; gap: 16px; }
 .int-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.2rem; }
 .int-card h2 { margin: 0 0 .6rem; font-size: 1.05rem; }
-.int-card code { font-family: var(--mono); font-size: .85rem; word-break: break-all; }
+.int-card code { font-family: var(--mono); font-size: .85rem; overflow-wrap: anywhere; }
 .int-head { display: flex; justify-content: space-between; align-items: center; }
 .int-form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-bottom: .8rem; }
 .int-input { flex: 1 1 14rem; }
@@ -2508,7 +2550,7 @@ a.menu-item {
   background: var(--bg-elev);
   border-radius: 6px;
   padding: 2px 6px;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .settings-actions,
 .theme-options {
@@ -2538,7 +2580,8 @@ a.menu-item {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
   }
-  .settings-raccoon {
+  /* .raccoon sets its own display further down: this has to be the stronger rule. */
+  .settings .settings-raccoon {
     display: none;
   }
   .settings-nav {
@@ -2917,10 +2960,11 @@ a.menu-item {
 
 /* ---- Clients ---- */
 .client-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.client-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; }
+/* A long name keeps its room: the buttons go to the next line when both do not fit. */
+.client-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--border-soft); border-radius: 10px; }
 .client-item.editing { display: block; }
 .client-item.archived { opacity: 0.6; }
-.client-main { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.client-main { flex: 1 1 160px; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .client-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .client-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .client-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; width: 100%; }
@@ -2995,15 +3039,15 @@ a.menu-item {
 }
 .member-row {
   display: flex;
+  flex-wrap: wrap; /* a long address keeps its room: the rest goes to the next line */
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border-soft);
 }
 .member-row:last-child { border-bottom: 0; }
-.member-email { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.member-email { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 720px) {
-  .member-row { flex-wrap: wrap; }
   .member-row .muted { flex-basis: 100%; order: 3; }
 }
 
@@ -3632,6 +3676,8 @@ a.menu-item {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  /* The same toolbar, and the same rules for it, as the Timesheet. */
+  container: timesheet / inline-size;
 }
 .report-tiles {
   display: grid;
@@ -4257,6 +4303,11 @@ a.menu-item {
   font-size: 20px;
   font-weight: 600;
   height: auto;
+  min-height: 0;
+  /* A long title is read in full: the field grows (TaskModal.tsx TitleField). */
+  line-height: 1.3;
+  resize: none;
+  overflow: hidden;
   padding: 8px 10px;
   border-color: transparent;
   background: transparent;

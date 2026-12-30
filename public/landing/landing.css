@@ -437,6 +437,8 @@ a { color: inherit; }
   cursor: pointer;
   transition: background 0.3s;
 }
+/* A finger needs more than the drawn 28px. */
+.brand__menu::after { content: ""; position: absolute; inset: -8px; }
 .brand__menu:hover { background: rgba(26, 29, 36, 0.06); }
 .brand__menu span {
   position: absolute;
@@ -1269,6 +1271,16 @@ a { color: inherit; }
   .panel__text { font-size: 15px; }
   .dashes { bottom: 3svh; }
   .mosaic { padding-top: 80px; }
+}
+
+/* A phone on its side: the big name goes under the links, not through them. */
+@media (max-height: 480px) and (min-width: 721px) {
+  .wordmark { top: 62px; font-size: 76px; }
+}
+
+/* The smallest phones: the links and the pill do not fit side by side with the name. */
+@media (max-width: 350px) {
+  .brand__name { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
