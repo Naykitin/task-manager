@@ -381,9 +381,9 @@ opens `/oauth/authorize` where you sign in with your normal account and pick the
 permissions (`delete` is off by default), and receives a 1 h access token plus a
 30-day rotating refresh token. OAuth tokens give the same scopes as API keys.
 
-**Native apps** (`migrations/0041_native_apps.sql`, `0042_android_app.sql`, `0043_ios_app.sql`, `worker/nativeAuth.ts`)
+**Native apps** (`migrations/0041_native_apps.sql`, `0042_android_app.sql`, `0043_ios_app.sql`, `0047_mac_app.sql`, `worker/nativeAuth.ts`)
 sign in through the same server as the built-in clients `naykit-windows` (loopback redirect
-`http://127.0.0.1:<port>/callback`), `naykit-android` and `naykit-ios` (both
+`http://127.0.0.1:<port>/callback`), `naykit-android`, `naykit-ios` and `naykit-macos` (all
 `com.naykit.app:/oauth/callback`, the staging builds too), with PKCE; `device_name` may be sent to `/oauth/token`.
 Their access token has the scope `app` and works on `/api/*` as the login itself, not on
 `/mcp`; other clients can never get that scope. Each device is a separate grant, ended by
