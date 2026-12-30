@@ -13,7 +13,8 @@ function payCsp(sandbox: boolean): string {
   return [
     "default-src 'none'",
     "script-src 'self' https://cdn.paddle.com",
-    `style-src 'self' https://${p}cdn.paddle.com`,
+    // paddle.js places its window with style attributes. Styles only, on a page with no user data.
+    `style-src 'self' 'unsafe-inline' https://${p}cdn.paddle.com`,
     `img-src 'self' data: https://${p}cdn.paddle.com`,
     "font-src 'self'",
     `connect-src 'self' https://${p}api.paddle.com`,

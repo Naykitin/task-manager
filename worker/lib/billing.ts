@@ -71,9 +71,7 @@ export async function applySubscription(
     (await env.DB.prepare("SELECT 1 FROM billing_subscriptions WHERE id = ?").bind(sub.id).first()) !== null;
 
   if (await known()) return update();
-  // First sight of it, and already over: nothing to give.
-  if (!LIVE.has(sub.status)) return null;
-
+  const live = LIVE.has(sub.status);
   const custom = sub.custom_data ?? {};
   // Another deployment on the same Paddle account sold it.
   if (custom.naykit_site !== cfg.site) return null;
@@ -82,12 +80,14 @@ export async function applySubscription(
     .bind(checkoutId)
     .first<{ account_id: string; customer_id: string }>();
   if (!checkout) {
-    // Paid after (or while) the account was deleted: end it and give the money back.
-    // Only for accounts we know were deleted; anything else is for a person to look at.
-    const gone =
-      typeof custom.naykit_account === "string" &&
-      (await env.DB.prepare("SELECT 1 FROM deleted_accounts WHERE id = ?").bind(custom.naykit_account).first());
-    if (gone) await addJob(env, "cancel_refund", sub.id);
+    if (!live) return null;
+    // Paid after (or while) the account was deleted, however long ago: end it and give the
+    // money back. A subscription the account already had is not touched: its deletion left a
+    // finished job here (deletionTombstones), and addJob ignores the second one. When the
+    // account still exists, a person has to look.
+    const account = typeof custom.naykit_account === "string" ? custom.naykit_account : null;
+    const exists = account !== null && (await env.DB.prepare("SELECT 1 FROM users WHERE id = ?").bind(account).first());
+    if (account && !exists) await addJob(env, "cancel_refund", sub.id);
     else reportError(new Error(`billing: subscription ${sub.id} matches no checkout`), "billing");
     return null;
   }
@@ -96,13 +96,14 @@ export async function applySubscription(
     return null;
   }
 
-  // One statement, so two subscriptions arriving together cannot both get in.
+  // One statement, so two subscriptions arriving together cannot both get in. One that is
+  // already over is stored too: a delayed older "active" event must not bring it to life.
   const added = await env.DB.prepare(
     `INSERT OR IGNORE INTO billing_subscriptions
        (id, account_id, customer_id, status, price_id, interval, period_ends_at, cancel_at, state_at, checked_at, created_at)
      SELECT ?1, u.id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10 FROM users u
-      WHERE u.id = ?2 AND NOT EXISTS
-        (SELECT 1 FROM billing_subscriptions o WHERE o.account_id = ?2 AND o.status IN ${LIVE_SQL})`,
+      WHERE u.id = ?2 AND (?11 = 0 OR NOT EXISTS
+        (SELECT 1 FROM billing_subscriptions o WHERE o.account_id = ?2 AND o.status IN ${LIVE_SQL}))`,
   )
     .bind(
       sub.id,
@@ -117,13 +118,14 @@ export async function applySubscription(
       cancelAt,
       at,
       now,
+      live ? 1 : 0,
     )
     .run();
   if (added.meta.changes > 0) return checkout.account_id;
   // The same subscription came in twice at once.
   if (await known()) return update();
   // The account already has a subscription, or was deleted a moment ago.
-  await addJob(env, "cancel_refund", sub.id);
+  if (live) await addJob(env, "cancel_refund", sub.id);
   return null;
 }
 
@@ -147,10 +149,8 @@ export async function applyEvent(env: Env, cfg: PaddleConfig, event: Record<stri
     // All the money of a payment went back (a withdrawal, a refund, a chargeback).
     const full = data.type === "full" && data.status === "approved" && (data.action === "refund" || data.action === "chargeback");
     if (!full || typeof data.subscription_id !== "string" || typeof data.transaction_id !== "string") return null;
-    const ours = await env.DB.prepare(`SELECT 1 FROM billing_subscriptions WHERE id = ? AND status IN ${LIVE_SQL}`)
-      .bind(data.subscription_id)
-      .first();
-    if (ours) await addJob(env, "refunded", data.subscription_id, data.transaction_id);
+    // Not looked up here: the refund may arrive before the subscription itself.
+    await addJob(env, "refunded", data.subscription_id, data.transaction_id);
   }
   return null;
 }
@@ -216,7 +216,8 @@ export async function runBillingJobs(env: Env, cfg: PaddleConfig, limit = 5): Pr
       if (job.kind === "refunded") {
         // An old payment refunded out of goodwill does not end the period paid since.
         const t = await paddle<PaddleTransaction>(cfg, "GET", `/transactions/${job.transaction_id}`);
-        cancel = !t.billing_period || Date.parse(t.billing_period.ends_at) > Date.now();
+        // Another deployment on the same Paddle account looks after its own sales.
+        cancel = t.custom_data?.naykit_site === cfg.site && (!t.billing_period || Date.parse(t.billing_period.ends_at) > Date.now());
       }
       if (cancel) {
         const at = exactTime(nowIso())!;
@@ -249,7 +250,7 @@ export async function runBilling(env: Env, limit = 2): Promise<string[]> {
   const cfg = paddleConfig(env);
   if (!cfg) return [];
   const accounts = await runBillingJobs(env, cfg, limit);
-  await env.DB.prepare("DELETE FROM billing_jobs WHERE done_at < ?").bind(later(-90 * 24 * HOUR_MS)).run();
+  await env.DB.prepare("DELETE FROM billing_jobs WHERE done_at < ?").bind(later(-120 * 24 * HOUR_MS)).run();
   const { results } = await env.DB.prepare(
     `SELECT id FROM billing_subscriptions
       WHERE status <> 'canceled' AND checked_at < ?1 AND (status <> 'active' OR period_ends_at < ?2)
@@ -270,6 +271,20 @@ export async function runBilling(env: Env, limit = 2): Promise<string[]> {
 }
 
 /**
+ * Part of the deletion batch, before the subscription rows go: one job per subscription the
+ * account ever had. Those already ended get a finished one, so a late event about them can
+ * never start a refund of old payments; one that slipped in after cancelForDeletion gets
+ * an open one and is cancelled and paid back.
+ */
+export function deletionTombstones(env: Env, accountId: string, now: string): D1PreparedStatement {
+  return env.DB.prepare(
+    `INSERT OR IGNORE INTO billing_jobs (subscription_id, kind, created_at, next_at, done_at)
+     SELECT id, 'cancel_refund', ?2, ?2, CASE WHEN status = 'canceled' THEN ?2 END
+       FROM billing_subscriptions WHERE account_id = ?1`,
+  ).bind(accountId, now);
+}
+
+/**
  * Before an account is deleted: ends its subscription at Paddle, or refuses. A deleted
  * person must never be charged again.
  */
@@ -283,7 +298,11 @@ export async function cancelForDeletion(env: Env, accountId: string): Promise<vo
   const cfg = paddleConfig(env);
   try {
     if (!cfg) throw new Error("billing: not configured, but a subscription is live");
-    for (const { id } of results) await cancelNow(cfg, id);
+    for (const { id } of results) {
+      await cancelNow(cfg, id);
+      // Final here at once: no late event brings it back, and the deletion knows it is settled.
+      await env.DB.prepare("UPDATE billing_subscriptions SET status = 'canceled' WHERE id = ?").bind(id).run();
+    }
   } catch (e) {
     reportError(e, "billing");
     throw new HttpError(

@@ -16,7 +16,7 @@ if (!/^txn_[a-z0-9]+$/.test(new URLSearchParams(location.search).get("_ptxn") ??
   if (env === "sandbox") window.Paddle.Environment.set("sandbox");
   window.Paddle.Initialize({
     token,
-    checkout: { settings: { displayMode: "overlay", theme: "light", allowLogout: false } },
+    checkout: { settings: { displayMode: "overlay", theme: "light", allowLogout: false, showAddDiscounts: false } },
     eventCallback(event) {
       if (event.name === "checkout.loaded") say("Complete the payment in the window.");
       if (event.name === "checkout.completed") {

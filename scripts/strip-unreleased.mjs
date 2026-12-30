@@ -43,8 +43,9 @@ if (sitePublic) {
     console.log(`strip-unreleased: removed dist/client/${dir}`);
   }
 }
-// The pay page, until Pro is on sale in production (legal register item 3).
-if (vars.BILLING !== "1") {
+// The pay page, until Paddle is set up in production (legal register item 3). Not tied to
+// BILLING: with sales closed, existing subscribers still pay overdue invoices there.
+if (!vars.PADDLE_ENV) {
   rmSync(join(out, "pay.html"), { force: true });
   console.log("strip-unreleased: removed dist/client/pay.html");
 }

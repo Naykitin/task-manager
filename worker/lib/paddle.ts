@@ -101,6 +101,7 @@ export interface PaddleTransaction {
   status: string;
   subscription_id: string | null;
   billing_period: { ends_at: string } | null;
+  custom_data: Record<string, unknown> | null;
   items: { price?: { unit_price?: { amount?: string; currency_code?: string }; tax_mode?: string } }[];
 }
 

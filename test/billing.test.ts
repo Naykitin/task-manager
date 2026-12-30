@@ -4,6 +4,7 @@ import { env, exports } from "cloudflare:workers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { addMember, api, BASE, grantPlan, ok, PASSWORD, register, type Session } from "./helpers.ts";
 import { cancelForDeletion, runBilling } from "../worker/lib/billing.ts";
+import { deleteWholeAccount } from "../worker/routes/accountData.ts";
 import { exactTime, paddleConfig, salesOpen, validSignature } from "../worker/lib/paddle.ts";
 import { routeByHost } from "../worker/hosts.ts";
 import { findSql } from "../scripts/admin/queries.ts";
@@ -339,6 +340,27 @@ describe("subscription state", () => {
     expect(await planOf(owner)).toBe("free");
   });
 
+  it("a cancellation or a refund seen before the subscription itself still counts", async () => {
+    const a = await register("early-cancel@example.test", { plan: "free" });
+    const s1 = pay(await buy(a, "year"));
+    const [t1, t2] = [next(), next()];
+    await send("subscription.canceled", { ...s1, status: "canceled" }, t2);
+    await send("subscription.created", s1, t1);
+    expect(await planOf(a)).toBe("free");
+
+    const b = await register("early-refund@example.test", { plan: "free" });
+    const txn = await buy(b);
+    const s2 = pay(txn);
+    const at = next();
+    await send("adjustment.updated", { id: pid("adj"), action: "refund", type: "full", status: "approved", subscription_id: s2.id, transaction_id: txn });
+    await jobDone(s2.id);
+    await send("subscription.created", { ...s2, status: "active" }, at);
+    expect(await planOf(b)).toBe("free");
+    // Neither blocks buying again.
+    await buy(a);
+    await buy(b);
+  });
+
   it("does not touch a gift", async () => {
     const { owner, sub } = await subscriber("gift@example.test");
     await grantPlan(owner.id, "team");
@@ -449,12 +471,22 @@ describe("refunds", () => {
 
   it("a refund of an old period does not", async () => {
     const { owner, sub } = await subscriber("old-refund@example.test");
-    const old = { id: pid("txn"), status: "completed", subscription_id: sub.id, billing_period: { ends_at: "2026-01-01T00:00:00Z" } };
+    const old = { id: pid("txn"), status: "completed", subscription_id: sub.id, billing_period: { ends_at: "2026-01-01T00:00:00Z" }, custom_data: sub.custom_data };
     P.transactions.set(old.id, old);
     await send("adjustment.updated", refund(sub, old.id));
     await jobDone(sub.id);
     expect(P.subscriptions.get(sub.id).status).toBe("active");
     expect(await planOf(owner)).toBe("pro");
+  });
+
+  it("leaves the sales of another deployment alone", async () => {
+    const foreign = { id: pid("sub"), status: "active", custom_data: { naykit_site: "app.elsewhere.test" }, items: [] };
+    P.subscriptions.set(foreign.id, foreign);
+    const t = { id: pid("txn"), status: "completed", subscription_id: foreign.id, billing_period: null, custom_data: foreign.custom_data };
+    P.transactions.set(t.id, t);
+    await send("adjustment.updated", refund(foreign, t.id));
+    await jobDone(foreign.id);
+    expect(P.subscriptions.get(foreign.id).status).toBe("active");
   });
 
   it("a failing call is tried again later", async () => {
@@ -490,6 +522,26 @@ describe("deleting an account with a subscription", () => {
     }
   });
 
+  it("a late event about the old subscription never refunds its past payments", async () => {
+    const { owner, sub } = await subscriber("late-event@example.test");
+    const ended = await subscriber("late-event-ended@example.test");
+    await send("subscription.canceled", { ...ended.sub, status: "canceled" });
+    for (const [who, s] of [[owner, sub], [ended.owner, ended.sub]] as const) {
+      expect((await del(who)).status).toBe(200);
+      await send("subscription.updated", { ...s, status: "active" });
+      await runBilling(e);
+      expect(P.adjustments.filter((a) => a.subscription_id === s.id)).toEqual([]);
+    }
+  });
+
+  it("a payment that lands in the middle of the deletion is cancelled and paid back", async () => {
+    const { owner, sub } = await subscriber("mid-delete@example.test");
+    await deleteWholeAccount(e, owner.id); // as if it arrived after cancelForDeletion looked
+    await runBilling(e);
+    expect(P.subscriptions.get(sub.id).status).toBe("canceled");
+    expect(P.adjustments.filter((a) => a.subscription_id === sub.id)).toHaveLength(1);
+  });
+
   it("refuses too when Paddle is no longer configured", async () => {
     const { owner } = await subscriber("unconfigured@example.test");
     await expect(cancelForDeletion({ ...e, PADDLE_API_KEY: undefined }, owner.id)).rejects.toMatchObject({ status: 502 });
@@ -499,6 +551,8 @@ describe("deleting an account with a subscription", () => {
     const owner = await register("ghost@example.test", { plan: "free" });
     const txn = await buy(owner);
     expect((await del(owner)).status).toBe(200);
+    // Months later: even the note that the account was deleted is gone.
+    await env.DB.prepare("DELETE FROM deleted_accounts WHERE id = ?").bind(owner.id).run();
     const sub = pay(txn);
     await send("subscription.created", sub);
     await jobDone(sub.id);

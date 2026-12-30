@@ -13,7 +13,7 @@ import { removeMemberLogin } from "./members.ts";
 /** A login without a password must have signed in within minutes to confirm deletion. */
 export const REAUTH_WITH_GOOGLE =
   "Sign in with Google again to confirm: log out, choose Continue with Google, then delete from Settings within 10 minutes.";
-import { cancelForDeletion } from "../lib/billing.ts";
+import { cancelForDeletion, deletionTombstones } from "../lib/billing.ts";
 import { purgeOldDeletedIds } from "../lib/deletedAccounts.ts";
 import { teamActivityEnabled } from "../lib/flags.ts";
 import {
@@ -310,6 +310,7 @@ export async function deleteWholeAccount(env: Env, accountId: string): Promise<v
     s(`DELETE FROM user_settings WHERE user_id IN (${ACCOUNT_USERS})`),
     s(`DELETE FROM terms_acceptances WHERE user_id IN (${ACCOUNT_USERS})`),
     s("DELETE FROM plan_grants WHERE account_id = ?1"),
+    deletionTombstones(env, accountId, now),
     s("DELETE FROM billing_subscriptions WHERE account_id = ?1"),
     s("DELETE FROM billing_checkouts WHERE account_id = ?1"),
     purgeOldDeletedIds(env, now),

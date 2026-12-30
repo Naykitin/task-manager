@@ -153,7 +153,9 @@ function Plan() {
               <h4>
                 Get <ProBadge />
               </h4>
-              <p className="muted">More boards and clients, members and viewers, reports, budgets, links between tasks and client links.</p>
+              <p className="muted">
+                More boards and clients, members and viewers, reports, budgets{user?.client_links ? ", client links" : ""} and links between tasks.
+              </p>
               <div className="plan-options" role="radiogroup" aria-label="How to pay">
                 {(["year", "month"] as const).map((i) => (
                   <label key={i} className={interval === i ? "plan-option on" : "plan-option"}>
