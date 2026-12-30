@@ -964,7 +964,9 @@ At Paddle: the default payment link is `https://<SITE_HOST>/pay`, and one webhoo
   (`billing_jobs`, retried hourly). A full refund of a payment whose
   period still runs ends the plan at once: mind this with goodwill refunds, also of a month paid before
   moving to a year.
-- **Apply migrations `0044_billing.sql` and `0045_team_plan.sql` before deploying this version**: every signed-in request reads
+- The owner of a yearly plan gets an email 20 days before it renews (at least 15 are promised): the date,
+  the amount read from Paddle and how to cancel (`worker/lib/renewalEmail.ts`, hourly cron, always sent).
+- **Apply migrations `0044_billing.sql` to `0046_renewal_notice.sql` before deploying this version**: every signed-in request reads
   `billing_subscriptions`.
 
 ## Error reporting (optional)

@@ -616,7 +616,9 @@ CREATE TABLE IF NOT EXISTS billing_subscriptions (
   -- migrations/0045_team_plan.sql
   plan           TEXT NOT NULL DEFAULT 'pro' CHECK (plan IN ('pro', 'team')),
   -- While a plan change is being paid: no second one until then.
-  change_until   TEXT
+  change_until   TEXT,
+  -- The renewal already announced by email (migrations/0046_renewal_notice.sql).
+  renewal_notice_for TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_billing_subscriptions_account ON billing_subscriptions(account_id, status);
 

@@ -742,6 +742,8 @@ describe("every email in this file", () => {
         expect(header(m, "List-Unsubscribe-Post")).toBe("List-Unsubscribe=One-Click");
         expect(header(m, "List-Unsubscribe")).toMatch(/^<https?:\/\/[^>]+\/api\/email\/unsubscribe\?t=[^>]+>$/);
       }
+      // One sentence or paragraph per line: a line broken by hand leaves scraps on a phone.
+      expect(m.text, m.subject).not.toMatch(/[^.:!?)\n]\n *[a-z]/);
       expect(m.text).toContain("You get this email because");
       expect(m.text.toLowerCase()).not.toMatch(/\bpro\b|upgrade|discount|newsletter/);
     }
