@@ -15,23 +15,24 @@ import {
   formatAmounts,
   formatDuration,
   formatHours,
-  monthRange,
 } from "../format.ts";
+import { recallPeriod, rememberPeriod, useRememberedId } from "../remember.ts";
 
 export function Timesheet() {
   const { canTrack, canSeeMoney } = usePerms();
   const { user } = useAuth();
-  const initial = monthRange(new Date());
+  const [initial] = useState(() => recallPeriod("sheet_period"));
   const [start, setStart] = useState(initial.start);
   const [end, setEnd] = useState(initial.end);
   const [data, setData] = useState<TimesheetResponse | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
-  const [clientId, setClientId] = useState(""); // "" = all, "none" = no client
-  const clientRef = useRef("");
+  const [clientId, setClientId] = useRememberedId("sheet_client"); // "" = all, "none" = no client
+  const clientRef = useRef(clientId);
   clientRef.current = clientId;
-  const [personId, setPersonId] = useState(""); // "" = everyone on the account
-  const personRef = useRef("");
+  const [personId, setPersonId] = useRememberedId("sheet_person"); // "" = everyone on the account
+  const personRef = useRef(personId);
   personRef.current = personId;
+  const canPickNone = user?.role !== "viewer" || user.viewer_scope === "all";
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,9 +67,30 @@ export function Timesheet() {
 
   useEffect(() => {
     load(start, end);
-    api.listClients().then((r) => setClients(r.clients)).catch(() => {});
+    api
+      .listClients()
+      .then((r) => {
+        setClients(r.clients);
+        // A remembered client that is gone (or not visible any more): back to all of them.
+        const c = clientRef.current;
+        if (c === "" || (c === "none" && canPickNone) || r.clients.some((x) => x.id === c)) return;
+        setClientId("");
+        load(rangeRef.current.start, rangeRef.current.end, false, "");
+      })
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A remembered person who is not in the list any more would filter with nothing to show
+  // it: checked once, with the first answer.
+  const personChecked = useRef(personId === "");
+  useEffect(() => {
+    if (!data || personChecked.current) return;
+    personChecked.current = true;
+    if (data.people.length > 1 && data.people.some((p) => p.user_id === personRef.current)) return;
+    setPersonId("");
+    load(rangeRef.current.start, rangeRef.current.end, false, clientRef.current, "");
+  }, [data, load, setPersonId]);
 
   // PDF = the browser's print dialog showing only <TimesheetPrint>. The page
   // title becomes the suggested file name.
@@ -98,6 +120,7 @@ export function Timesheet() {
   function changePeriod(s: string, e: string) {
     setStart(s);
     setEnd(e);
+    rememberPeriod("sheet_period", s, e);
     load(s, e);
   }
 
@@ -115,7 +138,7 @@ export function Timesheet() {
             }}
           >
             <option value="">All clients</option>
-            {(user?.role !== "viewer" || user.viewer_scope === "all") && (
+            {canPickNone && (
               <option value="none">No client</option>
             )}
             {clients.map((c) => (

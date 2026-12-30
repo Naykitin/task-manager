@@ -19,7 +19,8 @@ import { Reminders } from "./components/Reminders.tsx";
 import { Toasts } from "./components/Toasts.tsx";
 import { AccountMenu } from "./components/AccountMenu.tsx";
 import "./paidReturn.ts"; // reads ?paid=1 before the address bar is cleaned below
-import { sectionOfPath, type Section } from "./settingsSections.ts";
+import { SECTIONS, sectionOfPath, type Section } from "./settingsSections.ts";
+import { recall, remember } from "./remember.ts";
 import { RoleBadge } from "./components/RoleBadge.tsx";
 import { SideRail } from "./components/SideRail.tsx";
 import { MobileDock, type View } from "./components/MobileDock.tsx";
@@ -103,9 +104,16 @@ const openAtReport = (() => {
 
 export function App() {
   const { user, loading, unreachable, retry, logout, notice, dismissNotice } = useAuth();
-  const [view, setView] = useState<View>(openAtSection ? "settings" : openAtReport ? "timesheet" : "board");
+  const [view, setView] = useState<View>(
+    () => (openAtSection ? "settings" : openAtReport ? "timesheet" : recall("view", ["board", "timesheet", "settings"])) ?? "board",
+  );
   // Which Settings section is open; the account menu opens Settings at one of them.
-  const [settingsSection, setSettingsSection] = useState<Section>(openAtSection ?? "account");
+  const [settingsSection, setSettingsSection] = useState<Section>(
+    () => openAtSection ?? recall("section", SECTIONS.map((s) => s.id)) ?? "account",
+  );
+  // A reload comes back to the same screen (remember.ts).
+  useEffect(() => remember("view", view), [view]);
+  useEffect(() => remember("section", settingsSection), [settingsSection]);
   const openSettings = (section: Section) => {
     setSettingsSection(section);
     setView("settings");

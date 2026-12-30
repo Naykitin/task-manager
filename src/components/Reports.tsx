@@ -4,7 +4,8 @@ import { api } from "../api.ts";
 import { useLive } from "../live.ts";
 import { usePerms } from "../permissions.ts";
 import { useAuth } from "../auth.tsx";
-import { formatAmounts, formatHours, formatMoney, monthRange } from "../format.ts";
+import { formatAmounts, formatHours, formatMoney } from "../format.ts";
+import { recall, recallPeriod, remember, rememberPeriod, useRememberedId } from "../remember.ts";
 import { PeriodNav } from "./PeriodNav.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { Raccoon } from "./Raccoon.tsx";
@@ -20,14 +21,15 @@ const FALLBACK = ["#6d8bff", "#2fbf8f", "#e2a03f", "#ef5f6b", "#22c3d6", "#a96df
 export function Reports() {
   const { canSeeMoney } = usePerms();
   const { user } = useAuth();
-  const initial = monthRange(new Date());
+  const [initial] = useState(() => recallPeriod("report_period"));
   const [start, setStart] = useState(initial.start);
   const [end, setEnd] = useState(initial.end);
-  const [clientId, setClientId] = useState("");
+  const [clientId, setClientId] = useRememberedId("report_client");
+  const canPickNone = user?.role === "owner" || user?.viewer_scope !== "selected";
   const [clients, setClients] = useState<Client[]>([]);
   const [data, setData] = useState<ReportResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [by, setBy] = useState<"clients" | "boards" | "people">("clients");
+  const [by, setBy] = useState<"clients" | "boards" | "people">(() => recall("report_by", ["clients", "boards", "people"]) ?? "clients");
   const seq = useRef(0);
   const args = useRef({ start, end, clientId });
   args.current = { start, end, clientId };
@@ -47,7 +49,19 @@ export function Reports() {
   useLive(() => void load(true), ["time", "board", "account"]); // people's names too
   useEffect(() => {
     void load();
-    api.listClients().then((r) => setClients(r.clients)).catch(() => {});
+    api
+      .listClients()
+      .then((r) => {
+        setClients(r.clients);
+        // A remembered client that is gone (or not visible any more): back to all of them.
+        const c = args.current.clientId;
+        if (c === "" || (c === "none" && canPickNone) || r.clients.some((x) => x.id === c)) return;
+        setClientId("");
+        args.current = { ...args.current, clientId: "" };
+        void load();
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   const total = data?.totals.seconds ?? 0;
@@ -64,6 +78,7 @@ export function Reports() {
           onChange={(s, e) => {
             setStart(s);
             setEnd(e);
+            rememberPeriod("report_period", s, e);
             args.current = { ...args.current, start: s, end: e };
             void load();
           }}
@@ -79,7 +94,7 @@ export function Reports() {
             }}
           >
             <option value="">All clients</option>
-            {(user?.role === "owner" || user?.viewer_scope !== "selected") && <option value="none">No client</option>}
+            {canPickNone && <option value="none">No client</option>}
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -140,7 +155,10 @@ export function Reports() {
                   { id: "boards", label: "Boards" },
                   ...(hasPeople ? [{ id: "people" as const, label: "People" }] : []),
                 ]}
-                onChange={setBy}
+                onChange={(v) => {
+                  setBy(v);
+                  remember("report_by", v);
+                }}
               />
             </div>
             {total === 0 ? (

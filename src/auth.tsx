@@ -11,6 +11,7 @@ import type { User } from "../shared/types.ts";
 import { api, ApiError, PERMISSIONS_EVENT } from "./api.ts";
 import { subscribeLive } from "./live.ts";
 import { nativeHost } from "./host.ts";
+import { forgetAll } from "./remember.ts";
 
 interface AuthState {
   user: User | null;
@@ -159,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await (nativeHost()?.signOut() ?? api.logout());
+    forgetAll();
     setUser(null);
     setNotice(null);
   }, []);
