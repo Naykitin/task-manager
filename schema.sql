@@ -612,7 +612,11 @@ CREATE TABLE IF NOT EXISTS billing_subscriptions (
   -- Paddle's time of the state above (nanosecond text): an older event never overwrites it.
   state_at       TEXT NOT NULL,
   checked_at     TEXT NOT NULL,
-  created_at     TEXT NOT NULL
+  created_at     TEXT NOT NULL,
+  -- migrations/0045_team_plan.sql
+  plan           TEXT NOT NULL DEFAULT 'pro' CHECK (plan IN ('pro', 'team')),
+  -- While a plan change is being paid: no second one until then.
+  change_until   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_billing_subscriptions_account ON billing_subscriptions(account_id, status);
 

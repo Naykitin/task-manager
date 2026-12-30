@@ -13,6 +13,8 @@ import {
   paddle,
   paddleConfig,
   PaddleError,
+  planOfPrice,
+  stateTime,
   type PaddleConfig,
   type PaddleSubscription,
   type PaddleTransaction,
@@ -48,6 +50,8 @@ export async function applySubscription(
 ): Promise<string | null> {
   const price = sub.items[0]?.price;
   const priceId = price?.id ?? "";
+  // Null: a price we no longer sell. Whoever has it keeps the plan they bought.
+  const plan = planOfPrice(cfg, priceId);
   const interval = price?.billing_cycle?.interval ?? "";
   const cancelAt = sub.scheduled_change?.action === "cancel" ? sub.scheduled_change.effective_at : null;
   const endsAt = sub.current_billing_period?.ends_at ?? null;
@@ -59,11 +63,12 @@ export async function applySubscription(
       await env.DB.prepare(
         `UPDATE billing_subscriptions
             SET status = ?2, price_id = ?3, interval = ?4, period_ends_at = COALESCE(?5, period_ends_at), cancel_at = ?6,
-                customer_id = CASE WHEN customer_id = ?7 THEN customer_id END, state_at = ?8, checked_at = ?9
+                customer_id = CASE WHEN customer_id = ?7 THEN customer_id END, state_at = ?8, checked_at = ?9,
+                plan = COALESCE(?10, plan)
           WHERE id = ?1 AND status <> 'canceled' AND (state_at <= ?8 OR ?2 = 'canceled')
       RETURNING account_id`,
       )
-        .bind(sub.id, sub.status, priceId, interval, endsAt, cancelAt, sub.customer_id, at, now)
+        .bind(sub.id, sub.status, priceId, interval, endsAt, cancelAt, sub.customer_id, at, now, plan)
         .first<{ account_id: string }>()
     )?.account_id ?? null;
   const known = async () =>
@@ -91,7 +96,7 @@ export async function applySubscription(
     else reportError(new Error(`billing: subscription ${sub.id} matches no checkout`), "billing");
     return null;
   }
-  if (priceId !== cfg.prices.month && priceId !== cfg.prices.year) {
+  if (!plan) {
     reportError(new Error(`billing: subscription ${sub.id} has an unknown price`), "billing");
     return null;
   }
@@ -100,8 +105,8 @@ export async function applySubscription(
   // already over is stored too: a delayed older "active" event must not bring it to life.
   const added = await env.DB.prepare(
     `INSERT OR IGNORE INTO billing_subscriptions
-       (id, account_id, customer_id, status, price_id, interval, period_ends_at, cancel_at, state_at, checked_at, created_at)
-     SELECT ?1, u.id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10 FROM users u
+       (id, account_id, customer_id, status, price_id, interval, period_ends_at, cancel_at, state_at, checked_at, created_at, plan)
+     SELECT ?1, u.id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?12 FROM users u
       WHERE u.id = ?2 AND (?11 = 0 OR NOT EXISTS
         (SELECT 1 FROM billing_subscriptions o WHERE o.account_id = ?2 AND o.status IN ${LIVE_SQL}))`,
   )
@@ -119,6 +124,7 @@ export async function applySubscription(
       at,
       now,
       live ? 1 : 0,
+      plan,
     )
     .run();
   if (added.meta.changes > 0) return checkout.account_id;
@@ -131,8 +137,8 @@ export async function applySubscription(
 
 /** Asks Paddle for a subscription and stores the answer. */
 export async function refreshSubscription(env: Env, cfg: PaddleConfig, id: string): Promise<string | null> {
-  const at = exactTime(nowIso())!;
-  return applySubscription(env, cfg, await paddle<PaddleSubscription>(cfg, "GET", `/subscriptions/${id}`), at);
+  const sub = await paddle<PaddleSubscription>(cfg, "GET", `/subscriptions/${id}`);
+  return applySubscription(env, cfg, sub, stateTime(sub));
 }
 
 /** A webhook event (signature already checked). Returns the account to notify, or null. */
@@ -143,7 +149,8 @@ export async function applyEvent(env: Env, cfg: PaddleConfig, event: Record<stri
   if (!at || !data || typeof data.id !== "string") throw new HttpError(400, "Not an event");
   if (type.startsWith("subscription.")) {
     if (typeof data.status !== "string" || !Array.isArray(data.items)) throw new HttpError(400, "Not a subscription");
-    return applySubscription(env, cfg, data as unknown as PaddleSubscription, at);
+    const sub = data as unknown as PaddleSubscription;
+    return applySubscription(env, cfg, sub, stateTime(sub, at));
   }
   if (type === "adjustment.created" || type === "adjustment.updated") {
     // All the money of a payment went back (a withdrawal, a refund, a chargeback).
@@ -220,11 +227,10 @@ export async function runBillingJobs(env: Env, cfg: PaddleConfig, limit = 5): Pr
         cancel = t.custom_data?.naykit_site === cfg.site && (!t.billing_period || Date.parse(t.billing_period.ends_at) > Date.now());
       }
       if (cancel) {
-        const at = exactTime(nowIso())!;
         const sub = await cancelNow(cfg, job.subscription_id);
         if (job.kind === "cancel_refund" && sub) await refundAll(cfg, job.subscription_id);
         if (job.kind === "refunded" && sub) {
-          const account = await applySubscription(env, cfg, sub, at);
+          const account = await applySubscription(env, cfg, sub, stateTime(sub));
           if (account) accounts.push(account);
         }
       }
@@ -264,8 +270,9 @@ export async function runBilling(env: Env, limit = 2): Promise<string[]> {
       if (account) accounts.push(account);
     } catch (e) {
       reportError(e, "billing");
-      await env.DB.prepare("UPDATE billing_subscriptions SET checked_at = ? WHERE id = ?").bind(nowIso(), id).run();
     }
+    // Also when nothing was new.
+    await env.DB.prepare("UPDATE billing_subscriptions SET checked_at = ? WHERE id = ?").bind(nowIso(), id).run();
   }
   return accounts;
 }

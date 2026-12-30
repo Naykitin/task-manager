@@ -2,22 +2,18 @@
 // Nothing here knows about accounts; that is lib/billing.ts.
 //
 // Vars (public): PADDLE_ENV "sandbox" | "live", PADDLE_CLIENT_TOKEN, PADDLE_PRICE_MONTH,
-// PADDLE_PRICE_YEAR. Secrets: PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET.
+// PADDLE_PRICE_YEAR, PADDLE_PRICE_TEAM_MONTH, PADDLE_PRICE_TEAM_YEAR. Secrets: PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET.
 import type { Env } from "../env.ts";
 import { hosts } from "../hosts.ts";
+import { PLAN_CHOICES, PLAN_PRICES, type Interval, type PaidPlan, type PlanChoice } from "../../shared/plans.ts";
 import { emailFlowsEnabled } from "./flags.ts";
-
-export type Interval = "month" | "year";
-
-/** What a buyer pays, tax included. Checked against Paddle's price before every checkout. */
-export const PRO_PRICE: { currency: "EUR"; month: number; year: number } = { currency: "EUR", month: 499, year: 3900 };
 
 export interface PaddleConfig {
   sandbox: boolean;
   apiKey: string;
   webhookSecret: string;
   clientToken: string;
-  prices: Record<Interval, string>;
+  prices: Record<PaidPlan, Record<Interval, string>>;
   /** This deployment's name in custom_data, so two of them never act on each other's sales. */
   site: string;
 }
@@ -37,11 +33,21 @@ export function paddleConfig(env: Env): PaddleConfig | null {
   const apiKey = v(env.PADDLE_API_KEY);
   const webhookSecret = v(env.PADDLE_WEBHOOK_SECRET);
   const clientToken = v(env.PADDLE_CLIENT_TOKEN);
-  const prices = { month: v(env.PADDLE_PRICE_MONTH), year: v(env.PADDLE_PRICE_YEAR) };
+  const prices = {
+    pro: { month: v(env.PADDLE_PRICE_MONTH), year: v(env.PADDLE_PRICE_YEAR) },
+    team: { month: v(env.PADDLE_PRICE_TEAM_MONTH), year: v(env.PADDLE_PRICE_TEAM_YEAR) },
+  };
+  const ids = PLAN_CHOICES.map((c) => prices[c.plan][c.interval]);
   if (!apiKey.startsWith(sandbox ? "pdl_sdbx_" : "pdl_live_")) return null;
   if (!new RegExp(`^${sandbox ? "test" : "live"}_[a-z0-9]+$`).test(clientToken)) return null;
-  if (!webhookSecret || !PRICE_ID.test(prices.month) || !PRICE_ID.test(prices.year)) return null;
+  // Four different prices: one id used twice would sell one plan as another.
+  if (!webhookSecret || !ids.every((id) => PRICE_ID.test(id)) || new Set(ids).size !== ids.length) return null;
   return { sandbox, apiKey, webhookSecret, clientToken, prices, site: hosts(env).app ?? "local" };
+}
+
+/** The plan a price id is for, or null for a price we do not sell (any more). */
+export function planOfPrice(cfg: PaddleConfig, priceId: string): PaidPlan | null {
+  return PLAN_CHOICES.find((c) => cfg.prices[c.plan][c.interval] === priceId)?.plan ?? null;
 }
 
 /** New purchases are open. With BILLING off, existing subscriptions keep working. */
@@ -59,7 +65,13 @@ export class PaddleError extends Error {
 }
 
 /** One API call; the `data` of the answer. Throws PaddleError (status 0: no answer). */
-export async function paddle<T>(cfg: PaddleConfig, method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+export async function paddle<T>(
+  cfg: PaddleConfig,
+  method: "GET" | "POST" | "PATCH",
+  path: string,
+  body?: unknown,
+  timeoutMs = 10_000,
+): Promise<T> {
   let res: Response;
   let parsed: { data?: T; error?: { code?: unknown } } | null;
   try {
@@ -71,7 +83,7 @@ export async function paddle<T>(cfg: PaddleConfig, method: "GET" | "POST", path:
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     parsed = (await res.json().catch(() => null)) as typeof parsed;
   } catch {
@@ -88,6 +100,8 @@ export async function paddle<T>(cfg: PaddleConfig, method: "GET" | "POST", path:
 /** The parts of a Paddle subscription we use. */
 export interface PaddleSubscription {
   id: string;
+  /** When Paddle last changed it, by Paddle's clock. */
+  updated_at?: string;
   status: string;
   customer_id: string;
   items: { price?: { id?: string; billing_cycle?: { interval?: string } | null } }[];
@@ -96,13 +110,36 @@ export interface PaddleSubscription {
   custom_data: Record<string, unknown> | null;
 }
 
+/** PATCH /subscriptions/{id}/preview: what a change would cost now and later. */
+export interface PaddlePreview {
+  status: string;
+  scheduled_change: unknown;
+  items: { price?: PaddlePrice }[];
+  next_billed_at: string | null;
+  update_summary: { result: { action: string; amount: string; currency_code: string } } | null;
+}
+
 export interface PaddleTransaction {
   id: string;
   status: string;
   subscription_id: string | null;
   billing_period: { ends_at: string } | null;
   custom_data: Record<string, unknown> | null;
-  items: { price?: { unit_price?: { amount?: string; currency_code?: string }; tax_mode?: string } }[];
+  items: { price?: PaddlePrice }[];
+}
+
+export interface PaddlePrice {
+  unit_price?: { amount?: string; currency_code?: string };
+  tax_mode?: string;
+}
+
+/** What we show and what Paddle charges are the same number, tax included. */
+export function isShownPrice(price: PaddlePrice | undefined, c: PlanChoice): boolean {
+  return (
+    price?.unit_price?.amount === String(PLAN_PRICES[c.plan][c.interval]) &&
+    price.unit_price.currency_code === PLAN_PRICES.currency &&
+    price.tax_mode === "internal"
+  );
 }
 
 /** How far a webhook's timestamp may be off. Paddle re-signs every retry. */
@@ -122,6 +159,14 @@ export async function validSignature(secret: string, header: string | null, body
     if (await crypto.subtle.verify("HMAC", key, mac, enc.encode(`${ts}:${body}`))) return true;
   }
   return false;
+}
+
+/**
+ * When a subscription's state is from. Webhooks and API answers both carry updated_at, so
+ * they order by one clock; `fallback` (a webhook's occurred_at) only stands in for it.
+ */
+export function stateTime(sub: PaddleSubscription, fallback?: string): string {
+  return exactTime(sub.updated_at) ?? fallback ?? exactTime(new Date().toISOString())!;
 }
 
 /** An RFC 3339 UTC time with exactly nine decimals, so times compare as text. Null when it is not one. */

@@ -155,14 +155,16 @@
         // Workers Free: D1 allows 50 queries per invocation, shared with the timer and
         // getting-started jobs of the same cron run. Drop this once on Workers Paid.
         "BUDGET_ALERT_QUERIES": "25",
-        // Paid Pro, Paddle SANDBOX: test cards only (worker/routes/billing.ts; README "Paid Pro").
+        // Paid Pro, Paddle SANDBOX: test cards only (worker/routes/billing.ts; README "Paid Pro and Team").
         // Also needs the secrets PADDLE_API_KEY and PADDLE_WEBHOOK_SECRET; without them it is
         // off. Production: only after the legal review (register item 3).
         "BILLING": "1",
         "PADDLE_ENV": "sandbox",
         "PADDLE_CLIENT_TOKEN": "test_a2d1b6dad7bc845666237c5d5cd",
         "PADDLE_PRICE_MONTH": "pri_01mb3f5mw36ee9215jva5nb4fh",
-        "PADDLE_PRICE_YEAR": "pri_01mb3f5mztmryhvr0c6q01e4ct"
+        "PADDLE_PRICE_YEAR": "pri_01mb3f5mztmryhvr0c6q01e4ct",
+        "PADDLE_PRICE_TEAM_MONTH": "pri_01mb3m02x9nb0qfw132e6ghf5c",
+        "PADDLE_PRICE_TEAM_YEAR": "pri_01mb3m030x350tajrt01ndrptt"
       }
     }
   }

@@ -919,18 +919,18 @@ until a lawyer has looked at them. Code: `worker/lib/onboarding.ts`.
   login's export; `email_prefs.onboarding_tips`; the kind `onboarding` in
   `email_send_counts`).
 
-## Paid Pro (optional)
+## Paid Pro and Team (optional)
 
-Pro can be bought through [Paddle](https://www.paddle.com), the merchant of record: Paddle takes
+Pro (up to 3 people) and Team (up to 10) can be bought through [Paddle](https://www.paddle.com), the merchant of record: Paddle takes
 the payment, charges VAT and sends the invoice; card details never reach Naykit. Off unless every
 value below is set and `EMAIL_FLOWS=1` (a buyer needs a confirmed address).
 
 | Name | Kind | What |
 |---|---|---|
-| `BILLING` | var | `1` puts Pro on sale. Off with the rest set: no new purchases, existing subscriptions keep working |
+| `BILLING` | var | `1` puts the plans on sale. Off with the rest set: no new purchases, existing subscriptions keep working |
 | `PADDLE_ENV` | var | `sandbox` or `live`; keys of the other environment are refused |
 | `PADDLE_CLIENT_TOKEN` | var, public | client-side token for the pay page |
-| `PADDLE_PRICE_MONTH`, `PADDLE_PRICE_YEAR` | var, public | price ids; the amounts must equal `PRO_PRICE` in `worker/lib/paddle.ts`, tax included |
+| `PADDLE_PRICE_MONTH`, `PADDLE_PRICE_YEAR`, `PADDLE_PRICE_TEAM_MONTH`, `PADDLE_PRICE_TEAM_YEAR` | var, public | price ids, all four different; the amounts must equal `PLAN_PRICES` in `shared/plans.ts`, tax included |
 | `PADDLE_API_KEY` | secret | write access to customers, transactions, subscriptions, adjustments and customer portal sessions |
 | `PADDLE_WEBHOOK_SECRET` | secret | secret of the notification destination |
 
@@ -941,7 +941,9 @@ At Paddle: the default payment link is `https://<SITE_HOST>/pay`, and one webhoo
 | Method | Path | |
 |---|---|---|
 | GET | `/api/billing` | plan, prices and subscription (owner) |
-| POST | `/api/billing/checkout` | `{ "interval": "month" \| "year" }` → `{ url }` of the pay page (owner, browser) |
+| POST | `/api/billing/checkout` | `{ "plan": "pro" \| "team", "interval": "month" \| "year" }` → `{ url }` of the pay page (owner, browser) |
+| POST | `/api/billing/preview` | the same body → `{ amount, currency, next_at }`: what moving the live subscription there costs now |
+| POST | `/api/billing/change` | the same body plus the `amount` shown: moves it and charges the card |
 | POST | `/api/billing/portal` | `{ url }` of Paddle's customer portal: card, invoices, cancelling |
 | POST | `/api/billing/refresh` | after paying: asks Paddle when the webhook is late |
 | POST | `/api/billing/webhook` | Paddle's events, HMAC-signed |
@@ -950,11 +952,19 @@ At Paddle: the default payment link is `https://<SITE_HOST>/pay`, and one webhoo
   CSP; the app's origin never runs it.
 - Only the webhook (or asking Paddle) switches Pro on. A subscription belongs to the account whose
   checkout id the server put into the transaction, never to an email typed at the checkout.
-- `active`, `trialing` and `past_due` give Pro. Gifts (`plan_grants`) are separate and stay.
+- A live subscription only moves up (a bigger plan, a longer period); Paddle takes off what is left of
+  the paid period. The person confirms the exact amount, and the Worker refuses to charge more. One change at a time:
+  `change_until` locks the subscription while the card is charged. Down:
+  cancel and choose again when the paid time ends.
+- **People:** `PEOPLE_LIMIT` in `shared/plans.ts` counts the owner and the members, on gifts too. Viewers
+  are free. An account over its limit keeps everyone and cannot add more.
+- `active`, `trialing` and `past_due` give the plan. Gifts (`plan_grants`) are separate and stay.
 - Deleting an account cancels its subscription first and deletes nothing if Paddle cannot confirm
   it. A payment without an account, or a second subscription, is cancelled and refunded
-  (`billing_jobs`, retried hourly). A full refund of the current period ends Pro.
-- **Apply migration `0044_billing.sql` before deploying this version**: every signed-in request reads
+  (`billing_jobs`, retried hourly). A full refund of a payment whose
+  period still runs ends the plan at once: mind this with goodwill refunds, also of a month paid before
+  moving to a year.
+- **Apply migrations `0044_billing.sql` and `0045_team_plan.sql` before deploying this version**: every signed-in request reads
   `billing_subscriptions`.
 
 ## Error reporting (optional)
