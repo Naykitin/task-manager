@@ -106,12 +106,10 @@ async function parseClientIds(env: Env, accountId: string, v: unknown): Promise<
   return ids;
 }
 
-function clientLinkStmts(env: Env, userId: string, ids: string[]): D1PreparedStatement[] {
+/** Only while the login has `role`: a refused change of role (peopleLimitError) leaves its clients alone. */
+function clientLinkStmts(env: Env, userId: string, role: string, ids: string[]): D1PreparedStatement[] {
   return ids.map((cid) =>
-    env.DB.prepare("INSERT INTO viewer_clients (user_id, client_id) VALUES (?, ?)").bind(
-      userId,
-      cid,
-    ),
+    env.DB.prepare("INSERT INTO viewer_clients (user_id, client_id) SELECT id, ? FROM users WHERE id = ? AND role = ?").bind(cid, userId, role),
   );
 }
 
@@ -178,13 +176,11 @@ export async function createMember(req: Request, who: Identity, env: Env, ctx?: 
         who.accountId,
         PEOPLE_LIMIT[who.plan],
       ),
-      ...clientLinkStmts(env, id, clientIds),
+      ...clientLinkStmts(env, id, role, clientIds),
     ]);
   } catch (e) {
     // The same email added at the same moment: the unique index refused the batch.
     if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
-    // Someone else took the last place a moment ago (their client list has no login then).
-    if (role === "member") await requirePersonSlot(env, who);
     throw e;
   }
 
@@ -238,30 +234,34 @@ export async function updateMember(
   } else if (becomesViewer) clientIds = [];
 
   // A viewer who starts working takes a place, like a new member.
-  const takesPlace = role === "member" && current.role === "viewer";
-  if (takesPlace) await requirePersonSlot(env, who);
+  if (role === "member" && current.role === "viewer") await requirePersonSlot(env, who);
 
   const [updated] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE users SET role = ?, viewer_scope = ? WHERE id = ? AND account_id = ? AND (? = 0 OR ${PEOPLE_COUNT} < ?)`,
+      // Decided on the row as it is now, not as it was read above.
+      `UPDATE users SET role = ?, viewer_scope = ?
+        WHERE id = ? AND account_id = ? AND (? = 'viewer' OR role = 'member' OR ${PEOPLE_COUNT} < ?)`,
     ).bind(
       role,
       role === "member" && scope === "all" ? null : scope,
       memberId,
       who.accountId,
-      takesPlace ? 1 : 0,
+      role,
       who.accountId,
       PEOPLE_LIMIT[who.plan],
     ),
     ...(clientIds === null
       ? []
       : [
-          env.DB.prepare("DELETE FROM viewer_clients WHERE user_id = ?").bind(memberId),
-          ...clientLinkStmts(env, memberId, clientIds),
+          env.DB.prepare("DELETE FROM viewer_clients WHERE user_id IN (SELECT id FROM users WHERE id = ? AND role = ?)").bind(memberId, role),
+          ...clientLinkStmts(env, memberId, role, clientIds),
         ]),
   ]);
 
-  if (takesPlace && updated.meta.changes === 0) throw peopleLimitError(who);
+  if (updated.meta.changes === 0) {
+    if (role === "member") throw peopleLimitError(who);
+    throw new HttpError(404, "Member not found"); // removed a moment ago
+  }
 
   if (becomesViewer) {
     const now = nowIso();

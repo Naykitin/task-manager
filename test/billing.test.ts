@@ -29,7 +29,9 @@ const P = {
   down: false,
   amount: { [MONTH]: "499", [YEAR]: "3900", [TEAM_MONTH]: "1499", [TEAM_YEAR]: "11900" } as Record<string, string>,
   /** What a plan change answers instead of working: an HTTP status, or "lost" (no answer). */
-  decline: null as number | "lost" | null,
+  decline: null as number | "lost" | "charged, no answer" | "locked" | null,
+  /** What renewals cost at Paddle, when not the usual price. */
+  renewal: null as string | null,
   /** Added to every previewed amount. */
   extra: 0,
 };
@@ -79,12 +81,15 @@ async function fakePaddle(input: RequestInfo | URL, init?: RequestInit): Promise
       expect(body).toMatchObject({ proration_billing_mode: "prorated_immediately", on_payment_failure: "prevent_change" });
       const amount = Number(P.amount[price]) - Number(P.amount[s.items[0].price.id]) + P.extra;
       if (verb === "preview") {
-        return data({ ...s, next_billed_at: "2027-12-30T00:00:00Z", update_summary: { result: { action: "charge", amount: String(amount), currency_code: "EUR" } } });
+        const shown = { id: price, tax_mode: "internal", unit_price: { amount: P.renewal ?? P.amount[price], currency_code: "EUR" } };
+        return data({ ...s, items: [{ price: shown }], next_billed_at: "2027-12-30T00:00:00Z", update_summary: { result: { action: "charge", amount: String(amount), currency_code: "EUR" } } });
       }
       if (P.decline === "lost") throw new Error("timeout");
-      if (P.decline) return fail(P.decline, "subscription_payment_declined");
+      if (P.decline === "locked") return fail(409, "subscription_locked");
+      if (typeof P.decline === "number") return fail(P.decline, "subscription_payment_declined");
       s.items = [{ price: { id: price, billing_cycle: { interval: [YEAR, TEAM_YEAR].includes(price) ? "year" : "month" } } }];
       s.updated_at = next();
+      if (P.decline) throw new Error("timeout");
       return data(s);
     }
     if (verb === "cancel") {
@@ -92,6 +97,7 @@ async function fakePaddle(input: RequestInfo | URL, init?: RequestInit): Promise
       s.status = "canceled";
       s.scheduled_change = null;
     }
+    s.updated_at = next();
     return data(s);
   }
   if (kind === "adjustments" && method === "GET") return data(P.adjustments.filter((a) => a.subscription_id === q.get("subscription_id")));
@@ -143,6 +149,7 @@ async function post(body: string, signature: string | null): Promise<Response> {
 }
 
 async function send(type: string, payload: unknown, at = next()): Promise<number> {
+  if (type.startsWith("subscription.")) payload = { ...(payload as object), updated_at: at };
   const body = JSON.stringify({ event_id: pid("evt"), event_type: type, occurred_at: at, data: payload });
   return (await post(body, await sign(body))).status;
 }
@@ -176,6 +183,7 @@ beforeEach(() => {
   P.down = false;
   P.decline = null;
   P.extra = 0;
+  P.renewal = null;
   P.calls.length = 0;
 });
 afterAll(() => {
@@ -447,7 +455,7 @@ describe("changing the plan", () => {
 
   it("never charges more than was shown", async () => {
     const { owner } = await subscriber("dearer@example.test");
-    P.extra = 6;
+    P.extra = 1;
     const r = await call(owner, "change", { ...TEAM, amount: 1000 });
     expect([r.status, r.body.code]).toEqual([409, "amount_changed"]);
     for (const amount of [undefined, "1000", 10.5]) expect((await call(owner, "change", { ...TEAM, amount })).status).toBe(400);
@@ -456,14 +464,59 @@ describe("changing the plan", () => {
     expect((await call(owner, "change", { ...TEAM, amount: 1000 })).status).toBe(200);
   });
 
-  it("keeps the plan when the card is declined, and says when it does not know", async () => {
+  it("keeps the plan when the card is declined", async () => {
     const { owner } = await subscriber("declined@example.test");
     P.decline = 400;
     const r = await call(owner, "change", { ...TEAM, amount: 1000 });
     expect([r.status, r.body.code]).toEqual([402, "payment_failed"]);
-    P.decline = "lost";
-    const u = await call(owner, "change", { ...TEAM, amount: 1000 });
-    expect([u.status, u.body.code]).toEqual([502, "billing_unknown"]);
+    expect(await planOf(owner)).toBe("pro");
+    P.decline = null; // another card
+    expect((await call(owner, "change", { ...TEAM, amount: 1000 })).status).toBe(200);
+  });
+
+  it("one change at a time, whatever the tabs do", async () => {
+    const { owner } = await subscriber("two-tabs@example.test");
+    const both = await Promise.all([
+      call(owner, "change", { ...TEAM, amount: 1000 }),
+      call(owner, "change", { plan: "pro", interval: "year", amount: 3401 }),
+      call(owner, "change", { ...TEAM, amount: 1000 }),
+    ]);
+    // The others meet the lock (409) or, once it is gone, a plan that is not "up" any more (400).
+    expect(both.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(both.every((r) => [200, 400, 409].includes(r.status))).toBe(true);
+    expect(P.calls.filter((c) => c.startsWith("PATCH") && !c.endsWith("/preview"))).toHaveLength(1);
+    // The lock is gone with the answer: a repeat is refused for what it is.
+    if ((await planOf(owner)) === "team") expect((await call(owner, "change", { ...TEAM, amount: 1000 })).status).toBe(400);
+  });
+
+  it("decides on what Paddle has, not on our copy", async () => {
+    const { owner, sub } = await subscriber("stale@example.test");
+    P.subscriptions.get(sub.id).items = [{ price: { id: TEAM_MONTH, billing_cycle: { interval: "month" } } }]; // its webhook is lost
+    const r = await call(owner, "change", { plan: "pro", interval: "year", amount: 99999 });
+    expect(r.status).toBe(400);
+    expect(await planOf(owner)).toBe("team");
+  });
+
+  it("finds out itself when the answer is lost after the charge; otherwise holds off a second try", async () => {
+    const paid = await subscriber("lost-answer@example.test");
+    P.decline = "charged, no answer";
+    expect((await call(paid.owner, "change", { ...TEAM, amount: 1000 })).status).toBe(200);
+    expect(await planOf(paid.owner)).toBe("team");
+    for (const d of ["lost", "locked"] as const) {
+      const { owner } = await subscriber(`unsure-${d}@example.test`);
+      P.decline = d;
+      expect((await call(owner, "change", { ...TEAM, amount: 1000 })).body.code, d).toBe("billing_unknown");
+      P.decline = null;
+      expect((await call(owner, "change", { ...TEAM, amount: 1000 })).body.code, d).toBe("change_in_progress");
+      await env.DB.prepare("UPDATE billing_subscriptions SET change_until = '2026-01-01T00:00:00.000Z' WHERE account_id = ?").bind(owner.id).run();
+      expect((await call(owner, "change", { ...TEAM, amount: 1000 })).status, d).toBe(200);
+    }
+  });
+
+  it("refuses when renewals would cost something else than shown", async () => {
+    const { owner } = await subscriber("renewal@example.test");
+    P.renewal = "1999";
+    expect((await call(owner, "change", { ...TEAM, amount: 1000 })).body.code).toBe("billing_unavailable");
     expect(await planOf(owner)).toBe("pro");
   });
 
@@ -478,8 +531,9 @@ describe("changing the plan", () => {
     r = await call(owner, "change", { ...TEAM, amount: 1000 });
     expect([r.status, r.body.code]).toEqual([409, "subscription_cancelled"]);
     await send("subscription.past_due", { ...sub, status: "past_due", scheduled_change: null });
+    P.subscriptions.get(sub.id).status = "past_due";
     expect((await call(owner, "change", { ...TEAM, amount: 1000 })).body.code).toBe("subscription_not_active");
-    expect(P.calls).toEqual([]);
+    expect(P.calls.filter((c) => c.startsWith("PATCH"))).toEqual([]);
     expect((await call(await register("nosub@example.test", { plan: "free" }), "preview", TEAM)).status).toBe(404);
   });
 

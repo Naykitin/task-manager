@@ -5,7 +5,7 @@
 // PADDLE_PRICE_YEAR, PADDLE_PRICE_TEAM_MONTH, PADDLE_PRICE_TEAM_YEAR. Secrets: PADDLE_API_KEY, PADDLE_WEBHOOK_SECRET.
 import type { Env } from "../env.ts";
 import { hosts } from "../hosts.ts";
-import { PLAN_CHOICES, type Interval, type PaidPlan } from "../../shared/plans.ts";
+import { PLAN_CHOICES, PLAN_PRICES, type Interval, type PaidPlan, type PlanChoice } from "../../shared/plans.ts";
 import { emailFlowsEnabled } from "./flags.ts";
 
 export interface PaddleConfig {
@@ -100,7 +100,7 @@ export async function paddle<T>(
 /** The parts of a Paddle subscription we use. */
 export interface PaddleSubscription {
   id: string;
-  /** When Paddle last changed it, by Paddle's clock. In API answers. */
+  /** When Paddle last changed it, by Paddle's clock. */
   updated_at?: string;
   status: string;
   customer_id: string;
@@ -114,6 +114,7 @@ export interface PaddleSubscription {
 export interface PaddlePreview {
   status: string;
   scheduled_change: unknown;
+  items: { price?: PaddlePrice }[];
   next_billed_at: string | null;
   update_summary: { result: { action: string; amount: string; currency_code: string } } | null;
 }
@@ -124,7 +125,21 @@ export interface PaddleTransaction {
   subscription_id: string | null;
   billing_period: { ends_at: string } | null;
   custom_data: Record<string, unknown> | null;
-  items: { price?: { unit_price?: { amount?: string; currency_code?: string }; tax_mode?: string } }[];
+  items: { price?: PaddlePrice }[];
+}
+
+export interface PaddlePrice {
+  unit_price?: { amount?: string; currency_code?: string };
+  tax_mode?: string;
+}
+
+/** What we show and what Paddle charges are the same number, tax included. */
+export function isShownPrice(price: PaddlePrice | undefined, c: PlanChoice): boolean {
+  return (
+    price?.unit_price?.amount === String(PLAN_PRICES[c.plan][c.interval]) &&
+    price.unit_price.currency_code === PLAN_PRICES.currency &&
+    price.tax_mode === "internal"
+  );
 }
 
 /** How far a webhook's timestamp may be off. Paddle re-signs every retry. */
@@ -146,9 +161,12 @@ export async function validSignature(secret: string, header: string | null, body
   return false;
 }
 
-/** The time of a subscription read from the API: Paddle's own clock, so it orders with the webhooks. */
-export function stateTime(sub: PaddleSubscription): string {
-  return exactTime(sub.updated_at) ?? exactTime(new Date().toISOString())!;
+/**
+ * When a subscription's state is from. Webhooks and API answers both carry updated_at, so
+ * they order by one clock; `fallback` (a webhook's occurred_at) only stands in for it.
+ */
+export function stateTime(sub: PaddleSubscription, fallback?: string): string {
+  return exactTime(sub.updated_at) ?? fallback ?? exactTime(new Date().toISOString())!;
 }
 
 /** An RFC 3339 UTC time with exactly nine decimals, so times compare as text. Null when it is not one. */

@@ -953,14 +953,17 @@ At Paddle: the default payment link is `https://<SITE_HOST>/pay`, and one webhoo
 - Only the webhook (or asking Paddle) switches Pro on. A subscription belongs to the account whose
   checkout id the server put into the transaction, never to an email typed at the checkout.
 - A live subscription only moves up (a bigger plan, a longer period); Paddle takes off what is left of
-  the paid period. The person confirms the exact amount, and the Worker refuses to charge more. Down:
+  the paid period. The person confirms the exact amount, and the Worker refuses to charge more. One change at a time:
+  `change_until` locks the subscription while the card is charged. Down:
   cancel and choose again when the paid time ends.
 - **People:** `PEOPLE_LIMIT` in `shared/plans.ts` counts the owner and the members, on gifts too. Viewers
   are free. An account over its limit keeps everyone and cannot add more.
 - `active`, `trialing` and `past_due` give the plan. Gifts (`plan_grants`) are separate and stay.
 - Deleting an account cancels its subscription first and deletes nothing if Paddle cannot confirm
   it. A payment without an account, or a second subscription, is cancelled and refunded
-  (`billing_jobs`, retried hourly). A full refund of the current period ends the plan.
+  (`billing_jobs`, retried hourly). A full refund of a payment whose
+  period still runs ends the plan at once: mind this with goodwill refunds, also of a month paid before
+  moving to a year.
 - **Apply migrations `0044_billing.sql` and `0045_team_plan.sql` before deploying this version**: every signed-in request reads
   `billing_subscriptions`.
 

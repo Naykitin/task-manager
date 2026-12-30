@@ -20,6 +20,7 @@ import {
   paddle,
   paddleConfig,
   PaddleError,
+  isShownPrice,
   stateTime,
   salesOpen,
   validSignature,
@@ -185,12 +186,7 @@ async function checkout(req: Request, env: Env, cfg: PaddleConfig, url: URL, who
     });
   });
   // What we show and what Paddle charges must be the same number.
-  const sold = transaction.items[0]?.price;
-  if (
-    sold?.unit_price?.amount !== String(PLAN_PRICES[plan][interval]) ||
-    sold.unit_price.currency_code !== PLAN_PRICES.currency ||
-    sold.tax_mode !== "internal"
-  ) {
+  if (!isShownPrice(transaction.items[0]?.price, { plan, interval })) {
     reportError(new Error("billing: the price at Paddle is not the one shown"), "billing");
     throw unavailable();
   }
@@ -206,11 +202,16 @@ function parseChoice(body: Record<string, unknown>): PlanChoice {
   return { plan, interval };
 }
 
-/** The live subscription and the price it may move to, or a refusal that says why. */
+/**
+ * The live subscription and the price it may move to, or a refusal that says why. Asks
+ * Paddle first: our copy may be a webhook behind, and "up" depends on where it stands.
+ */
 async function switchTarget(env: Env, cfg: PaddleConfig, who: Identity, to: PlanChoice) {
   if (!salesOpen(env)) throw new HttpError(403, "Plans are not on sale right now", "billing_closed");
-  const s = await currentSubscription(env, who.accountId);
-  if (!s || s.status === "canceled") throw new HttpError(404, "This account has no subscription");
+  const known = await currentSubscription(env, who.accountId);
+  if (!known || known.status === "canceled") throw new HttpError(404, "This account has no subscription");
+  await ask(() => refreshSubscription(env, cfg, known.id));
+  const s = (await currentSubscription(env, who.accountId)) ?? known;
   if (s.status !== "active") {
     throw new HttpError(409, "Your last payment has to go through before the plan can change", "subscription_not_active");
   }
@@ -220,6 +221,7 @@ async function switchTarget(env: Env, cfg: PaddleConfig, who: Identity, to: Plan
   }
   return {
     id: s.id,
+    to,
     body: {
       items: [{ price_id: cfg.prices[to.plan][to.interval], quantity: 1 }],
       // The new price now, less what is left of the period already paid.
@@ -233,7 +235,7 @@ async function switchTarget(env: Env, cfg: PaddleConfig, who: Identity, to: Plan
 const cancelledFirst = () =>
   new HttpError(409, "This subscription is cancelled. Keep it first (Manage subscription), then change the plan", "subscription_cancelled");
 
-async function costOf(cfg: PaddleConfig, target: { id: string; body: unknown }): Promise<{ amount: number; next_at: string | null }> {
+async function costOf(cfg: PaddleConfig, target: { id: string; to: PlanChoice; body: unknown }): Promise<{ amount: number; next_at: string | null }> {
   const p = await ask(() => paddle<PaddlePreview>(cfg, "PATCH", `/subscriptions/${target.id}/preview`, target.body));
   // What Paddle knows counts: our copy may be a webhook behind.
   if (p.scheduled_change) throw cancelledFirst();
@@ -241,6 +243,11 @@ async function costOf(cfg: PaddleConfig, target: { id: string; body: unknown }):
   const amount = Number(r?.amount);
   if (p.status !== "active" || r?.action !== "charge" || r.currency_code !== PLAN_PRICES.currency || !Number.isInteger(amount) || amount <= 0) {
     reportError(new Error(`billing: unexpected preview (${p.status}, ${r?.action})`), "billing");
+    throw unavailable();
+  }
+  // The renewals on screen, too.
+  if (!isShownPrice(p.items[0]?.price, target.to)) {
+    reportError(new Error("billing: the price at Paddle is not the one shown"), "billing");
     throw unavailable();
   }
   return { amount, next_at: p.next_billed_at };
@@ -251,37 +258,59 @@ async function preview(req: Request, env: Env, cfg: PaddleConfig, who: Identity)
   return json({ ...(await costOf(cfg, await switchTarget(env, cfg, who, to))), currency: PLAN_PRICES.currency });
 }
 
-/** Cents the price may have moved since it was shown (it falls a little every second). */
-const AMOUNT_SLACK = 5;
+/** How long an unfinished change keeps others out: longer than the payment call can take. */
+const CHANGE_LOCK_MS = 3 * 60_000;
+
+const inProgress = () =>
+  new HttpError(409, "A plan change is already being paid. Wait a few minutes and look here again before you retry", "change_in_progress");
 
 async function change(req: Request, env: Env, cfg: PaddleConfig, who: Identity, ctx: ExecutionContext): Promise<Response> {
   const body = await readJson(req);
   const to = parseChoice(body);
   if (!Number.isInteger(body.amount)) throw new HttpError(400, "amount is required");
   requireVerifiedOwner(env, who, "changing the plan");
-  const target = await switchTarget(env, cfg, who, to);
-  // Never charge more than the person agreed to on screen.
-  const { amount } = await costOf(cfg, target);
-  if (amount > (body.amount as number) + AMOUNT_SLACK) {
-    throw new HttpError(409, "The price has changed since you saw it. Please check it again", "amount_changed");
-  }
-  let sub: PaddleSubscription;
+  const s = await currentSubscription(env, who.accountId);
+  if (!s) throw new HttpError(404, "This account has no subscription");
+  // One change at a time per subscription: two tabs, or a double click, never pay twice.
+  const claimed = await env.DB.prepare(
+    "UPDATE billing_subscriptions SET change_until = ?1 WHERE id = ?2 AND (change_until IS NULL OR change_until < ?3) RETURNING id",
+  )
+    .bind(new Date(Date.now() + CHANGE_LOCK_MS).toISOString(), s.id, nowIso())
+    .first();
+  if (!claimed) throw inProgress();
+  let release = true;
   try {
-    // Charges the card before it answers: about five seconds.
-    sub = await paddle<PaddleSubscription>(cfg, "PATCH", `/subscriptions/${target.id}`, target.body, 30_000);
-  } catch (e) {
-    if (!(e instanceof PaddleError)) throw e;
-    console.error(e.message);
-    if (e.status >= 400 && e.status < 500 && e.status !== 429) {
-      // prevent_change: the plan stays as it was.
-      throw new HttpError(402, "The payment did not go through, so your plan stays as it was. Check the card under Manage or cancel and try again", "payment_failed");
+    const target = await switchTarget(env, cfg, who, to);
+    // Never more than the person agreed to on screen, not even a cent.
+    const { amount } = await costOf(cfg, target);
+    if (amount > (body.amount as number)) {
+      throw new HttpError(409, "The price has changed a little since you saw it. Please check it again", "amount_changed");
     }
-    reportError(e, "billing");
-    throw new HttpError(502, "We did not hear back about the payment. Your plan updates here by itself if it went through: wait a minute before trying again", "billing_unknown");
+    try {
+      // Charges the card before it answers: about five seconds.
+      const sub = await paddle<PaddleSubscription>(cfg, "PATCH", `/subscriptions/${target.id}`, target.body, 30_000);
+      await applySubscription(env, cfg, sub, stateTime(sub));
+    } catch (e) {
+      if (!(e instanceof PaddleError)) throw e;
+      console.error(e.message);
+      if (e.status >= 400 && e.status < 500 && /declin/.test(e.code)) {
+        // on_payment_failure prevent_change: the plan stays as it was.
+        throw new HttpError(402, "The payment did not go through, so your plan stays as it was. Check the card under Manage or cancel and try again", "payment_failed");
+      }
+      reportError(e, "billing");
+      // Anything else says nothing certain about the money: look at what Paddle has now.
+      await refreshSubscription(env, cfg, target.id).catch(() => null);
+      const now = await currentSubscription(env, who.accountId);
+      if (now?.plan !== to.plan || now.interval !== to.interval) {
+        release = false; // no new attempt until this one has had time to show up
+        throw new HttpError(502, "We did not hear back about the payment. If it went through, your plan updates here by itself: wait a few minutes before trying again", "billing_unknown");
+      }
+    }
+    notifyUser(env, ctx, who.accountId);
+    return json({ ok: true });
+  } finally {
+    if (release) await env.DB.prepare("UPDATE billing_subscriptions SET change_until = NULL WHERE id = ?").bind(s.id).run();
   }
-  const account = await applySubscription(env, cfg, sub, stateTime(sub));
-  if (account) notifyUser(env, ctx, account);
-  return json({ ok: true });
 }
 
 async function portal(env: Env, cfg: PaddleConfig, who: Identity): Promise<Response> {

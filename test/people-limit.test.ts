@@ -22,6 +22,9 @@ describe("people in an account", () => {
     // A viewer cannot become the fourth person through the back door...
     expect((await setRole(owner, viewer.id, "member")).body.code).toBe("people_limit");
     expect((await members(owner)).find((m) => m.id === viewer.id)!.role).toBe("viewer");
+    // ...not even when an edit that began while they were a member lands late: the row decides.
+    const refused = await api(`/api/account/members/${viewer.id}`, { method: "PATCH", as: owner, body: { role: "member", viewer_scope: "all" } });
+    expect(refused.body.code).toBe("people_limit");
     // ...but can take a place that is free, and other edits never need one.
     expect((await setRole(owner, one.id, "viewer")).status).toBe(200);
     expect((await setRole(owner, viewer.id, "member")).status).toBe(200);

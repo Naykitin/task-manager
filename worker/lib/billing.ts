@@ -149,7 +149,8 @@ export async function applyEvent(env: Env, cfg: PaddleConfig, event: Record<stri
   if (!at || !data || typeof data.id !== "string") throw new HttpError(400, "Not an event");
   if (type.startsWith("subscription.")) {
     if (typeof data.status !== "string" || !Array.isArray(data.items)) throw new HttpError(400, "Not a subscription");
-    return applySubscription(env, cfg, data as unknown as PaddleSubscription, at);
+    const sub = data as unknown as PaddleSubscription;
+    return applySubscription(env, cfg, sub, stateTime(sub, at));
   }
   if (type === "adjustment.created" || type === "adjustment.updated") {
     // All the money of a payment went back (a withdrawal, a refund, a chargeback).
