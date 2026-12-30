@@ -26,8 +26,14 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     // Paid Pro first (lib/billing.ts): open refunds and cancellations, missed webhooks.
     // Its failure must not stop the emails below, nor go unseen.
     const billing = await runBilling(env).then(() => null, (e: unknown) => e ?? new Error("billing job failed"));
-    const renewals = await runRenewalNotices(env, now);
-    if (renewals) console.log(`renewal notices: ${renewals} sent`);
+    // The same for the notices before a yearly plan renews (lib/renewalEmail.ts).
+    const renewal = await runRenewalNotices(env, now).then(
+      (n) => {
+        if (n) console.log(`renewal notices: ${n} sent`);
+        return null;
+      },
+      (e: unknown) => e ?? new Error("renewal notices failed"),
+    );
     const sent = await runTimerReminders(env, now);
     if (sent) console.log(`timer reminders: ${sent} sent`);
     // Getting-started emails (lib/onboarding.ts): only with ONBOARDING_EMAILS on too.
@@ -39,6 +45,7 @@ export async function runScheduled(cron: string, env: Env, now = Date.now()): Pr
     const budgets = await runBudgetAlerts(env, now, queryAllowance(env));
     if (budgets) console.log(`budget alerts: ${budgets} sent`);
     if (billing) throw billing;
+    if (renewal) throw renewal;
     return;
   }
   console.warn(`scheduled: no job for cron "${cron}"`);

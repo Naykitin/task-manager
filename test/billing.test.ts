@@ -769,18 +769,30 @@ describe("before a yearly plan renews", () => {
     const [m, ...more] = mails(near.owner.email);
     expect(more).toEqual([]);
     const date = new Date(near.ends_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-    expect(m.text).toContain(`Your yearly Naykit Team plan renews on ${date}.`);
+    expect(m.text).toContain(`Your yearly Naykit Team plan renews on ${date}, ${near.ends_at.slice(11, 16)} UTC.`);
     expect(m.text).toContain("will then charge 109.99 EUR, tax included");
     expect(m.text).toContain("/settings/plan");
     expect(m.text).toContain("it is about a payment");
     expect(m.headers).toBeUndefined();
     expect(m.text).not.toMatch(/[^.:!?)\n]\n *[a-z]/);
     expect([...mails(far.owner.email), ...mails(monthly.owner.email)]).toEqual([]);
-    // Two days later the other one is due; next year's renewal is a new one.
+    // Two days later the other one is due; next year's renewal is a new one. (The cap of one
+    // attempt a day is counted by the real clock.)
     expect(await runRenewalNotices(e, Date.now() + 2 * DAY)).toBe(1);
     near.live.current_billing_period.ends_at = new Date(Date.now() + 384 * DAY).toISOString();
     await send("subscription.updated", near.live);
+    await env.DB.prepare("DELETE FROM email_recipient_counts").run();
     expect(await runRenewalNotices(e, Date.now() + 366 * DAY)).toBe(1);
+  });
+
+  it("a plan change after the email makes a new one due, with the new price", async () => {
+    const { owner } = await renewing("renews-switch@example.test", 18);
+    expect(await runRenewalNotices(e)).toBe(1);
+    await ok("/api/billing/change", { method: "POST", as: owner, body: { plan: "team", interval: "year", amount: 8000 } });
+    expect(await runRenewalNotices(e, Date.now() + DAY)).toBe(0); // one a day at most per address (counted by the real clock)
+    await env.DB.prepare("DELETE FROM email_recipient_counts").run();
+    expect(await runRenewalNotices(e, Date.now() + DAY)).toBe(1);
+    expect(mails(owner.email).map((m) => /charge (\S+ EUR)/.exec(m.text)![1])).toEqual(["39.00 EUR", "119.00 EUR"]);
   });
 
   it("says nothing about a subscription that was just cancelled, and learns of it", async () => {
@@ -798,7 +810,7 @@ describe("before a yearly plan renews", () => {
     P.down = true;
     expect(await runRenewalNotices(e)).toBe(0);
     P.down = false;
-    for (let i = 1; i <= 3 && mails(owner.email).length === 0; i++) await runRenewalNotices(e, Date.now() + i * 3_600_000);
+    for (let i = 1; i <= 4 && mails(owner.email).length === 0; i++) await runRenewalNotices(e, Date.now() + i * 3_600_000);
     expect(mails(owner.email)).toHaveLength(1);
   });
 });
