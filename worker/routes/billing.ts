@@ -286,15 +286,19 @@ async function change(req: Request, env: Env, cfg: PaddleConfig, who: Identity, 
     if (amount > (body.amount as number)) {
       throw new HttpError(409, "The price has changed a little since you saw it. Please check it again", "amount_changed");
     }
+    // From here money may move: the claim stays unless the outcome is known for sure.
+    release = false;
     try {
       // Charges the card before it answers: about five seconds.
       const sub = await paddle<PaddleSubscription>(cfg, "PATCH", `/subscriptions/${target.id}`, target.body, 30_000);
       await applySubscription(env, cfg, sub, stateTime(sub));
+      release = true;
     } catch (e) {
       if (!(e instanceof PaddleError)) throw e;
       console.error(e.message);
       if (e.status >= 400 && e.status < 500 && /declin/.test(e.code)) {
         // on_payment_failure prevent_change: the plan stays as it was.
+        release = true;
         throw new HttpError(402, "The payment did not go through, so your plan stays as it was. Check the card under Manage or cancel and try again", "payment_failed");
       }
       reportError(e, "billing");
@@ -302,9 +306,10 @@ async function change(req: Request, env: Env, cfg: PaddleConfig, who: Identity, 
       await refreshSubscription(env, cfg, target.id).catch(() => null);
       const now = await currentSubscription(env, who.accountId);
       if (now?.plan !== to.plan || now.interval !== to.interval) {
-        release = false; // no new attempt until this one has had time to show up
+        // The claim holds: no new attempt until this one has had time to show up.
         throw new HttpError(502, "We did not hear back about the payment. If it went through, your plan updates here by itself: wait a few minutes before trying again", "billing_unknown");
       }
+      release = true;
     }
     notifyUser(env, ctx, who.accountId);
     return json({ ok: true });
