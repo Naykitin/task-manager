@@ -617,7 +617,7 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
   }
 
   return (
-    <form onSubmit={submit} className={mode === "edit" ? "settings-form member-edit" : "settings-form"}>
+    <form onSubmit={submit} className={mode === "edit" ? "settings-form member-form member-edit" : "settings-form settings-wide member-form"}>
       {mode === "add" && (
         <>
           <h4>Add a person</h4>

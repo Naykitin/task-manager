@@ -80,6 +80,7 @@ function Plan() {
   const support = useSiteLinks()?.support?.replace("mailto:", "");
   const [billing, setBilling] = useState<Billing | null>(null);
   const [choice, setChoice] = useState<PlanChoice>({ plan: "pro", interval: "year" });
+  const [changing, setChanging] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(waitOnce);
@@ -161,6 +162,8 @@ function Plan() {
 
   const { subscription: sub, prices } = billing;
   const live = isLive(billing);
+  const canChange =
+    billing.open && sub?.status === "active" && !sub.cancel_at && PLAN_CHOICES.some((c) => canSwitch(sub, c));
   const pro = user?.plan !== "free";
 
   return (
@@ -197,31 +200,36 @@ function Plan() {
           ) : (
             sub.period_ends_at && <p className="muted">Renews on {day(sub.period_ends_at)}.</p>
           )}
-          {billing.open && sub.status === "active" && !sub.cancel_at && (
-            <ChangePlan key={sub.plan + sub.interval} from={sub} prices={prices} onChanged={load} />
-          )}
-          {sub.portal ? (
-            <>
-              <div className="settings-actions">
+          {(canChange || sub.portal) && (
+            <div className="settings-actions">
+              {canChange && (
+                <button className="btn" aria-expanded={changing} onClick={() => setChanging((v) => !v)}>
+                  {sub.plan === "team" ? "Pay yearly" : "Change plan"}
+                </button>
+              )}
+              {sub.portal && (
                 <button className="btn" disabled={busy} onClick={openPortal}>
                   {busy ? "Opening…" : sub.cancel_at ? "Manage subscription" : "Manage or cancel"}
                 </button>
-              </div>
-              <p className="muted small">
-                Opens Paddle, our reseller, in a new tab: change the card, download invoices,{" "}
-                {sub.cancel_at ? "or keep the subscription." : "cancel, or withdraw within 14 days of your first payment."}
-                {/* Paddle's portal has no withdrawal link once a cancellation is scheduled (seen 2026-12-30). */}
-                {sub.cancel_at && support && (
-                  <>
-                    {" "}
-                    To withdraw within 14 days of your first payment and get it back, write to <a href={`mailto:${support}`}>{support}</a>.
-                  </>
-                )}
-              </p>
-            </>
+              )}
+            </div>
+          )}
+          {sub.portal ? (
+            <p className="muted small">
+              {canChange ? "“Manage or cancel” opens" : "Opens"} Paddle, our reseller, in a new tab: change the card, download invoices,{" "}
+              {sub.cancel_at ? "or keep the subscription." : "cancel, or withdraw within 14 days of your first payment."}
+              {/* Paddle's portal has no withdrawal link once a cancellation is scheduled (seen 2026-12-30). */}
+              {sub.cancel_at && support && (
+                <>
+                  {" "}
+                  To withdraw within 14 days of your first payment and get it back, write to <a href={`mailto:${support}`}>{support}</a>.
+                </>
+              )}
+            </p>
           ) : (
             <p className="muted small">To change the card, cancel or withdraw, use the link in Paddle&apos;s receipt email.</p>
           )}
+          {canChange && changing && <ChangePlan from={sub} prices={prices} onChanged={load} onClose={() => setChanging(false)} />}
         </>
       ) : (
         <>
@@ -277,15 +285,22 @@ function Plan() {
 }
 
 /** Moving a live subscription up: the exact cost first, then one click that charges the card. */
-function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Billing["prices"]; onChanged: () => Promise<Billing> }) {
+function ChangePlan({
+  from,
+  prices,
+  onChanged,
+  onClose,
+}: {
+  from: PlanChoice;
+  prices: Billing["prices"];
+  onChanged: () => Promise<Billing>;
+  onClose: () => void;
+}) {
   const options = PLAN_CHOICES.filter((c) => canSwitch(from, c));
-  const [open, setOpen] = useState(false);
   const [to, setTo] = useState<PlanChoice | null>(options.length === 1 ? options[0] : null);
   const [cost, setCost] = useState<{ amount: number; next_at: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (options.length === 0) return null;
-
   async function ask(c: PlanChoice) {
     setBusy(true);
     setError(null);
@@ -306,7 +321,8 @@ function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Bil
     try {
       await api.changePlan(to, cost.amount);
       window.dispatchEvent(new Event(PERMISSIONS_EVENT));
-      await onChanged(); // the plan on screen is a new one: this form starts over
+      await onChanged();
+      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed");
       // The price moved, or it is not known whether the card was charged: look again first.
@@ -315,15 +331,6 @@ function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Bil
     }
   }
 
-  if (!open) {
-    return (
-      <div className="settings-actions">
-        <button className="btn" onClick={() => setOpen(true)}>
-          {from.plan === "team" ? "Pay yearly" : "Change plan"}
-        </button>
-      </div>
-    );
-  }
   return (
     <div className="settings-form settings-wide">
       <h4>Change plan</h4>
@@ -350,7 +357,7 @@ function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Bil
             <button className="btn primary" disabled={busy} onClick={pay}>
               {busy ? "Paying…" : `Pay ${price(cost.amount, prices.currency)} and switch to ${NAME[to.plan]}`}
             </button>
-            <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
+            <button className="btn" disabled={busy} onClick={onClose}>
               Not now
             </button>
           </div>
@@ -360,7 +367,7 @@ function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Bil
           <button className="btn primary" disabled={busy || !to} onClick={() => to && ask(to)}>
             {busy ? "Checking…" : "See what it costs now"}
           </button>
-          <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
+          <button className="btn" disabled={busy} onClick={onClose}>
             Not now
           </button>
         </div>
