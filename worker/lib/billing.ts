@@ -23,7 +23,6 @@ import {
  * cancels in the end). worker/plan.ts PLAN_SQL uses the same list.
  */
 export const LIVE_SQL = "('active', 'trialing', 'past_due')";
-const LIVE = new Set(["active", "trialing", "past_due"]);
 
 const HOUR_MS = 3_600_000;
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
@@ -71,7 +70,8 @@ export async function applySubscription(
     (await env.DB.prepare("SELECT 1 FROM billing_subscriptions WHERE id = ?").bind(sub.id).first()) !== null;
 
   if (await known()) return update();
-  const live = LIVE.has(sub.status);
+  // Paused counts too: it can come back and charge.
+  const live = sub.status !== "canceled";
   const custom = sub.custom_data ?? {};
   // Another deployment on the same Paddle account sold it.
   if (custom.naykit_site !== cfg.site) return null;

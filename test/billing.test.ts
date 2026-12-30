@@ -428,7 +428,7 @@ describe("whose subscription it is", () => {
 
   it("a second subscription is cancelled and paid back, the first stays", async () => {
     const owner = await register("twice@example.test", { plan: "free" });
-    const [a, b] = [await buy(owner, "month"), await buy(owner, "year")];
+    const [a, b, c] = [await buy(owner, "month"), await buy(owner, "year"), await buy(owner, "month")];
     const [first, second] = [pay(a), pay(b)];
     await send("subscription.created", first);
     await send("subscription.created", second);
@@ -436,6 +436,11 @@ describe("whose subscription it is", () => {
     expect(P.subscriptions.get(second.id).status).toBe("canceled");
     expect(P.subscriptions.get(first.id).status).toBe("active");
     expect(P.adjustments.filter((x) => x.action === "refund" && x.type === "full").map((x) => x.transaction_id)).toEqual([b]);
+    // One first seen paused could come back and charge: the same.
+    const third = pay(c, { status: "paused" });
+    await send("subscription.paused", third);
+    await jobDone(third.id);
+    expect(P.subscriptions.get(third.id).status).toBe("canceled");
     // Paddle's repeats do not refund twice.
     await send("subscription.updated", { ...second, status: "active" });
     await runBilling(e);

@@ -1046,6 +1046,14 @@ OAuth tokens, earlier roles, and deleted accounts (GDPR). Follow every step.
                                    JOIN columns c ON c.id = t.column_id
                                    WHERE c.board_id = boards.id);
    ```
+   With paid Pro on, first switch the webhook destination **off at Paddle**: an event about
+   an account the backup does not have cancels its subscription and refunds **all** its
+   payments. Look at the payments made since the backup in Paddle's dashboard and decide
+   about those by hand, then ask Paddle for every other state again (hourly job, two at a
+   time) and switch the destination back on:
+   ```sql
+   UPDATE billing_subscriptions SET checked_at = '2000-01-01T00:00:00.000Z', period_ends_at = '2000-01-01T00:00:00.000Z' WHERE status <> 'canceled';
+   ```
 5. **Point `wrangler.jsonc` at the restored database and deploy.**
 6. **Tell the owners** the restore time and ask them to check API keys, members
    and roles, to change any password they changed since that time, and to make
