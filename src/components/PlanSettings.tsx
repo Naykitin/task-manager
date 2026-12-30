@@ -88,6 +88,28 @@ function Plan() {
     }
   }
 
+  /**
+   * Paddle's portal has no way back to us, so it opens in a tab of its own. The tab is
+   * opened inside the click (later the browser would block it) and sent on when the link is
+   * there. No tab (blocked, some installed apps): this page goes there instead.
+   */
+  async function openPortal() {
+    const tab = window.open("about:blank", "_blank");
+    if (tab) tab.opener = null;
+    setBusy(true);
+    setError(null);
+    try {
+      const { url } = await api.billingPortal();
+      if (tab && !tab.closed) tab.location.replace(url);
+      else location.assign(url);
+    } catch (e) {
+      tab?.close();
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!billing) return <div className="settings-card">{error ? <div className="auth-error">{error}</div> : <p className="muted">Loading…</p>}</div>;
 
   const { subscription: sub, prices } = billing;
@@ -129,12 +151,13 @@ function Plan() {
           {sub.portal ? (
             <>
               <div className="settings-actions">
-                <button className="btn" disabled={busy} onClick={() => open(api.billingPortal)}>
-                  {busy ? "Opening…" : "Manage or cancel"}
+                <button className="btn" disabled={busy} onClick={openPortal}>
+                  {busy ? "Opening…" : sub.cancel_at ? "Manage subscription" : "Manage or cancel"}
                 </button>
               </div>
               <p className="muted small">
-                Opens Paddle, our reseller: change the card, download invoices, cancel, or withdraw within 14 days of your first payment.
+                Opens Paddle, our reseller, in a new tab: change the card, download invoices,{" "}
+                {sub.cancel_at ? "keep the subscription" : "cancel"}, or withdraw within 14 days of your first payment.
               </p>
             </>
           ) : (
