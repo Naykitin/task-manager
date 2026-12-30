@@ -1,4 +1,4 @@
-// Sign-in for our own native apps (Windows, Android): a Bearer access token of scope "app",
+// Sign-in for our own native apps (Windows, Android, iOS, Mac): a Bearer access token of scope "app",
 // issued by oauth.ts to built-in clients only (oauth_clients.first_party, migrations/0041).
 //
 //   /api  takes the session cookie or an "app" token; never an API key or an MCP token

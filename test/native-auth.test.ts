@@ -376,34 +376,36 @@ describe("Naykit for Android", () => {
   });
 });
 
-describe("Naykit for iOS", () => {
-  const IOS = "naykit-ios";
-  const REDIRECT_IOS = "com.naykit.app:/oauth/callback";
+describe.each([
+  ["iOS", "naykit-ios", "iPhone"],
+  ["Mac", "naykit-macos", "Mac"],
+])("Naykit for %s", (name, APP, device) => {
+  const REDIRECT_APPLE = "com.naykit.app:/oauth/callback";
 
   it("signs in, refreshes and signs out, apart from the Android app with the same redirect", async () => {
-    const me = await register("ios@example.test");
-    const { page, tokens } = await connect(me, { clientId: IOS, redirect: REDIRECT_IOS, device: "iPhone" });
-    expect(page).toContain("Sign in to Naykit for iOS");
+    const me = await register(`${APP}@example.test`);
+    const { page, tokens } = await connect(me, { clientId: APP, redirect: REDIRECT_APPLE, device });
+    expect(page).toContain(`Sign in to Naykit for ${name}`);
     expect(page).toContain("We cannot check which app is asking");
     expect(tokens!.scope).toBe("app");
     const { apps } = await ok("/api/account/sessions", { as: me });
-    expect(apps.map((x: { app_name: string; device_name: string }) => [x.app_name, x.device_name])).toEqual([["Naykit for iOS", "iPhone"]]);
+    expect(apps.map((x: { app_name: string; device_name: string }) => [x.app_name, x.device_name])).toEqual([[`Naykit for ${name}`, device]]);
 
     const again = (token: string, client_id: string) => form("/oauth/token", { grant_type: "refresh_token", refresh_token: token, client_id });
     expect((await again(tokens!.refresh_token, "naykit-android")).status).toBe(400);
-    const res = await again(tokens!.refresh_token, IOS);
+    const res = await again(tokens!.refresh_token, APP);
     expect(res.status).toBe(200);
     const next = (await res.json()) as Tokens;
     await form("/oauth/revoke", { token: next.refresh_token, client_id: "naykit-android" }); // not this client's: no effect
     expect((await call(next.access_token, "/api/boards")).status).toBe(200);
-    await form("/oauth/revoke", { token: next.refresh_token, client_id: IOS });
+    await form("/oauth/revoke", { token: next.refresh_token, client_id: APP });
     expect((await call(next.access_token, "/api/boards")).status).toBe(401);
   });
 
   it("accepts only its one exact redirect", async () => {
     const ask = (redirect_uri: string) =>
-      api(`/oauth/authorize?${new URLSearchParams({ client_id: IOS, redirect_uri, response_type: "code", code_challenge: "A".repeat(43), code_challenge_method: "S256" })}`);
-    expect((await ask(REDIRECT_IOS)).status).toBe(200);
+      api(`/oauth/authorize?${new URLSearchParams({ client_id: APP, redirect_uri, response_type: "code", code_challenge: "A".repeat(43), code_challenge_method: "S256" })}`);
+    expect((await ask(REDIRECT_APPLE)).status).toBe(200);
     for (const bad of [REDIRECT, "com.naykit.app://oauth/callback", "com.naykit.app:/oauth/callback/", "com.naykit.ios:/oauth/callback", "https://app.naykit.com/oauth/callback"]) {
       expect((await ask(bad)).status, bad).toBe(400);
     }
