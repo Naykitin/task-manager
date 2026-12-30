@@ -39,6 +39,7 @@ import { PasswordInput } from "./PasswordInput.tsx";
 import { GoogleButton } from "./AuthPage.tsx";
 import { GOOGLE_REAUTH, takeGoogleResult } from "../googleResult.ts";
 
+import { PEOPLE_LIMIT } from "../../shared/plans.ts";
 import { visibleSections, type Section } from "../settingsSections.ts";
 
 // The raccoon under the section list takes a pose that fits the section.
@@ -488,7 +489,7 @@ function YourDataSection() {
         <h4>{isOwner ? "Delete account" : "Delete my login"}</h4>
         <p className="muted">
           {isOwner
-            ? "Deletes the account for good: every board, task, time entry, client and setting, and the logins of all members and viewers. A paid Pro subscription is cancelled at once, without a refund. This cannot be undone."
+            ? "Deletes the account for good: every board, task, time entry, client and setting, and the logins of all members and viewers. A paid subscription is cancelled at once, without a refund. This cannot be undone."
             : `Deletes your login. The hours you tracked stay in ${user?.account_email ?? "the owner"}'s account. This cannot be undone.`}
         </p>
         {!open ? (
@@ -738,7 +739,9 @@ function MemberForm({ mode, member, clients, busy, onSubmit, onCancel }: MemberF
 
 function MembersSection() {
   // Who is tracking now and People in the report (TEAM_ACTIVITY, lib/flags.ts on the server).
-  const activity = useAuth().user?.team_activity === true;
+  const { user } = useAuth();
+  const activity = user?.team_activity === true;
+  const limit = PEOPLE_LIMIT[user?.plan ?? "free"];
   const { settings, setSettings, error: settingsError } = useSettings();
   const [members, setMembers] = useState<AccountMember[] | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
@@ -835,6 +838,13 @@ function MembersSection() {
         People sign in with their own email and password. A <strong>member</strong> works on the same boards,
         tasks and checklists with their own timer. A <strong>viewer</strong> only reads: the boards and hours
         of the clients you pick.
+      </p>
+      <p className="muted">
+        <strong>
+          {1 + members.filter((m) => m.role === "member").length} of {limit}
+        </strong>{" "}
+        people work in this account, you included. Viewers are free and not counted.
+        {user?.plan === "pro" && user.billing && ` Team, in Settings → Plan, has room for ${PEOPLE_LIMIT.team}.`}
       </p>
 
       <label className="switch-row">

@@ -13,6 +13,8 @@ import type { Env } from "../worker/env.ts";
 const e = env as unknown as Env;
 const MONTH = "pri_0000000000000000000000mnth";
 const YEAR = "pri_0000000000000000000000year";
+const TEAM_MONTH = "pri_00000000000000000000teammn";
+const TEAM_YEAR = "pri_00000000000000000000teamyr";
 
 // ---------------------------------------------------------------- a small Paddle
 
@@ -25,7 +27,11 @@ const P = {
   adjustments: [] as any[],
   calls: [] as string[],
   down: false,
-  amount: { [MONTH]: "499", [YEAR]: "3900" } as Record<string, string>,
+  amount: { [MONTH]: "499", [YEAR]: "3900", [TEAM_MONTH]: "1499", [TEAM_YEAR]: "11900" } as Record<string, string>,
+  /** What a plan change answers instead of working: an HTTP status, or "lost" (no answer). */
+  decline: null as number | "lost" | null,
+  /** Added to every previewed amount. */
+  extra: 0,
 };
 
 const data = (d: unknown, status = 200) => Response.json({ data: d }, { status });
@@ -68,6 +74,19 @@ async function fakePaddle(input: RequestInfo | URL, init?: RequestInit): Promise
   if (kind === "subscriptions") {
     const s = P.subscriptions.get(id);
     if (!s) return fail(404, "not_found");
+    if (method === "PATCH") {
+      const price = body.items[0].price_id;
+      expect(body).toMatchObject({ proration_billing_mode: "prorated_immediately", on_payment_failure: "prevent_change" });
+      const amount = Number(P.amount[price]) - Number(P.amount[s.items[0].price.id]) + P.extra;
+      if (verb === "preview") {
+        return data({ ...s, next_billed_at: "2027-12-30T00:00:00Z", update_summary: { result: { action: "charge", amount: String(amount), currency_code: "EUR" } } });
+      }
+      if (P.decline === "lost") throw new Error("timeout");
+      if (P.decline) return fail(P.decline, "subscription_payment_declined");
+      s.items = [{ price: { id: price, billing_cycle: { interval: [YEAR, TEAM_YEAR].includes(price) ? "year" : "month" } } }];
+      s.updated_at = next();
+      return data(s);
+    }
     if (verb === "cancel") {
       if (body.effective_from !== "immediately") return fail(400, "bad_request");
       s.status = "canceled";
@@ -94,7 +113,7 @@ function pay(txnId: string, over: Record<string, unknown> = {}) {
     id: pid("sub"),
     status: "active",
     customer_id: t.customer_id,
-    items: [{ price: { id: price, billing_cycle: { interval: price === YEAR ? "year" : "month", frequency: 1 } } }],
+    items: [{ price: { id: price, billing_cycle: { interval: [YEAR, TEAM_YEAR].includes(price) ? "year" : "month", frequency: 1 } } }],
     current_billing_period: { starts_at: new Date().toISOString(), ends_at: ends },
     scheduled_change: null as any,
     custom_data: t.custom_data,
@@ -130,8 +149,8 @@ async function send(type: string, payload: unknown, at = next()): Promise<number
 
 const planOf = async (s: Session) => (await ok("/api/auth/me", { as: s })).user.plan;
 const txnOf = (url: string) => new URL(url).searchParams.get("_ptxn")!;
-const buy = async (s: Session, interval = "month") =>
-  txnOf((await ok("/api/billing/checkout", { method: "POST", as: s, body: { interval } })).url);
+const buy = async (s: Session, interval = "month", plan = "pro") =>
+  txnOf((await ok("/api/billing/checkout", { method: "POST", as: s, body: { plan, interval } })).url);
 const jobs = async (sub: string) =>
   (await env.DB.prepare("SELECT kind, done_at FROM billing_jobs WHERE subscription_id = ?").bind(sub).all<{ kind: string; done_at: string | null }>()).results;
 /** The webhook runs its jobs after answering. */
@@ -142,11 +161,11 @@ async function jobDone(sub: string) {
     expect(all.every((j) => j.done_at)).toBe(true);
   });
 }
-async function subscriber(email: string, interval = "month") {
+async function subscriber(email: string, interval = "month", plan = "pro") {
   const owner = await register(email, { plan: "free" });
-  const sub = pay(await buy(owner, interval));
+  const sub = pay(await buy(owner, interval, plan));
   expect(await send("subscription.created", sub)).toBe(200);
-  expect(await planOf(owner)).toBe("pro");
+  expect(await planOf(owner)).toBe(plan);
   return { owner, sub };
 }
 
@@ -155,6 +174,8 @@ beforeAll(() => {
 });
 beforeEach(() => {
   P.down = false;
+  P.decline = null;
+  P.extra = 0;
   P.calls.length = 0;
 });
 afterAll(() => {
@@ -175,6 +196,8 @@ describe("configuration", () => {
       { PADDLE_CLIENT_TOKEN: 'test_0" onload="x' },
       { PADDLE_WEBHOOK_SECRET: " " },
       { PADDLE_PRICE_YEAR: "" },
+      { PADDLE_PRICE_TEAM_YEAR: undefined },
+      { PADDLE_PRICE_TEAM_MONTH: MONTH }, // one price for two plans
       { EMAIL_FLOWS: undefined },
     ];
     for (const o of off) expect(paddleConfig({ ...e, ...o }), JSON.stringify(o)).toBeNull();
@@ -231,8 +254,8 @@ describe("webhook signature", () => {
 describe("buying Pro", () => {
   it("goes from Free to Pro on Paddle's message only", async () => {
     const owner = await register("buyer@example.test", { plan: "free" });
-    expect(await ok("/api/billing", { as: owner })).toMatchObject({ open: true, plan: "free", subscription: null, prices: { month: 499, year: 3900 } });
-    const { url } = await ok("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "year" } });
+    expect(await ok("/api/billing", { as: owner })).toMatchObject({ open: true, plan: "free", subscription: null, prices: { pro: { month: 499, year: 3900 }, team: { month: 1499, year: 11900 } } });
+    const { url } = await ok("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "year" } });
     expect(url).toBe(`${BASE}/pay?_ptxn=${txnOf(url)}`);
     const t = P.transactions.get(txnOf(url));
     expect(t.items[0].price.id).toBe(YEAR);
@@ -247,12 +270,13 @@ describe("buying Pro", () => {
     const b = await ok("/api/billing", { as: owner });
     expect(b.subscription).toEqual({
       status: "active",
+      plan: "pro",
       interval: "year",
       period_ends_at: sub.current_billing_period.ends_at,
       cancel_at: null,
       portal: true,
     });
-    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "month" } })).body.code).toBe("already_subscribed");
+    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "month" } })).body.code).toBe("already_subscribed");
   });
 
   it("asks Paddle itself when the webhook is late", async () => {
@@ -269,8 +293,8 @@ describe("buying Pro", () => {
     expect(await planOf(member)).toBe("pro");
     for (const as of [member, viewer]) {
       expect((await api("/api/billing", { as })).status).toBe(403);
-      for (const a of ["checkout", "portal", "refresh"]) {
-        const r = await api(`/api/billing/${a}`, { method: "POST", as, body: { interval: "month" } });
+      for (const a of ["checkout", "preview", "change", "portal", "refresh"]) {
+        const r = await api(`/api/billing/${a}`, { method: "POST", as, body: { plan: "pro", interval: "month" } });
         expect(r.status, a).toBe(403);
       }
     }
@@ -280,9 +304,9 @@ describe("buying Pro", () => {
 
   it("needs a confirmed email and a valid interval", async () => {
     const owner = await register("unconfirmed@example.test", { plan: "free", verified: false });
-    const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "month" } });
+    const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "month" } });
     expect([r.status, r.body.code]).toEqual([403, "email_unverified"]);
-    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "week" } })).status).toBe(400);
+    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "week" } })).status).toBe(400);
     expect(P.calls).toEqual([]);
   });
 
@@ -290,7 +314,7 @@ describe("buying Pro", () => {
     const owner = await register("wrong-price@example.test", { plan: "free" });
     P.amount[MONTH] = "599";
     try {
-      const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "month" } });
+      const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "month" } });
       expect([r.status, r.body.code]).toEqual([502, "billing_unavailable"]);
     } finally {
       P.amount[MONTH] = "499";
@@ -300,7 +324,7 @@ describe("buying Pro", () => {
   it("says so when Paddle is down, without its details", async () => {
     const owner = await register("down@example.test", { plan: "free" });
     P.down = true;
-    const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "month" } });
+    const r = await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "month" } });
     expect([r.status, r.body.code]).toEqual([502, "billing_unavailable"]);
     expect(r.text).not.toContain("secret detail");
   });
@@ -322,7 +346,7 @@ describe("subscription state", () => {
     await send("subscription.paused", { ...sub, status: "paused" });
     expect(await planOf(owner)).toBe("free");
     // Paused is still a subscription: no second one next to it.
-    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { interval: "month" } })).status).toBe(409);
+    expect((await api("/api/billing/checkout", { method: "POST", as: owner, body: { plan: "pro", interval: "month" } })).status).toBe(409);
     await send("subscription.canceled", { ...sub, status: "canceled", current_billing_period: null });
     expect(await planOf(owner)).toBe("free");
     // And Pro can be bought again.
@@ -380,6 +404,95 @@ describe("subscription state", () => {
       .run();
     expect(await runBilling(e)).toContain(owner.id);
     expect(await planOf(owner)).toBe("free");
+  });
+});
+
+// ---------------------------------------------------------------- changing the plan
+
+describe("changing the plan", () => {
+  const TEAM = { plan: "team", interval: "month" };
+  const call = (s: Session, action: string, body: unknown) => api(`/api/billing/${action}`, { method: "POST", as: s, body });
+
+  it("shows the cost, charges it and switches at once", async () => {
+    const { owner, sub } = await subscriber("upgrade@example.test");
+    const p = await ok("/api/billing/preview", { method: "POST", as: owner, body: TEAM });
+    expect(p).toEqual({ amount: 1000, currency: "EUR", next_at: "2027-12-30T00:00:00Z" });
+    expect(await planOf(owner)).toBe("pro");
+    expect((await call(owner, "change", { ...TEAM, amount: p.amount })).status).toBe(200);
+    expect(await planOf(owner)).toBe("team");
+    expect((await ok("/api/billing", { as: owner })).subscription).toMatchObject({ plan: "team", interval: "month" });
+    // The webhook about the same change, and a late one from before it, keep Team.
+    await send("subscription.updated", P.subscriptions.get(sub.id));
+    expect(await planOf(owner)).toBe("team");
+    // Team can be bought directly too.
+    expect(await planOf((await subscriber("team-direct@example.test", "year", "team")).owner)).toBe("team");
+  });
+
+  it("only moves up", async () => {
+    const { owner } = await subscriber("down@team.example.test", "year", "team");
+    const { owner: yearly } = await subscriber("yearly@example.test", "year");
+    for (const [who, body] of [
+      [owner, { plan: "pro", interval: "year" }],
+      [owner, TEAM],
+      [owner, { plan: "team", interval: "year" }],
+      [yearly, TEAM],
+      [yearly, { plan: "pro", interval: "month" }],
+    ] as const) {
+      expect((await call(who, "preview", body)).status, JSON.stringify(body)).toBe(400);
+      expect((await call(who, "change", { ...body, amount: 99999 })).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(P.calls.filter((c) => c.startsWith("PATCH"))).toEqual([]);
+    expect((await call(yearly, "preview", { plan: "team", interval: "year" })).body.amount).toBe(8000);
+  });
+
+  it("never charges more than was shown", async () => {
+    const { owner } = await subscriber("dearer@example.test");
+    P.extra = 6;
+    const r = await call(owner, "change", { ...TEAM, amount: 1000 });
+    expect([r.status, r.body.code]).toEqual([409, "amount_changed"]);
+    for (const amount of [undefined, "1000", 10.5]) expect((await call(owner, "change", { ...TEAM, amount })).status).toBe(400);
+    expect(await planOf(owner)).toBe("pro");
+    P.extra = -300; // less is fine
+    expect((await call(owner, "change", { ...TEAM, amount: 1000 })).status).toBe(200);
+  });
+
+  it("keeps the plan when the card is declined, and says when it does not know", async () => {
+    const { owner } = await subscriber("declined@example.test");
+    P.decline = 400;
+    const r = await call(owner, "change", { ...TEAM, amount: 1000 });
+    expect([r.status, r.body.code]).toEqual([402, "payment_failed"]);
+    P.decline = "lost";
+    const u = await call(owner, "change", { ...TEAM, amount: 1000 });
+    expect([u.status, u.body.code]).toEqual([502, "billing_unknown"]);
+    expect(await planOf(owner)).toBe("pro");
+  });
+
+  it("takes no money for a subscription that is cancelled, even when only Paddle knows it", async () => {
+    const { owner, sub } = await subscriber("cancelled-switch@example.test");
+    const scheduled = { action: "cancel", effective_at: sub.current_billing_period.ends_at };
+    P.subscriptions.get(sub.id).scheduled_change = scheduled;
+    let r = await call(owner, "change", { ...TEAM, amount: 1000 });
+    expect([r.status, r.body.code]).toEqual([409, "subscription_cancelled"]);
+    await send("subscription.updated", { ...sub, scheduled_change: scheduled });
+    P.calls.length = 0;
+    r = await call(owner, "change", { ...TEAM, amount: 1000 });
+    expect([r.status, r.body.code]).toEqual([409, "subscription_cancelled"]);
+    await send("subscription.past_due", { ...sub, status: "past_due", scheduled_change: null });
+    expect((await call(owner, "change", { ...TEAM, amount: 1000 })).body.code).toBe("subscription_not_active");
+    expect(P.calls).toEqual([]);
+    expect((await call(await register("nosub@example.test", { plan: "free" }), "preview", TEAM)).status).toBe(404);
+  });
+
+  it("a price that is no longer sold keeps its plan", async () => {
+    const { owner, sub } = await subscriber("old-price@example.test", "month", "team");
+    await send("subscription.updated", { ...sub, items: [{ price: { id: "pri_00000000000000000000000009", billing_cycle: { interval: "month" } } }] });
+    expect(await planOf(owner)).toBe("team");
+  });
+
+  it("a gift and a subscription together give the better of the two", async () => {
+    const { owner } = await subscriber("gift-pro@example.test", "month", "team");
+    await grantPlan(owner.id, "pro");
+    expect(await planOf(owner)).toBe("team");
   });
 });
 

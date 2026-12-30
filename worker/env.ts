@@ -126,9 +126,11 @@ export interface Env {
   PADDLE_ENV?: string;
   /** Client-side token for the pay page (wrangler vars, public). */
   PADDLE_CLIENT_TOKEN?: string;
-  /** Price ids of Pro (wrangler vars, public). */
+  /** Price ids of Pro and Team (wrangler vars, public). */
   PADDLE_PRICE_MONTH?: string;
   PADDLE_PRICE_YEAR?: string;
+  PADDLE_PRICE_TEAM_MONTH?: string;
+  PADDLE_PRICE_TEAM_YEAR?: string;
   /** Paddle API key (wrangler secret). */
   PADDLE_API_KEY?: string;
   /** Secret of the webhook destination at Paddle (wrangler secret). */

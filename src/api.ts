@@ -33,6 +33,7 @@ export interface ImportResult {
   problems: { line: number; reason: string }[];
 }
 
+import type { Interval, PaidPlan, PlanChoice } from "../shared/plans.ts";
 import { clientId } from "./live.ts";
 import { nativeHost } from "./host.ts";
 import { localZone } from "./zone.ts";
@@ -188,10 +189,11 @@ export interface SignOutResult {
 export interface Billing {
   open: boolean;
   plan: User["plan"];
-  prices: { currency: string; month: number; year: number };
+  prices: { currency: string } & Record<PaidPlan, Record<Interval, number>>;
   subscription: {
     status: string;
-    interval: string;
+    plan: PaidPlan;
+    interval: Interval;
     period_ends_at: string | null;
     cancel_at: string | null;
     /** False: managed through the link in Paddle's receipt only. */
@@ -384,8 +386,13 @@ export const api = {
     request<{ ok: true }>(`/api/clients/${id}`, { method: "DELETE" }),
   // ---- Paid Pro (owner, browser) ----
   billing: () => request<Billing>("/api/billing"),
-  buyPro: (interval: "month" | "year") =>
-    request<{ url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ interval }) }),
+  buyPlan: (to: PlanChoice) => request<{ url: string }>("/api/billing/checkout", { method: "POST", body: JSON.stringify(to) }),
+  /** What moving the live subscription costs now, in cents. */
+  previewPlan: (to: PlanChoice) =>
+    request<{ amount: number; currency: string; next_at: string | null }>("/api/billing/preview", { method: "POST", body: JSON.stringify(to) }),
+  /** Charges the card. `amount`: what the person saw and agreed to. */
+  changePlan: (to: PlanChoice, amount: number) =>
+    request<{ ok: true }>("/api/billing/change", { method: "POST", body: JSON.stringify({ ...to, amount }) }),
   billingPortal: () => request<{ url: string }>("/api/billing/portal", { method: "POST" }),
   refreshBilling: () => request<{ ok: true }>("/api/billing/refresh", { method: "POST" }),
 

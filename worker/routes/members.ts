@@ -3,7 +3,8 @@ import type { Env } from "../env.ts";
 import type { AccountMember } from "../../shared/types.ts";
 import { hashPassword, type Identity } from "../auth.ts";
 import { requireCan } from "../permissions.ts";
-import { requirePlan } from "../plan.ts";
+import { PEOPLE_LIMIT } from "../../shared/plans.ts";
+import { PEOPLE_COUNT, peopleLimitError, requirePersonSlot, requirePlan } from "../plan.ts";
 import { HttpError, isUniqueViolation, json, newId, nowIso, readJson, requireString, NEW_PASSWORD_RULES } from "../util.ts";
 import { EMAIL_RE } from "./auth.ts";
 import { stopRunningForUser } from "./timer.ts";
@@ -158,24 +159,40 @@ export async function createMember(req: Request, who: Identity, env: Env, ctx?: 
     .first();
   if (existing) throw new HttpError(409, "An account with that email already exists");
 
+  if (role === "member") await requirePersonSlot(env, who);
   const id = newId();
   // account_id is always the OWNER's id: members never nest.
   try {
     await env.DB.batch([
       env.DB.prepare(
-        "INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(id, email, await hashPassword(password), who.accountId, role, role === "member" && scope === "all" ? null : scope),
+        `INSERT INTO users (id, email, password_hash, account_id, role, viewer_scope)
+         SELECT ?, ?, ?, ?, ?, ? WHERE ? = 'viewer' OR ${PEOPLE_COUNT} < ?`,
+      ).bind(
+        id,
+        email,
+        await hashPassword(password),
+        who.accountId,
+        role,
+        role === "member" && scope === "all" ? null : scope,
+        role,
+        who.accountId,
+        PEOPLE_LIMIT[who.plan],
+      ),
       ...clientLinkStmts(env, id, clientIds),
     ]);
   } catch (e) {
     // The same email added at the same moment: the unique index refused the batch.
     if (isUniqueViolation(e, "users.email")) throw new HttpError(409, "An account with that email already exists");
+    // Someone else took the last place a moment ago (their client list has no login then).
+    if (role === "member") await requirePersonSlot(env, who);
     throw e;
   }
 
+  const [member] = await loadMembers(env, who.accountId, id);
+  if (!member) throw peopleLimitError(who); // the last place was taken a moment ago
+
   // The new login hears who added them and where to sign in (never the password).
   await inBackground(ctx, () => notifyMemberAdded(env, id, who.accountId, role, req));
-  const [member] = await loadMembers(env, who.accountId, id);
   return json({ member }, { status: 201 });
 }
 
@@ -220,10 +237,22 @@ export async function updateMember(
     clientIds = await parseClientIds(env, who.accountId, body.client_ids);
   } else if (becomesViewer) clientIds = [];
 
-  await env.DB.batch([
+  // A viewer who starts working takes a place, like a new member.
+  const takesPlace = role === "member" && current.role === "viewer";
+  if (takesPlace) await requirePersonSlot(env, who);
+
+  const [updated] = await env.DB.batch([
     env.DB.prepare(
-      "UPDATE users SET role = ?, viewer_scope = ? WHERE id = ? AND account_id = ?",
-    ).bind(role, role === "member" && scope === "all" ? null : scope, memberId, who.accountId),
+      `UPDATE users SET role = ?, viewer_scope = ? WHERE id = ? AND account_id = ? AND (? = 0 OR ${PEOPLE_COUNT} < ?)`,
+    ).bind(
+      role,
+      role === "member" && scope === "all" ? null : scope,
+      memberId,
+      who.accountId,
+      takesPlace ? 1 : 0,
+      who.accountId,
+      PEOPLE_LIMIT[who.plan],
+    ),
     ...(clientIds === null
       ? []
       : [
@@ -231,6 +260,8 @@ export async function updateMember(
           ...clientLinkStmts(env, memberId, clientIds),
         ]),
   ]);
+
+  if (takesPlace && updated.meta.changes === 0) throw peopleLimitError(who);
 
   if (becomesViewer) {
     const now = nowIso();

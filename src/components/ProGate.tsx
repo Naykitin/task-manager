@@ -13,9 +13,9 @@ export function useProNote(): string {
   return user.role === "owner" ? "You can get it in Settings → Plan." : "The owner of the account can get it in Settings → Plan.";
 }
 
-/** A small "Pro" label next to a locked control. */
-export function ProBadge() {
-  return <span className="pro-badge">Pro</span>;
+/** A small "Pro" label next to a locked control ("Team" where the plan itself is named). */
+export function ProBadge({ plan = "pro" }: { plan?: "pro" | "team" }) {
+  return <span className="pro-badge">{plan === "team" ? "Team" : "Pro"}</span>;
 }
 
 /** In place of a Pro screen on the Free plan. */

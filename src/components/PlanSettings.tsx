@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, PERMISSIONS_EVENT, type Billing } from "../api.ts";
+import { canSwitch, PEOPLE_LIMIT, PLAN_CHOICES, type Interval, type PlanChoice } from "../../shared/plans.ts";
+import { api, ApiError, PERMISSIONS_EVENT, type Billing } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { useLive } from "../live.ts";
 import { justPaid } from "../paidReturn.ts";
 import { useSiteLinks } from "../siteLinks.ts";
 import { BrowserOnly } from "./BrowserOnly.tsx";
 import { ProBadge } from "./ProGate.tsx";
+import { Segmented } from "./Segmented.tsx";
 
 /** How long to wait for Paddle's message after a payment, and when to ask Paddle ourselves. */
 const POLL_MS = 2000;
@@ -21,7 +23,50 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "n
 
 const isLive = (b: Billing) => b.subscription !== null && b.subscription.status !== "canceled";
 
-/** Settings → Plan (the owner): what the account has, buying Pro, and Paddle's portal. */
+const NAME = { free: "Free", pro: "Pro", team: "Team" } as const;
+const sameChoice = (a: PlanChoice, b: PlanChoice) => a.plan === b.plan && a.interval === b.interval;
+const per = (i: Interval) => (i === "year" ? "a year" : "a month");
+const room = (c: PlanChoice) =>
+  c.plan === "pro" ? `you and up to ${PEOPLE_LIMIT.pro - 1} more people` : `up to ${PEOPLE_LIMIT.team} people`;
+
+/** Radio cards, one per plan and period. */
+function Choices({
+  options,
+  value,
+  onChange,
+  prices,
+  label,
+}: {
+  options: PlanChoice[];
+  value: PlanChoice | null;
+  onChange: (c: PlanChoice) => void;
+  prices: Billing["prices"];
+  label: string;
+}) {
+  return (
+    <div className="plan-options" role="radiogroup" aria-label={label}>
+      {options.map((c) => {
+        const on = value !== null && sameChoice(c, value);
+        const cents = prices[c.plan][c.interval];
+        return (
+          <label key={c.plan + c.interval} className={on ? "plan-option on" : "plan-option"}>
+            <input type="radio" name="plan" checked={on} onChange={() => onChange(c)} />
+            <span>
+              <ProBadge plan={c.plan} />{" "}
+              <strong>
+                {price(cents, prices.currency)} {per(c.interval)}
+              </strong>
+              <small>{room(c)}</small>
+              {c.interval === "year" && <small>{price(Math.round(cents / 12), prices.currency)} a month, paid once a year</small>}
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Settings → Plan (the owner): what the account has, buying or changing a plan, and Paddle's portal. */
 export function PlanSettings() {
   return (
     <BrowserOnly title="Plan" text="The plan of this account is managed in the browser.">
@@ -34,7 +79,7 @@ function Plan() {
   const { user } = useAuth();
   const support = useSiteLinks()?.support?.replace("mailto:", "");
   const [billing, setBilling] = useState<Billing | null>(null);
-  const [interval, setInterval] = useState<"month" | "year">("year");
+  const [choice, setChoice] = useState<PlanChoice>({ plan: "pro", interval: "year" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(waitOnce);
@@ -64,7 +109,7 @@ function Plan() {
         try {
           if (ASK_AT.has(i)) await api.refreshBilling();
           if (isLive(await load())) {
-            window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // the whole app gets Pro
+            window.dispatchEvent(new Event(PERMISSIONS_EVENT)); // the whole app gets the plan
             break;
           }
         } catch {
@@ -117,38 +162,43 @@ function Plan() {
   const { subscription: sub, prices } = billing;
   const live = isLive(billing);
   const pro = user?.plan !== "free";
-  const month = price(prices.month, prices.currency);
-  const year = price(prices.year, prices.currency);
 
   return (
     <div className="settings-card">
       <h3>Plan</h3>
       {waiting && !live && (
         <div className="settings-note" role="status">
-          Payment received. Switching on Pro, this usually takes a few seconds…
+          Payment received. Switching on your plan, this usually takes a few seconds…
         </div>
       )}
       {justPaid && !waiting && !live && (
         <div className="settings-note" role="status">
-          Your payment is still being processed. Pro switches on by itself as soon as it is confirmed; you do not need to pay again.
+          Your payment is still being processed. The plan switches on by itself as soon as it is confirmed; you do not need to pay again.
         </div>
       )}
 
       {live && sub ? (
         <>
           <p>
-            <ProBadge /> <strong>{sub.interval === "year" ? `${year} a year` : `${month} a month`}</strong>, tax included
+            <ProBadge plan={sub.plan} />{" "}
+            <strong>
+              {price(prices[sub.plan][sub.interval], prices.currency)} {per(sub.interval)}
+            </strong>
+            , tax included; {room(sub)}
           </p>
           {sub.status === "past_due" ? (
             <div className="settings-note" role="status">
-              The last payment did not go through. Paddle tries again on its own for a while; please check your card so that Pro does not end.
+              The last payment did not go through. Paddle tries again on its own for a while; please check your card so that {NAME[sub.plan]} does not end.
             </div>
           ) : sub.status === "paused" ? (
             <p className="muted">Your subscription is paused.</p>
           ) : sub.cancel_at ? (
-            <p className="muted">Cancelled. Pro stays on until {day(sub.cancel_at)}, then the account goes back to Free. Nothing is deleted.</p>
+            <p className="muted">Cancelled. {NAME[sub.plan]} stays on until {day(sub.cancel_at)}, then the account goes back to Free. Nothing is deleted.</p>
           ) : (
             sub.period_ends_at && <p className="muted">Renews on {day(sub.period_ends_at)}.</p>
+          )}
+          {billing.open && sub.status === "active" && !sub.cancel_at && (
+            <ChangePlan key={sub.plan + sub.interval} from={sub} prices={prices} onChanged={load} />
           )}
           {sub.portal ? (
             <>
@@ -176,45 +226,146 @@ function Plan() {
       ) : (
         <>
           <p>
-            You have <strong>{user?.plan === "team" ? "Team" : pro ? "Pro" : "Free"}</strong>
+            You have <strong>{NAME[user?.plan ?? "free"]}</strong>
             {pro ? ", as a gift: there is nothing to pay." : ": one board, one client and everything you need to track and bill."}
           </p>
           {sub?.status === "canceled" && <p className="muted">Your subscription has ended. Nothing was deleted.</p>}
           {!pro && billing.open && !waiting && (
             <div className="settings-form settings-wide">
-              <h4>
-                Get <ProBadge />
-              </h4>
+              <h4>Get more room</h4>
               <p className="muted">
-                More boards and clients, members and viewers, reports, budgets{user?.client_links ? ", client links" : ""} and links between tasks.
+                Pro and Team have the same features: more boards and clients, reports, budgets{user?.client_links ? ", client links" : ""}, links
+                between tasks, and people working with you. Viewers are free on both.
               </p>
-              <div className="plan-options" role="radiogroup" aria-label="How to pay">
-                {(["year", "month"] as const).map((i) => (
-                  <label key={i} className={interval === i ? "plan-option on" : "plan-option"}>
-                    <input type="radio" name="interval" checked={interval === i} onChange={() => setInterval(i)} />
-                    <span>
-                      <strong>{i === "year" ? `${year} a year` : `${month} a month`}</strong>
-                      <small>
-                        {i === "year"
-                          ? `${price(Math.round(prices.year / 12), prices.currency)} a month, paid once a year`
-                          : "paid every month"}
-                      </small>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <button className="btn primary" disabled={busy} onClick={() => open(() => api.buyPro(interval))}>
-                {busy ? "Opening…" : `Continue to payment`}
+              <Segmented
+                label="How often to pay"
+                value={choice.interval}
+                options={[
+                  { id: "year", label: "Yearly" },
+                  { id: "month", label: "Monthly" },
+                ]}
+                onChange={(interval) => setChoice((c) => ({ ...c, interval }))}
+              />
+              <Choices
+                label="Plan"
+                options={PLAN_CHOICES.filter((c) => c.interval === choice.interval)}
+                value={choice}
+                onChange={setChoice}
+                prices={prices}
+              />
+              <button className="btn primary" disabled={busy} onClick={() => open(() => api.buyPlan(choice))}>
+                {busy ? "Opening…" : "Continue to payment"}
               </button>
               <p className="muted small">
                 Tax included. Renews automatically until you cancel, which you can do here at any time. Paddle, our reseller, takes the payment and sends the
                 invoice.
+                {support && (
+                  <>
+                    {" "}
+                    More than {PEOPLE_LIMIT.team} people? Write to <a href={`mailto:${support}`}>{support}</a>.
+                  </>
+                )}
               </p>
             </div>
           )}
-          {!pro && !billing.open && <p className="muted">Pro is not on sale right now.</p>}
+          {!pro && !billing.open && <p className="muted">Paid plans are not on sale right now.</p>}
         </>
       )}
+      {error && <div className="auth-error">{error}</div>}
+    </div>
+  );
+}
+
+/** Moving a live subscription up: the exact cost first, then one click that charges the card. */
+function ChangePlan({ from, prices, onChanged }: { from: PlanChoice; prices: Billing["prices"]; onChanged: () => Promise<Billing> }) {
+  const options = PLAN_CHOICES.filter((c) => canSwitch(from, c));
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState<PlanChoice | null>(options.length === 1 ? options[0] : null);
+  const [cost, setCost] = useState<{ amount: number; next_at: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (options.length === 0) return null;
+
+  async function ask(c: PlanChoice) {
+    setBusy(true);
+    setError(null);
+    setCost(null);
+    try {
+      setCost(await api.previewPlan(c));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pay() {
+    if (!to || !cost) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.changePlan(to, cost.amount);
+      window.dispatchEvent(new Event(PERMISSIONS_EVENT));
+      await onChanged(); // the plan on screen is a new one: this form starts over
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed");
+      // The price moved, or it is not known whether the card was charged: look again first.
+      if (e instanceof ApiError) setCost(null);
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="settings-actions">
+        <button className="btn" onClick={() => setOpen(true)}>
+          {from.plan === "team" ? "Pay yearly" : "Change plan"}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="settings-form settings-wide">
+      <h4>Change plan</h4>
+      <Choices
+        label="New plan"
+        options={options}
+        value={to}
+        onChange={(c) => {
+          if (busy) return;
+          setTo(c);
+          setCost(null);
+          setError(null);
+        }}
+        prices={prices}
+      />
+      {to && cost ? (
+        <>
+          <p>
+            You pay <strong>{price(cost.amount, prices.currency)} now</strong>: the new price less what is left of the time you already paid.
+            {cost.next_at && ` Then ${price(prices[to.plan][to.interval], prices.currency)} ${per(to.interval)} from ${day(cost.next_at)}, until you cancel.`}{" "}
+            Tax included.
+          </p>
+          <div className="settings-actions">
+            <button className="btn primary" disabled={busy} onClick={pay}>
+              {busy ? "Paying…" : `Pay ${price(cost.amount, prices.currency)} and switch to ${NAME[to.plan]}`}
+            </button>
+            <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
+              Not now
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="settings-actions">
+          <button className="btn primary" disabled={busy || !to} onClick={() => to && ask(to)}>
+            {busy ? "Checking…" : "See what it costs now"}
+          </button>
+          <button className="btn" disabled={busy} onClick={() => setOpen(false)}>
+            Not now
+          </button>
+        </div>
+      )}
+      <p className="muted small">For a smaller plan, cancel and choose it when the paid time ends.</p>
       {error && <div className="auth-error">{error}</div>}
     </div>
   );

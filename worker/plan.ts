@@ -1,5 +1,6 @@
 import type { Env } from "./env.ts";
 import type { Identity } from "./auth.ts";
+import { PEOPLE_LIMIT } from "../shared/plans.ts";
 import { HttpError } from "./util.ts";
 
 // ---------------------------------------------------------------------------
@@ -12,6 +13,7 @@ import { HttpError } from "./util.ts";
 //   requirePlan      - 403 { code: "plan_required" } otherwise
 //   requireBoardSlot - Free keeps to FREE_BOARD_LIMIT boards
 //   requireClientSlot - Free keeps to FREE_CLIENT_LIMIT clients
+//   requirePersonSlot - how many people may work in the account (shared/plans.ts)
 //
 // The plan belongs to the ACCOUNT (the owner); members and viewers use it.
 // Grants are written only by the operator CLI (scripts/admin); paid subscriptions
@@ -64,17 +66,17 @@ const LABEL: Record<Feature, string> = {
 
 /**
  * SQL expression (for a SELECT on `users u`) yielding the plan of u's account:
- * the best grant that is neither revoked nor expired, else Pro while a paid
- * subscription is live (lib/billing.ts LIVE_SQL, the same statuses), else 'free'.
+ * the better of its gifts (neither revoked nor expired) and its live paid subscription
+ * (lib/billing.ts LIVE_SQL, the same statuses), else 'free'.
  */
-export const PLAN_SQL = `COALESCE((SELECT g.plan FROM plan_grants g
+export const PLAN_SQL = `CASE max(
+    COALESCE((SELECT max(1 + (g.plan = 'team')) FROM plan_grants g
      WHERE g.account_id = COALESCE(u.account_id, u.id)
        AND g.revoked_at IS NULL
-       AND (g.expires_at IS NULL OR g.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-     ORDER BY CASE g.plan WHEN 'team' THEN 2 WHEN 'pro' THEN 1 ELSE 0 END DESC
-     LIMIT 1), (SELECT 'pro' FROM billing_subscriptions bs
-     WHERE bs.account_id = COALESCE(u.account_id, u.id) AND bs.status IN ('active', 'trialing', 'past_due')
-     LIMIT 1), 'free')`;
+       AND (g.expires_at IS NULL OR g.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))), 0),
+    COALESCE((SELECT max(1 + (bs.plan = 'team')) FROM billing_subscriptions bs
+     WHERE bs.account_id = COALESCE(u.account_id, u.id) AND bs.status IN ('active', 'trialing', 'past_due')), 0))
+  WHEN 2 THEN 'team' WHEN 1 THEN 'pro' ELSE 'free' END`;
 
 /** Reads a plan from a row, failing closed to Free on anything unknown. */
 export function parsePlan(v: unknown): Plan {
@@ -99,6 +101,32 @@ export async function requireBoardSlot(env: Env, who: Identity, adding = 1): Pro
     .bind(who.accountId)
     .first<{ n: number }>();
   if ((row?.n ?? 0) + adding > FREE_BOARD_LIMIT) requirePlan(who, "boards");
+}
+
+/** SQL: the people who work in account `?`, the owner included. Viewers do not count. */
+export const PEOPLE_COUNT = "(SELECT 1 + COUNT(*) FROM users pc WHERE pc.account_id = ? AND pc.role = 'member')";
+
+export function peopleLimitError(who: Pick<Identity, "plan">): HttpError {
+  const n = PEOPLE_LIMIT[who.plan];
+  const more =
+    who.plan === "pro" ? ` Team has room for ${PEOPLE_LIMIT.team}.` : who.plan === "team" ? " Write to us if you need more." : "";
+  return new HttpError(
+    403,
+    who.plan === "free"
+      ? `${LABEL.members} is part of Pro`
+      : `${who.plan === "pro" ? "Pro" : "Team"} is for up to ${n} people who work in the account, you included. Viewers are free and not counted.${more}`,
+    who.plan === "free" ? "plan_required" : "people_limit",
+  );
+}
+
+/**
+ * Before someone starts working in the account (a new member, or a viewer made one). The
+ * write repeats the count (PEOPLE_COUNT), so two at once cannot both take the last place.
+ * An account over its limit after a smaller plan keeps everyone; only adding is refused.
+ */
+export async function requirePersonSlot(env: Env, who: Identity): Promise<void> {
+  const row = await env.DB.prepare(`SELECT ${PEOPLE_COUNT} AS n`).bind(who.accountId).first<{ n: number }>();
+  if ((row?.n ?? 1) >= PEOPLE_LIMIT[who.plan]) throw peopleLimitError(who);
 }
 
 /**

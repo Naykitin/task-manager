@@ -42,6 +42,8 @@ export default defineConfig({
           PADDLE_CLIENT_TOKEN: "test_0000000000000000000000000",
           PADDLE_PRICE_MONTH: "pri_0000000000000000000000mnth",
           PADDLE_PRICE_YEAR: "pri_0000000000000000000000year",
+          PADDLE_PRICE_TEAM_MONTH: "pri_00000000000000000000teammn",
+          PADDLE_PRICE_TEAM_YEAR: "pri_00000000000000000000teamyr",
           PADDLE_API_KEY: "pdl_sdbx_apikey_test_not_used_anywhere_else",
           PADDLE_WEBHOOK_SECRET: "test-paddle-webhook-secret-not-used-anywhere-else",
         },

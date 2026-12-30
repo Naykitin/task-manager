@@ -509,6 +509,8 @@ describe("the same access rules as the browser", () => {
       ["DELETE", "/api/clients/x/link"],
       ["POST", "/api/clients/x/link/rotate"],
       ["POST", "/api/billing/checkout"],
+      ["POST", "/api/billing/preview"],
+      ["POST", "/api/billing/change"],
       ["POST", "/api/billing/portal"],
       ["POST", "/api/billing/refresh"],
     ];

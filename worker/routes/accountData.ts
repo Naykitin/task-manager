@@ -72,7 +72,7 @@ async function exportWholeAccount(env: Env, accountId: string) {
     ),
     subscriptions: await rows(
       env,
-      "SELECT id, customer_id, status, price_id, interval, period_ends_at, cancel_at, created_at FROM billing_subscriptions WHERE account_id = ?1 ORDER BY created_at",
+      "SELECT id, customer_id, status, plan, price_id, interval, period_ends_at, cancel_at, created_at FROM billing_subscriptions WHERE account_id = ?1 ORDER BY created_at",
       a,
     ),
     checkouts: await rows(
