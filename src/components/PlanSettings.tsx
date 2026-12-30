@@ -3,6 +3,7 @@ import { api, PERMISSIONS_EVENT, type Billing } from "../api.ts";
 import { useAuth } from "../auth.tsx";
 import { useLive } from "../live.ts";
 import { justPaid } from "../paidReturn.ts";
+import { useSiteLinks } from "../siteLinks.ts";
 import { BrowserOnly } from "./BrowserOnly.tsx";
 import { ProBadge } from "./ProGate.tsx";
 
@@ -31,6 +32,7 @@ export function PlanSettings() {
 
 function Plan() {
   const { user } = useAuth();
+  const support = useSiteLinks()?.support?.replace("mailto:", "");
   const [billing, setBilling] = useState<Billing | null>(null);
   const [interval, setInterval] = useState<"month" | "year">("year");
   const [busy, setBusy] = useState(false);
@@ -157,7 +159,14 @@ function Plan() {
               </div>
               <p className="muted small">
                 Opens Paddle, our reseller, in a new tab: change the card, download invoices,{" "}
-                {sub.cancel_at ? "keep the subscription" : "cancel"}, or withdraw within 14 days of your first payment.
+                {sub.cancel_at ? "or keep the subscription." : "cancel, or withdraw within 14 days of your first payment."}
+                {/* Paddle's portal has no withdrawal link once a cancellation is scheduled (seen 2026-12-30). */}
+                {sub.cancel_at && support && (
+                  <>
+                    {" "}
+                    To withdraw within 14 days of your first payment and get it back, write to <a href={`mailto:${support}`}>{support}</a>.
+                  </>
+                )}
               </p>
             </>
           ) : (
