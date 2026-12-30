@@ -4914,13 +4914,34 @@ button.prop-chip:not(:has(.avatar)):not(:has(.avatar-empty)) {
   }
 }
 
-/* Settings → Plan: monthly or yearly. */
+/* Settings → Members, adding or changing a person: every block is as wide as the next one.
+   A wide card has them in pairs: email and password, role and clients. */
+.member-form > .field {
+  max-width: none;
+}
+.member-form > .role-pick {
+  width: 100%;
+  margin: 0;
+}
+@container settings (min-width: 960px) {
+  .settings-card .member-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 40px;
+    row-gap: 14px;
+    align-items: stretch;
+  }
+  .member-form > :not(.field, .role-pick) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Settings → Plan: the plans, side by side over the whole card. */
 .plan-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px;
   width: 100%;
-  max-width: 520px;
 }
 .plan-option {
   display: flex;
